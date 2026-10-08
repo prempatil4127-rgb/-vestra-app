@@ -1,5 +1,7 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'push.dart';
+
 /// Backend address. Defaults to the local dev backend (`npm run dev:api`); release builds pass
 /// `--dart-define=SUPABASE_URL=... --dart-define=SUPABASE_KEY=...` with the real project's values.
 const supabaseUrl = String.fromEnvironment('SUPABASE_URL', defaultValue: 'http://localhost:54321');
@@ -67,7 +69,10 @@ Future<void> verifyOtp(String phone, String code) async {
   }
 }
 
-Future<void> signOut() => _db.auth.signOut();
+Future<void> signOut() async {
+  await forgetPush();
+  await _db.auth.signOut();
+}
 
 /// Public URL of a product photo in Supabase Storage.
 String imageUrl(String path) => '$supabaseUrl/storage/v1/object/public/product-images/$path';
@@ -84,5 +89,6 @@ Future<Json> loadMe() async {
     await signOut();
     throw ApiException('AUTH', 'Please sign in again.');
   }
+  setupPush(); // Not awaited: sign-in shouldn't wait on the push service.
   return asJson(me);
 }

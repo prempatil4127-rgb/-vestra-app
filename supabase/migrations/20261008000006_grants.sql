@@ -7,7 +7,8 @@ create function public._apply_grants() returns void language plpgsql as $$
 declare
   f record;
   service_only text[] := array['register_payment_order', 'confirm_payment', 'refunds_to_process', 'mark_refund',
-                               'expire_unpaid_orders', 'complete_old_orders', 'redispatch_all', 'drone_event'];
+                               'expire_unpaid_orders', 'complete_old_orders', 'redispatch_all', 'drone_event',
+                               'push_targets', 'drop_push_token'];
   triggers text[] := array['set_updated_at', 'audit_row', 'handle_new_user'];
 begin
   execute 'revoke execute on all functions in schema public from public, anon, authenticated';

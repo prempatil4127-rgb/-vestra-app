@@ -10,7 +10,7 @@ One repository, three apps, one backend:
 | `apps/partner` | Vetsra Partner: rider mode and store mode (picked by the account's role) | Android, web |
 | `apps/console` | Vetsra Console: ops & admin pages, and the brand portal | Web |
 | `packages/vetsra_core` | Shared theme, fonts, login screen, backend calls, widgets | — |
-| `supabase/migrations` | The database: 33 tables, access rules, and every business rule as SQL functions | Supabase |
+| `supabase/migrations` | The database: 34 tables, access rules, and every business rule as SQL functions | Supabase |
 | `supabase/functions` | Edge Functions that hold secret keys (Razorpay) | Supabase |
 | `supabase/tests` | Backend tests (run against the real migrations) | Node |
 | `supabase/local` | A local stand-in for Supabase, so everything runs without an account or Docker | Node |
@@ -52,7 +52,7 @@ The sample data has two stores (Baner, Hinjewadi), a drone pad at Megapolis Hinj
 ## Tests
 
 ```bash
-npm run test:db            # 25 backend checks: orders, stock, payments, refunds, returns, access rules, setup
+npm run test:db            # 29 backend checks: orders, stock, payments, refunds, returns, push, access rules, setup
 cd apps/customer && flutter analyze   # same for apps/partner and apps/console
 ```
 
@@ -101,12 +101,18 @@ Do these in order. Steps 1–6 take about an hour once your Razorpay account is 
                   (select decrypted_secret from vault.decrypted_secrets where name = 'service_role_key')))
    $$);
    ```
-7. **Build the apps** against your project (the publishable key is in *Project Settings → API Keys*):
+7. **Push notifications** (Firebase, free):
+   - Create a Firebase project and add two Android apps, `in.vetsra.vetsra_customer` and `in.vetsra.vetsra_partner` (plus the iOS customer app, with an APNs key uploaded under *Cloud Messaging*). Note each app's *App ID*, and the project's *Web API key*, *Sender ID* and *Project ID*.
+   - *Project settings → Service accounts → Generate new private key*, then: `npx supabase secrets set FIREBASE_SERVICE_ACCOUNT="$(cat key.json)"` and `npx supabase functions deploy send-push`.
+   - Every new notification (new order offer, rider on the way, refund sent…) is now pushed to that person's phones. Step 6's Vault secrets are reused. Rider offers are sent as urgent and expire after 30 seconds.
+8. **Build the apps** against your project (the publishable key is in *Project Settings → API Keys*):
    ```bash
-   flutter build appbundle --dart-define=SUPABASE_URL=https://<ref>.supabase.co --dart-define=SUPABASE_KEY=<publishable key> --dart-define=MAP_TILES=<tile url>
+   flutter build appbundle --dart-define=SUPABASE_URL=https://<ref>.supabase.co --dart-define=SUPABASE_KEY=<publishable key> \
+     --dart-define=MAP_TILES=<tile url> --dart-define=FIREBASE_APP_ID=<this app's App ID> \
+     --dart-define=FIREBASE_API_KEY=... --dart-define=FIREBASE_SENDER_ID=... --dart-define=FIREBASE_PROJECT_ID=...
    flutter build web --dart-define=SUPABASE_URL=... --dart-define=SUPABASE_KEY=... --dart-define=MAP_TILES=...
    ```
-   Use a paid map tile service (Mappls, MapTiler) for `MAP_TILES`; OpenStreetMap's free tiles are for development only. Android releases need a signing key (see Flutter's *Build and release an Android app* guide). The iOS app needs a Mac with Xcode to build.
+   Use a paid map tile service (Mappls, MapTiler) for `MAP_TILES`; OpenStreetMap's free tiles are for development only. Leave out the `FIREBASE_*` values and the app simply runs without push. Android releases need a signing key (see Flutter's *Build and release an Android app* guide). The iOS app needs a Mac with Xcode to build.
 
 Before launch: have a security firm test the apps (VAPT), and have a CA confirm the TCS and TDS rates in Settings.
 
@@ -114,7 +120,7 @@ Before launch: have a security firm test the apps (VAPT), and have a CA confirm 
 
 These have their data model or settings in place but no finished screens or integrations:
 
-- **Push notifications** need a Firebase project. Today, notifications show inside the apps, and the screens refresh every few seconds.
+- **Push extras**: tapping a push opens the app but not the specific order, and the web apps get no pushes (only the phone apps do).
 - **Masked calling** between riders and customers needs an Exotel account.
 - **Drone partner API**: flights are simulated on the test backend. The webhook entry point (`drone_event`) is ready for the partner's API.
 - **Photo uploads**: brand product photos and rider KYC documents. Storage buckets and access rules exist; the apps show colour swatches instead of photos.

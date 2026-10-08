@@ -431,3 +431,7 @@ verify_jwt = false
 # Called by the scheduled job with the service key; the function checks it.
 [functions.process-refunds]
 verify_jwt = false
+
+# Called by the notifications trigger with the service key; the function checks it.
+[functions.send-push]
+verify_jwt = false

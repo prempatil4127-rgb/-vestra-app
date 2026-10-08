@@ -121,7 +121,7 @@ async function api(req, res) {
       const claims = verify(req.headers.authorization?.replace(/^Bearer /i, ''))
       const args = req.method === 'GET' ? Object.fromEntries(url.searchParams) : body
       const result = await rpc(db, claims ? { role: 'authenticated', sub: claims.sub } : { role: 'anon' }, m[1], args)
-      return send(200, result)
+      return result === null ? send(204, null) : send(200, result) // PostgREST answers "no content" the same way
     }
     return send(404, { message: 'Not found' })
   } catch (e) {
