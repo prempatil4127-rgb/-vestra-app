@@ -1,0 +1,447 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:vetsra_core/vetsra_core.dart';
+
+import '../payment.dart';
+import '../state.dart';
+import 'address.dart';
+import 'order.dart';
+
+class BagScreen extends StatefulWidget {
+  const BagScreen({super.key});
+
+  @override
+  State<BagScreen> createState() => _BagScreenState();
+}
+
+class _BagScreenState extends State<BagScreen> {
+  String _mode = 'rider';
+  bool _tryOn = true;
+  String _payment = 'pay_at_door';
+  String? _coupon;
+  final _couponText = TextEditingController();
+  Json? _quote;
+  Object? _error;
+  Timer? _debounce;
+
+  bool get _drone => _mode == 'drone';
+
+  @override
+  void initState() {
+    super.initState();
+    app.addListener(_requote);
+    _requote();
+  }
+
+  @override
+  void dispose() {
+    app.removeListener(_requote);
+    _debounce?.cancel();
+    _couponText.dispose();
+    super.dispose();
+  }
+
+  void _requote() {
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 250), _quoteNow);
+  }
+
+  Future<void> _quoteNow() async {
+    if (app.bagCount == 0 || app.address == null) {
+      if (mounted) setState(() => _quote = null);
+      return;
+    }
+    try {
+      final q = asJson(await api('quote_order', {
+        'p_address': app.address!['id'],
+        'p_items': app.bagItems,
+        'p_mode': _mode,
+        'p_coupon': _coupon,
+      }));
+      if (!mounted) return;
+      if (_drone && q['drone_available'] != true) {
+        setState(() => _mode = 'rider');
+        await _quoteNow();
+        return;
+      }
+      setState(() {
+        _quote = q;
+        _error = null;
+      });
+    } catch (e) {
+      if (mounted) setState(() => _error = e);
+    }
+  }
+
+  void _set(VoidCallback change) {
+    setState(() {
+      change();
+      if (_drone) _payment = 'online';
+    });
+    _requote();
+  }
+
+  Future<void> _place() async {
+    try {
+      final order = asJson(await api('place_order', {
+        'p_address': app.address!['id'],
+        'p_items': app.bagItems,
+        'p_mode': _mode,
+        'p_try_at_door': !_drone && _tryOn,
+        'p_payment': _payment,
+        'p_coupon': _coupon,
+      }));
+      if (_payment == 'online' && mounted) await payOnline(context, order);
+      app.clearBag();
+      if (!mounted) return;
+      final nav = Navigator.of(context)..popUntil((r) => r.isFirst);
+      nav.push(MaterialPageRoute(builder: (_) => OrderScreen(id: order['order_id'] as String)));
+    } on ApiException catch (e) {
+      if (e.code == 'COUPON_INVALID') setState(() => _coupon = null);
+      _requote();
+      rethrow;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: app,
+        builder: (context, _) {
+          if (app.bagCount == 0) {
+            return Scaffold(
+              appBar: AppBar(title: const Text('Your bag')),
+              body: MessagePanel(
+                icon: Icons.shopping_bag_outlined,
+                title: 'Your bag is empty',
+                body: 'Add something you\'d like to try on tonight.',
+                action: 'Start shopping',
+                onAction: () => Navigator.of(context).popUntil((r) => r.isFirst),
+              ),
+            );
+          }
+          final q = _quote;
+          final lines = {for (final l in asList(q?['lines'])) l['sku_id']: l};
+          return Scaffold(
+            appBar: AppBar(title: const Text('Your bag')),
+            body: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 24), children: [
+              for (final line in app.bag.values) _LineTile(line: line, quoted: lines[line.skuId]),
+              const SizedBox(height: 18),
+              _Section(
+                title: 'Delivering to',
+                trailing: TextButton(onPressed: () => showAddressSheet(context), child: const Text('Change')),
+                child: Text('${app.address!['label']} · ${addressLine(app.address!)}', style: context.text.bodyMedium),
+              ),
+              _Section(
+                title: 'How it arrives',
+                child: Column(children: [
+                  _Option(
+                    selected: !_drone,
+                    icon: Icons.two_wheeler_rounded,
+                    title: 'Rider · ${app.address!['eta_min']} min',
+                    subtitle: q == null || _drone
+                        ? 'Free above ${rupees(q?['free_delivery_above'] ?? 99900)}'
+                        : (q['delivery_fee'] == 0 ? 'Free delivery' : '${rupees(q['delivery_fee'] as num)} delivery'),
+                    onTap: () => _set(() => _mode = 'rider'),
+                  ),
+                  if (app.address!['drone_available'] == true)
+                    _Option(
+                      selected: _drone,
+                      icon: Icons.flight_rounded,
+                      accent: context.colors.drone,
+                      title: 'Drone · ${app.address!['drone_eta_min']} min',
+                      subtitle: q?['drone_available'] == false
+                          ? 'Too heavy for the drone. Take some items out to fly it.'
+                          : '${rupees(app.settings['drone_fee'] ?? 4900)} · lands at ${app.address!['pad_society']}',
+                      enabled: q?['drone_available'] != false,
+                      onTap: () => _set(() => _mode = 'drone'),
+                    ),
+                ]),
+              ),
+              if (!_drone)
+                Card(
+                  child: SwitchListTile(
+                    value: _tryOn,
+                    onChanged: (v) => _set(() => _tryOn = v),
+                    title: Text('Try at the door', style: context.text.titleSmall),
+                    subtitle: Text(
+                      'Your rider waits up to ${app.settings['try_at_door_wait_min'] ?? 10} minutes. '
+                      'Keep what fits, hand back the rest.',
+                      style: context.text.bodySmall,
+                    ),
+                  ),
+                ),
+              const SizedBox(height: 18),
+              _Section(title: 'Coupon', child: _couponField(context)),
+              _Section(
+                title: 'Payment',
+                child: Column(children: [
+                  if (!_drone)
+                    _Option(
+                      selected: _payment == 'pay_at_door',
+                      icon: Icons.qr_code_2_rounded,
+                      title: 'Pay at the door',
+                      subtitle: _tryOn ? 'UPI after you try on. Pay only for what you keep.' : 'UPI when your order arrives.',
+                      enabled: q == null || (q['total'] as num) <= (q['pay_at_door_max'] as num),
+                      onTap: () => _set(() => _payment = 'pay_at_door'),
+                    ),
+                  _Option(
+                    selected: _payment == 'online',
+                    icon: Icons.account_balance_wallet_outlined,
+                    title: 'Pay now',
+                    subtitle: _tryOn && !_drone ? 'UPI, cards or wallets. Returns at the door are refunded in 2 hours.' : 'UPI, cards or wallets.',
+                    onTap: () => _set(() => _payment = 'online'),
+                  ),
+                ]),
+              ),
+              if (q != null) _Bill(quote: q),
+              if (_error != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: Text((_error as ApiException?)?.message ?? 'Couldn\'t price your bag. Pull to retry.',
+                      style: context.text.bodyMedium?.copyWith(color: context.colors.danger)),
+                ),
+            ]),
+            bottomNavigationBar: SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                child: BusyButton(
+                  onPressed: q == null || q['ok'] != true || q['store_open'] != true ? null : _place,
+                  child: Text(q == null
+                      ? 'Pricing your bag…'
+                      : q['ok'] != true
+                          ? 'Fix the items marked above'
+                          : q['store_open'] != true
+                              ? 'Store is closed right now'
+                              : 'Place order · ${rupees(q['total'] as num)}'),
+                ),
+              ),
+            ),
+          );
+        },
+      );
+
+  Widget _couponField(BuildContext context) {
+    final q = _quote;
+    if (_coupon != null && q?['coupon_code'] != null) {
+      return Row(children: [
+        Icon(Icons.local_offer_rounded, color: context.colors.ok),
+        const SizedBox(width: 8),
+        Expanded(child: Text('${q!['coupon_code']} applied · you save ${rupees(q['discount'] as num)}', style: context.text.titleSmall)),
+        TextButton(onPressed: () => _set(() => _coupon = null), child: const Text('Remove')),
+      ]);
+    }
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(children: [
+        Expanded(
+          child: TextField(
+            controller: _couponText,
+            textCapitalization: TextCapitalization.characters,
+            decoration: const InputDecoration(hintText: 'WELCOME100'),
+            onSubmitted: (v) => _set(() => _coupon = v.trim().isEmpty ? null : v.trim()),
+          ),
+        ),
+        const SizedBox(width: 8),
+        OutlinedButton(
+          onPressed: () => _set(() => _coupon = _couponText.text.trim().isEmpty ? null : _couponText.text.trim()),
+          child: const Text('Apply'),
+        ),
+      ]),
+      if (_coupon != null && q?['coupon_error'] != null) ...[
+        const SizedBox(height: 6),
+        Text(q!['coupon_error'] as String, style: context.text.bodySmall?.copyWith(color: context.colors.warn)),
+      ],
+    ]);
+  }
+}
+
+class _LineTile extends StatelessWidget {
+  const _LineTile({required this.line, required this.quoted});
+  final BagLine line;
+  final Json? quoted;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final status = quoted?['status'] as String?;
+    final available = (quoted?['available'] as num?)?.toInt() ?? 5;
+    final sku = line.sku;
+    final warning = switch (status) {
+      'out_of_stock' => available == 0 ? 'Sold out at your store' : 'Only $available left. Lower the quantity.',
+      'unavailable' => 'No longer available',
+      _ => null,
+    };
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        SizedBox(
+          width: 72,
+          height: 88,
+          child: ProductSwatch(
+            hex: sku['colour_hex'] as String?,
+            category: line.product['category'] as String?,
+            image: line.product['image'] as String?,
+            radius: 12,
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(line.product['title'] as String, style: context.text.titleSmall, maxLines: 2, overflow: TextOverflow.ellipsis),
+            Text(sku['size'] == 'Free' ? sku['colour'] as String : 'Size ${sku['size']} · ${sku['colour']}',
+                style: context.text.bodySmall),
+            const SizedBox(height: 4),
+            Text(rupees(line.price * line.qty), style: mono(context, weight: FontWeight.w700)),
+            if (warning != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(warning, style: context.text.bodySmall?.copyWith(color: c.danger, fontWeight: FontWeight.w700)),
+              ),
+          ]),
+        ),
+        _Stepper(
+          qty: line.qty,
+          max: status == 'out_of_stock' ? available : 5,
+          onChanged: (q) => app.setQty(line.skuId, q),
+        ),
+      ]),
+    );
+  }
+}
+
+class _Stepper extends StatelessWidget {
+  const _Stepper({required this.qty, required this.max, required this.onChanged});
+  final int qty;
+  final int max;
+  final ValueChanged<int> onChanged;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        decoration: BoxDecoration(
+          border: Border.all(color: context.colors.line),
+          borderRadius: BorderRadius.circular(12),
+          color: context.colors.surface,
+        ),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          IconButton(
+            visualDensity: VisualDensity.compact,
+            tooltip: qty == 1 ? 'Remove' : 'One less',
+            icon: Icon(qty == 1 ? Icons.delete_outline_rounded : Icons.remove_rounded, size: 18),
+            onPressed: () => onChanged(qty - 1),
+          ),
+          Text('$qty', style: mono(context, weight: FontWeight.w700)),
+          IconButton(
+            visualDensity: VisualDensity.compact,
+            tooltip: 'One more',
+            icon: const Icon(Icons.add_rounded, size: 18),
+            onPressed: qty >= max ? null : () => onChanged(qty + 1),
+          ),
+        ]),
+      );
+}
+
+class _Section extends StatelessWidget {
+  const _Section({required this.title, required this.child, this.trailing});
+  final String title;
+  final Widget child;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(bottom: 18),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          SizedBox(
+            height: 32,
+            child: Row(children: [SectionLabel(title), const Spacer(), ?trailing]),
+          ),
+          const SizedBox(height: 6),
+          child,
+        ]),
+      );
+}
+
+class _Option extends StatelessWidget {
+  const _Option({
+    required this.selected,
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+    this.enabled = true,
+    this.accent,
+  });
+  final bool selected;
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+  final bool enabled;
+  final Color? accent;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final a = accent ?? c.accent;
+    return Opacity(
+      opacity: enabled ? 1 : 0.5,
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Material(
+          color: selected ? a.withValues(alpha: 0.08) : c.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+            side: BorderSide(color: selected ? a : c.line, width: selected ? 2 : 1),
+          ),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(14),
+            onTap: enabled ? onTap : null,
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Row(children: [
+                Icon(icon, color: selected ? a : c.muted),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(title, style: context.text.titleSmall),
+                    Text(subtitle, style: context.text.bodySmall),
+                  ]),
+                ),
+                Icon(selected ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded,
+                    color: selected ? a : c.line),
+              ]),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Bill extends StatelessWidget {
+  const _Bill({required this.quote});
+  final Json quote;
+
+  @override
+  Widget build(BuildContext context) {
+    final q = quote;
+    Widget row(String label, String value, {bool strong = false, Color? color}) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 3),
+          child: Row(children: [
+            Text(label, style: strong ? context.text.titleMedium : context.text.bodyMedium),
+            const Spacer(),
+            Text(value, style: mono(context, size: strong ? 16 : 14, weight: strong ? FontWeight.w700 : FontWeight.w500, color: color)),
+          ]),
+        );
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(color: context.colors.surface, borderRadius: BorderRadius.circular(16)),
+      child: Column(children: [
+        row('Items', rupees(q['subtotal'] as num)),
+        row('Delivery', q['delivery_fee'] == 0 ? 'Free' : rupees(q['delivery_fee'] as num)),
+        if ((q['discount'] as num) > 0) row('Coupon', '−${rupees(q['discount'] as num)}', color: context.colors.ok),
+        const Divider(height: 18),
+        row('To pay', rupees(q['total'] as num), strong: true),
+      ]),
+    );
+  }
+}

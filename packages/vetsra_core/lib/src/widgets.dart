@@ -1,0 +1,421 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+import 'api.dart';
+import 'format.dart';
+import 'theme.dart';
+
+/// Shows a backend error (or any failure) as a snackbar.
+void showError(BuildContext context, Object e) {
+  final message = e is ApiException ? e.message : 'Something went wrong. Please try again.';
+  ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(message)));
+}
+
+void showNote(BuildContext context, String message) {
+  ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(message)));
+}
+
+/// Runs [action]; on failure shows the error and returns null.
+Future<T?> attempt<T>(BuildContext context, Future<T> Function() action) async {
+  try {
+    return await action();
+  } catch (e) {
+    if (context.mounted) showError(context, e);
+    return null;
+  }
+}
+
+Color hexColor(String? hex, [Color fallback = const Color(0xFF888888)]) {
+  final h = hex?.replaceFirst('#', '');
+  if (h == null || h.length != 6) return fallback;
+  return Color(int.parse('FF$h', radix: 16));
+}
+
+bool isLight(Color c) => c.computeLuminance() > 0.55;
+
+/// The shape drawn on a product swatch, chosen from the category.
+enum ItemKind { tee, dress, pants, lips, eyes, bottle }
+
+ItemKind kindFor(String? category) {
+  final c = category ?? '';
+  if (c.contains('dress')) return ItemKind.dress;
+  if (c.contains('bottom')) return ItemKind.pants;
+  if (c.contains('lips')) return ItemKind.lips;
+  if (c.contains('eyes')) return ItemKind.eyes;
+  if (c.contains('skin')) return ItemKind.bottle;
+  return ItemKind.tee;
+}
+
+class _KindPainter extends CustomPainter {
+  _KindPainter(this.kind, this.color);
+  final ItemKind kind;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.scale(size.width / 64, size.height / 64);
+    final p = Path();
+    switch (kind) {
+      case ItemKind.tee:
+        p
+          ..moveTo(22, 10)
+          ..lineTo(10, 16)
+          ..lineTo(14, 28)
+          ..lineTo(20, 25)
+          ..lineTo(20, 54)
+          ..lineTo(44, 54)
+          ..lineTo(44, 25)
+          ..lineTo(50, 28)
+          ..lineTo(54, 16)
+          ..lineTo(42, 10)
+          ..cubicTo(40, 14, 36, 16, 32, 16)
+          ..cubicTo(28, 16, 24, 14, 22, 10);
+      case ItemKind.dress:
+        p
+          ..moveTo(26, 8)
+          ..lineTo(38, 8)
+          ..lineTo(36, 18)
+          ..lineTo(46, 56)
+          ..lineTo(18, 56)
+          ..lineTo(28, 18);
+      case ItemKind.pants:
+        p
+          ..moveTo(20, 8)
+          ..lineTo(44, 8)
+          ..lineTo(48, 56)
+          ..lineTo(36, 56)
+          ..lineTo(32, 26)
+          ..lineTo(28, 56)
+          ..lineTo(16, 56);
+      case ItemKind.lips:
+        p
+          ..addRRect(RRect.fromLTRBR(25, 30, 39, 56, const Radius.circular(2)))
+          ..moveTo(27, 30)
+          ..lineTo(29, 14)
+          ..lineTo(37, 9)
+          ..lineTo(37, 30);
+      case ItemKind.eyes:
+        p
+          ..addRRect(RRect.fromLTRBR(28, 18, 36, 58, const Radius.circular(2)))
+          ..moveTo(28, 18)
+          ..lineTo(32, 6)
+          ..lineTo(36, 18);
+      case ItemKind.bottle:
+        p
+          ..addRect(const Rect.fromLTRB(28, 8, 36, 16))
+          ..addRRect(RRect.fromLTRBR(23, 16, 41, 56, const Radius.circular(4)));
+    }
+    p.close();
+    canvas.drawPath(p, Paint()..color = color);
+  }
+
+  @override
+  bool shouldRepaint(_KindPainter old) => old.kind != kind || old.color != color;
+}
+
+/// Product picture: the photo when there is one, otherwise a colour swatch with the item's outline.
+class ProductSwatch extends StatelessWidget {
+  const ProductSwatch({super.key, this.hex, this.category, this.image, this.tag, this.radius = 14});
+  final String? hex;
+  final String? category;
+  final String? image;
+  final String? tag;
+  final double radius;
+
+  @override
+  Widget build(BuildContext context) {
+    final base = hexColor(hex);
+    final fg = isLight(base) ? Colors.black.withValues(alpha: 0.18) : Colors.white.withValues(alpha: 0.82);
+    final swatch = Container(
+      color: base,
+      alignment: Alignment.center,
+      child: FractionallySizedBox(
+        widthFactor: 0.5,
+        heightFactor: 0.5,
+        child: CustomPaint(painter: _KindPainter(kindFor(category), fg)),
+      ),
+    );
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(radius),
+      child: Stack(fit: StackFit.expand, children: [
+        image == null
+            ? swatch
+            : Image.network(imageUrl(image!), fit: BoxFit.cover, errorBuilder: (_, _, _) => swatch),
+        if (tag != null)
+          Positioned(
+            left: 8,
+            top: 8,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+              decoration: BoxDecoration(color: context.colors.surface, borderRadius: BorderRadius.circular(6)),
+              child: Text(tag!, style: context.text.labelSmall?.copyWith(color: context.colors.ink, letterSpacing: 0.3)),
+            ),
+          ),
+      ]),
+    );
+  }
+}
+
+class StatusPill extends StatelessWidget {
+  const StatusPill(this.label, {super.key, this.color});
+  final String label;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = color ?? context.colors.muted;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      decoration: BoxDecoration(color: c.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(99)),
+      child: Text(label, style: context.text.labelSmall?.copyWith(color: c, letterSpacing: 0.2)),
+    );
+  }
+}
+
+class SectionLabel extends StatelessWidget {
+  const SectionLabel(this.text, {super.key});
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Text(text.toUpperCase(), style: context.text.labelSmall);
+}
+
+class PriceTag extends StatelessWidget {
+  const PriceTag({super.key, required this.price, this.mrp, this.size = 15});
+  final num price;
+  final num? mrp;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final off = mrp == null ? 0 : percentOff(price, mrp!);
+    return Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 6, children: [
+      Text(rupees(price), style: mono(context, size: size, weight: FontWeight.w700)),
+      if (off > 0) ...[
+        Text(rupees(mrp), style: mono(context, size: size - 3, color: context.colors.muted)
+            .copyWith(decoration: TextDecoration.lineThrough)),
+        Text('$off% off', style: context.text.bodySmall?.copyWith(color: context.colors.ok, fontWeight: FontWeight.w700)),
+      ],
+    ]);
+  }
+}
+
+class Loader extends StatelessWidget {
+  const Loader({super.key});
+  @override
+  Widget build(BuildContext context) => const Center(child: CircularProgressIndicator(strokeWidth: 3));
+}
+
+class MessagePanel extends StatelessWidget {
+  const MessagePanel({super.key, required this.icon, required this.title, this.body, this.action, this.onAction});
+  final IconData icon;
+  final String title;
+  final String? body;
+  final String? action;
+  final VoidCallback? onAction;
+
+  @override
+  Widget build(BuildContext context) => Center(
+        child: Padding(
+          padding: const EdgeInsets.all(32),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 360),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Icon(icon, size: 44, color: context.colors.muted),
+              const SizedBox(height: 14),
+              Text(title, textAlign: TextAlign.center, style: context.text.titleLarge),
+              if (body != null) ...[
+                const SizedBox(height: 6),
+                Text(body!, textAlign: TextAlign.center, style: context.text.bodyMedium?.copyWith(color: context.colors.muted)),
+              ],
+              if (action != null) ...[
+                const SizedBox(height: 18),
+                OutlinedButton(onPressed: onAction, child: Text(action!)),
+              ],
+            ]),
+          ),
+        ),
+      );
+}
+
+/// Loads data and rebuilds with it. With [every], it reloads on a timer (live screens like tracking).
+/// Keeps showing the last good data while reloading; shows a retry panel only if the first load fails.
+class Live<T> extends StatefulWidget {
+  const Live({super.key, required this.load, required this.builder, this.every, this.wrap});
+  final Future<T> Function() load;
+  final Widget Function(BuildContext context, T data, Future<void> Function() reload) builder;
+  final Duration? every;
+
+  /// Wraps the loading and error states, e.g. in a SliverToBoxAdapter when Live sits in a scroll view.
+  final Widget Function(Widget child)? wrap;
+
+  @override
+  State<Live<T>> createState() => _LiveState<T>();
+}
+
+class _LiveState<T> extends State<Live<T>> {
+  T? _data;
+  Object? _error;
+  bool _loaded = false;
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    reload();
+    if (widget.every != null) _timer = Timer.periodic(widget.every!, (_) => reload());
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> reload() async {
+    try {
+      final data = await widget.load();
+      if (!mounted) return;
+      setState(() {
+        _data = data;
+        _error = null;
+        _loaded = true;
+      });
+    } catch (e) {
+      if (mounted) setState(() => _error = e);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_loaded) return widget.builder(context, _data as T, reload);
+    final wrap = widget.wrap ?? (Widget w) => w;
+    if (_error != null) {
+      return wrap(MessagePanel(
+        icon: Icons.wifi_off_rounded,
+        title: 'Couldn\'t load this',
+        body: _error is ApiException ? (_error as ApiException).message : null,
+        action: 'Try again',
+        onAction: () {
+          setState(() => _error = null);
+          reload();
+        },
+      ));
+    }
+    return wrap(const Loader());
+  }
+}
+
+/// A full-width button that shows a spinner while its async action runs.
+class BusyButton extends StatefulWidget {
+  const BusyButton({super.key, required this.onPressed, required this.child, this.outlined = false});
+  final Future<void> Function()? onPressed;
+  final Widget child;
+  final bool outlined;
+
+  @override
+  State<BusyButton> createState() => _BusyButtonState();
+}
+
+class _BusyButtonState extends State<BusyButton> {
+  bool _busy = false;
+
+  Future<void> _run() async {
+    setState(() => _busy = true);
+    try {
+      await widget.onPressed!();
+    } catch (e) {
+      if (mounted) showError(context, e);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final onPressed = widget.onPressed == null || _busy ? null : _run;
+    final child = _busy
+        ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5))
+        : widget.child;
+    return SizedBox(
+      width: double.infinity,
+      child: widget.outlined
+          ? OutlinedButton(onPressed: onPressed, child: child)
+          : FilledButton(onPressed: onPressed, child: child),
+    );
+  }
+}
+
+/// Asks a yes/no question inside the app.
+Future<bool> confirm(BuildContext context, String title, String body, {String yes = 'Yes', String no = 'Not now'}) async {
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: Text(title),
+      content: Text(body),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context, false), child: Text(no)),
+        FilledButton(
+          style: FilledButton.styleFrom(minimumSize: const Size(64, 44)),
+          onPressed: () => Navigator.pop(context, true),
+          child: Text(yes),
+        ),
+      ],
+    ),
+  );
+  return ok ?? false;
+}
+
+/// Narrow, centred column for phone-shaped screens when the app runs in a wide browser window.
+class PhoneFrame extends StatelessWidget {
+  const PhoneFrame({super.key, required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => ColoredBox(
+        color: context.colors.bg,
+        child: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 480), child: child)),
+      );
+}
+
+/// The Vetsra wordmark: lowercase name with a magenta full stop.
+class Wordmark extends StatelessWidget {
+  const Wordmark({super.key, this.size = 28, this.suffix});
+  final double size;
+  final String? suffix;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = context.text.headlineMedium?.copyWith(fontSize: size, fontWeight: FontWeight.w800, letterSpacing: -0.8);
+    return Text.rich(TextSpan(style: style, children: [
+      const TextSpan(text: 'vetsra'),
+      TextSpan(text: '.', style: TextStyle(color: context.colors.accent)),
+      if (suffix != null)
+        TextSpan(text: ' $suffix', style: style?.copyWith(fontWeight: FontWeight.w600, color: context.colors.muted)),
+    ]));
+  }
+}
+
+/// A number with a caption under it, for dashboards and summaries.
+class StatTile extends StatelessWidget {
+  const StatTile(this.label, this.value, {super.key, this.tone});
+  final String label;
+  final String value;
+  final Color? tone;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        constraints: const BoxConstraints(minWidth: 150),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(color: context.colors.surface, borderRadius: BorderRadius.circular(16)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+          Text(value, style: mono(context, size: 20, weight: FontWeight.w700, color: tone)),
+          Text(label, style: context.text.bodySmall),
+        ]),
+      );
+}

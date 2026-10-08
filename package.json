@@ -1,0 +1,13 @@
+{
+  "name": "vetsra",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test:db": "node --test supabase/tests/*.test.mjs",
+    "dev:api": "node supabase/local/server.mjs"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.5.8",
+    "@electric-sql/pglite-postgis": "0.2.8"
+  }
+}

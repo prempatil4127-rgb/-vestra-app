@@ -1,0 +1,1023 @@
+import 'dart:convert';
+
+import 'package:csv/csv.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:intl/intl.dart';
+import 'package:vetsra_core/vetsra_core.dart';
+
+import 'ui.dart';
+
+final brandPages = [
+  ConsolePage('Dashboard', Icons.speed_rounded, (_) => const _Dashboard()),
+  ConsolePage('Products', Icons.checkroom_rounded, (_) => const _Products()),
+  ConsolePage('Bulk upload', Icons.upload_file_rounded, (_) => const _BulkUpload()),
+  ConsolePage('Send stock', Icons.local_shipping_outlined, (_) => const _SendStock()),
+  ConsolePage('Inventory', Icons.inventory_2_outlined, (_) => const _Inventory()),
+  ConsolePage('Sales', Icons.insights_rounded, (_) => const _Sales()),
+  ConsolePage('Payouts', Icons.account_balance_outlined, (_) => const _Payouts()),
+];
+
+Color _statusColor(BuildContext context, String s) => switch (s) {
+  'live' || 'received' || 'paid' => context.colors.ok,
+  'rejected' => context.colors.danger,
+  'in_review' || 'notified' || 'draft' => context.colors.warn,
+  _ => context.colors.muted,
+};
+
+// Dashboard ------------------------------------------------------------------
+
+class _Dashboard extends StatelessWidget {
+  const _Dashboard();
+
+  @override
+  Widget build(BuildContext context) => Live<Json>(
+    load: () async => asJson(await api('brand_dashboard')),
+    builder: (context, d, _) {
+      final b = asJson(d['brand']);
+      final s = asJson(d['sales']);
+      final p = asJson(d['products']);
+      final c = context.colors;
+      return PageFrame(
+        title: b['name'] as String,
+        subtitle: b['status'] == 'approved'
+            ? 'Selling on Vetsra · ${b['commission_pct']}% commission'
+            : 'Your brand is ${humanize(b['status'] as String).toLowerCase()}. Vetsra will approve it after checking your documents.',
+        children: [
+          Wrap(
+            spacing: 12,
+            runSpacing: 12,
+            children: [
+              StatTile('Sales, 7 days', rupees(s['gross_7d'] as num)),
+              StatTile('Sales, 30 days', rupees(s['gross_30d'] as num)),
+              StatTile('Pieces sold, 30 days', '${s['units_30d']}'),
+              StatTile('Return rate', '${s['return_rate_30d']}%', tone: (s['return_rate_30d'] as num) > 25 ? c.warn : null),
+              StatTile('Live products', '${p['live']}'),
+              StatTile('Low on stock', '${d['low_stock']}', tone: (d['low_stock'] as num) > 0 ? c.warn : null),
+            ],
+          ),
+          if ((p['rejected'] as num) > 0 || (p['in_review'] as num) > 0) ...[
+            const SizedBox(height: 16),
+            Wrap(
+              spacing: 8,
+              children: [
+                if ((p['in_review'] as num) > 0) StatusPill('${p['in_review']} in review', color: c.warn),
+                if ((p['rejected'] as num) > 0) StatusPill('${p['rejected']} need changes', color: c.danger),
+                if ((p['draft'] as num) > 0) StatusPill('${p['draft']} drafts', color: c.muted),
+              ],
+            ),
+          ],
+          const SizedBox(height: 24),
+          const SectionLabel('Best sellers, 30 days'),
+          const SizedBox(height: 8),
+          TableCard(
+            empty: 'No sales yet. Send stock to a store to start selling.',
+            columns: const ['Product', 'Pieces sold'],
+            rows: [
+              for (final t in asList(d['top']))
+                DataRow(cells: [DataCell(Text(t['title'] as String)), monoCell(context, '${t['units']}')]),
+            ],
+          ),
+        ],
+      );
+    },
+  );
+}
+
+// Products -------------------------------------------------------------------
+
+class _Products extends StatefulWidget {
+  const _Products();
+
+  @override
+  State<_Products> createState() => _ProductsState();
+}
+
+class _ProductsState extends State<_Products> {
+  String? _status;
+  int _version = 0;
+
+  @override
+  Widget build(BuildContext context) => Live<List<Json>>(
+    key: ValueKey('$_status|$_version'),
+    load: () async => asList(await api('brand_products', {'p_status': _status})),
+    builder: (context, products, reload) => PageFrame(
+      title: 'Products',
+      actions: [
+        FilledButton.icon(
+          style: FilledButton.styleFrom(minimumSize: const Size(140, 44)),
+          icon: const Icon(Icons.add_rounded),
+          label: const Text('New product'),
+          onPressed: () async {
+            await Navigator.push(context, MaterialPageRoute(builder: (_) => const ProductEditor()));
+            setState(() => _version++);
+          },
+        ),
+      ],
+      children: [
+        Wrap(
+          spacing: 8,
+          children: [
+            for (final s in [null, 'draft', 'in_review', 'live', 'rejected'])
+              ChoiceChip(
+                label: Text(s == null ? 'All' : humanize(s)),
+                selected: _status == s,
+                onSelected: (_) => setState(() => _status = s),
+              ),
+          ],
+        ),
+        const SizedBox(height: 14),
+        TableCard(
+          empty: 'No products yet. Add one, or upload a spreadsheet.',
+          columns: const ['Product', 'Category', 'Sizes', 'Price', 'Stock', 'Status', ''],
+          rows: [
+            for (final p in products)
+              DataRow(
+                cells: [
+                  DataCell(
+                    Row(
+                      children: [
+                        SizedBox(
+                          width: 32,
+                          height: 40,
+                          child: ProductSwatch(
+                            hex: asList(p['skus']).firstOrNull?['colour_hex'] as String?,
+                            category: p['category_slug'] as String?,
+                            radius: 6,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Text(p['title'] as String),
+                      ],
+                    ),
+                  ),
+                  DataCell(Text(p['category'] as String)),
+                  DataCell(Text(asList(p['skus']).map((s) => s['size']).toSet().join(', '))),
+                  monoCell(
+                    context,
+                    asList(p['skus']).isEmpty
+                        ? '—'
+                        : rupees(asList(p['skus']).map((s) => s['price'] as num).reduce((a, b) => a < b ? a : b)),
+                  ),
+                  monoCell(context, '${asList(p['skus']).fold<num>(0, (n, s) => n + (s['stock'] as num))}'),
+                  DataCell(
+                    Tooltip(
+                      message: p['review_note'] as String? ?? '',
+                      child: StatusPill(
+                        humanize(p['status'] as String),
+                        color: _statusColor(context, p['status'] as String),
+                      ),
+                    ),
+                  ),
+                  DataCell(
+                    TextButton(
+                      onPressed: () async {
+                        await Navigator.push(context, MaterialPageRoute(builder: (_) => ProductEditor(product: p)));
+                        await reload();
+                      },
+                      child: Text(p['status'] == 'draft' || p['status'] == 'rejected' ? 'Edit' : 'Prices'),
+                    ),
+                  ),
+                ],
+              ),
+          ],
+        ),
+      ],
+    ),
+  );
+}
+
+const _occasions = ['party', 'festive', 'haldi', 'work', 'college', 'brunch', 'date', 'casual', 'travel', 'daily'];
+
+/// Create or edit a product. Drafts and sent-back products are fully editable; live products only change
+/// price, MRP and whether a size is on sale.
+class ProductEditor extends StatefulWidget {
+  const ProductEditor({super.key, this.product});
+  final Json? product;
+
+  @override
+  State<ProductEditor> createState() => _ProductEditorState();
+}
+
+class _SkuRow {
+  _SkuRow([Json? s])
+    : id = s?['id'] as String?,
+      size = TextEditingController(text: s?['size'] as String?),
+      colour = TextEditingController(text: s?['colour'] as String?),
+      hex = TextEditingController(text: s?['colour_hex'] as String? ?? '#'),
+      mrp = TextEditingController(text: s == null ? '' : '${(s['mrp'] as num) / 100}'),
+      price = TextEditingController(text: s == null ? '' : '${(s['price'] as num) / 100}'),
+      barcode = TextEditingController(text: s?['barcode'] as String?),
+      code = TextEditingController(text: s?['sku_code'] as String?),
+      active = s?['is_active'] as bool? ?? true;
+  final String? id;
+  final TextEditingController size, colour, hex, mrp, price, barcode, code;
+  bool active;
+
+  void dispose() {
+    for (final c in [size, colour, hex, mrp, price, barcode, code]) {
+      c.dispose();
+    }
+  }
+}
+
+class _ProductEditorState extends State<ProductEditor> {
+  late final Json p = widget.product ?? {};
+  late final _title = TextEditingController(text: p['title'] as String?);
+  late final _description = TextEditingController(text: p['description'] as String?);
+  late final _fabric = TextEditingController(text: p['fabric'] as String?);
+  late final _care = TextEditingController(text: p['care'] as String?);
+  late final _hsn = TextEditingController(text: p['hsn_code'] as String?);
+  late final _gst = TextEditingController(text: '${p['gst_rate'] ?? 5}');
+  late String? _category = p['category_slug'] as String?;
+  late String _gender = p['gender'] as String? ?? 'women';
+  late final Set<String> _occ = {for (final o in (p['occasions'] as List? ?? [])) o as String};
+  late final List<_SkuRow> _skus = [for (final s in asList(p['skus'])) _SkuRow(s)];
+  late String? _id = p['id'] as String?;
+  late String _status = p['status'] as String? ?? 'draft';
+
+  bool get _editable => _status == 'draft' || _status == 'rejected';
+
+  @override
+  void initState() {
+    super.initState();
+    if (_skus.isEmpty) _skus.add(_SkuRow());
+  }
+
+  @override
+  void dispose() {
+    for (final c in [_title, _description, _fabric, _care, _hsn, _gst]) {
+      c.dispose();
+    }
+    for (final s in _skus) {
+      s.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final skus = <Json>[];
+    for (final s in _skus) {
+      final mrp = paiseFrom(s.mrp.text);
+      final price = paiseFrom(s.price.text);
+      if (s.size.text.trim().isEmpty || s.colour.text.trim().isEmpty || mrp == null || price == null) {
+        throw ApiException('FORM', 'Every row needs a size, a colour, an MRP and a price.');
+      }
+      skus.add({
+        'id': s.id,
+        'size': s.size.text.trim(),
+        'colour': s.colour.text.trim(),
+        'colour_hex': RegExp(r'^#[0-9A-Fa-f]{6}$').hasMatch(s.hex.text.trim()) ? s.hex.text.trim() : null,
+        'mrp': mrp,
+        'price': price,
+        'barcode': s.barcode.text.trim(),
+        'sku_code': s.code.text.trim(),
+      });
+    }
+    final saved = asJson(
+      await api('brand_save_product', {
+        'p': {
+          'id': _id,
+          'title': _title.text,
+          'category_slug': _category,
+          'description': _description.text.trim().isEmpty ? null : _description.text.trim(),
+          'fabric': _fabric.text.trim().isEmpty ? null : _fabric.text.trim(),
+          'care': _care.text.trim().isEmpty ? null : _care.text.trim(),
+          'gender': _gender,
+          'occasions': _occ.toList(),
+          'hsn_code': _hsn.text.trim(),
+          'gst_rate': double.tryParse(_gst.text) ?? 5,
+          'skus': skus,
+        },
+      }),
+    );
+    setState(() {
+      _id = saved['id'] as String;
+      _status = saved['status'] as String;
+    });
+    if (mounted) showNote(context, 'Saved as a draft.');
+  }
+
+  Future<void> _savePrices() async {
+    for (final s in _skus) {
+      await api('brand_update_sku', {
+        'p_sku': s.id,
+        'p_price': paiseFrom(s.price.text),
+        'p_mrp': paiseFrom(s.mrp.text),
+        'p_is_active': s.active,
+      });
+    }
+    if (mounted) showNote(context, 'Prices updated. Customers see them straight away.');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(_id == null ? 'New product' : (_title.text.isEmpty ? 'Product' : _title.text)),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 16),
+            child: StatusPill(humanize(_status), color: _statusColor(context, _status)),
+          ),
+        ],
+      ),
+      body: Live<List<Json>>(
+        load: () async => asList(await api('categories_tree')),
+        builder: (context, tree, _) => ListView(
+          padding: const EdgeInsets.fromLTRB(28, 8, 28, 40),
+          children: [
+            if (p['review_note'] != null && _status == 'rejected')
+              Container(
+                margin: const EdgeInsets.only(bottom: 16),
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: c.danger.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Text('Vetsra asked for changes: ${p['review_note']}', style: context.text.bodyMedium),
+              ),
+            if (!_editable)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 16),
+                child: Text(
+                  'This product is ${humanize(_status).toLowerCase()}. You can change prices and switch sizes on or off here. '
+                  'For other changes, message Vetsra support.',
+                  style: context.text.bodyMedium?.copyWith(color: c.muted),
+                ),
+              ),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 760),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  TextField(
+                    controller: _title,
+                    enabled: _editable,
+                    decoration: const InputDecoration(labelText: 'Title, e.g. Satin Slip Dress'),
+                  ),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<String>(
+                    initialValue: _category,
+                    decoration: const InputDecoration(labelText: 'Category'),
+                    items: [
+                      for (final parent in tree)
+                        for (final child in asList(parent['children']))
+                          DropdownMenuItem(
+                            value: child['slug'] as String,
+                            child: Text('${parent['name']} · ${child['name']}'),
+                          ),
+                    ],
+                    onChanged: _editable ? (v) => setState(() => _category = v) : null,
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _description,
+                    enabled: _editable,
+                    minLines: 2,
+                    maxLines: 5,
+                    decoration: const InputDecoration(labelText: 'Description'),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _fabric,
+                          enabled: _editable,
+                          decoration: const InputDecoration(labelText: 'Fabric'),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: TextField(
+                          controller: _care,
+                          enabled: _editable,
+                          decoration: const InputDecoration(labelText: 'Care'),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: DropdownButtonFormField<String>(
+                          initialValue: _gender,
+                          decoration: const InputDecoration(labelText: 'For'),
+                          items: [
+                            for (final g in ['women', 'men', 'unisex'])
+                              DropdownMenuItem(value: g, child: Text(humanize(g))),
+                          ],
+                          onChanged: _editable ? (v) => setState(() => _gender = v!) : null,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: TextField(
+                          controller: _hsn,
+                          enabled: _editable,
+                          decoration: const InputDecoration(labelText: 'HSN code'),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: TextField(
+                          controller: _gst,
+                          enabled: _editable,
+                          decoration: const InputDecoration(labelText: 'GST %'),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  const SectionLabel('Occasions'),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final o in _occasions)
+                        FilterChip(
+                          label: Text(humanize(o)),
+                          selected: _occ.contains(o),
+                          onSelected: _editable ? (on) => setState(() => on ? _occ.add(o) : _occ.remove(o)) : null,
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 22),
+            const SectionLabel('Sizes and colours'),
+            const SizedBox(height: 8),
+            for (final (n, s) in _skus.indexed)
+              Container(
+                margin: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(14)),
+                child: Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    SizedBox(
+                      width: 90,
+                      child: TextField(
+                        controller: s.size,
+                        enabled: _editable,
+                        decoration: const InputDecoration(labelText: 'Size'),
+                      ),
+                    ),
+                    SizedBox(
+                      width: 140,
+                      child: TextField(
+                        controller: s.colour,
+                        enabled: _editable,
+                        decoration: const InputDecoration(labelText: 'Colour'),
+                      ),
+                    ),
+                    SizedBox(
+                      width: 120,
+                      child: TextField(
+                        controller: s.hex,
+                        enabled: _editable,
+                        decoration: const InputDecoration(labelText: 'Colour code'),
+                      ),
+                    ),
+                    SizedBox(
+                      width: 110,
+                      child: TextField(
+                        controller: s.mrp,
+                        decoration: const InputDecoration(labelText: 'MRP ₹'),
+                      ),
+                    ),
+                    SizedBox(
+                      width: 110,
+                      child: TextField(
+                        controller: s.price,
+                        decoration: const InputDecoration(labelText: 'Price ₹'),
+                      ),
+                    ),
+                    SizedBox(
+                      width: 160,
+                      child: TextField(
+                        controller: s.barcode,
+                        enabled: _editable,
+                        decoration: const InputDecoration(labelText: 'Barcode (optional)'),
+                      ),
+                    ),
+                    SizedBox(
+                      width: 170,
+                      child: TextField(
+                        controller: s.code,
+                        enabled: _editable,
+                        decoration: const InputDecoration(labelText: 'SKU code (optional)'),
+                      ),
+                    ),
+                    if (!_editable)
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Switch(value: s.active, onChanged: (v) => setState(() => s.active = v)),
+                          Text(s.active ? 'On sale' : 'Hidden', style: context.text.bodySmall),
+                        ],
+                      ),
+                    if (_editable && _skus.length > 1)
+                      IconButton(
+                        tooltip: 'Remove row',
+                        icon: const Icon(Icons.delete_outline_rounded),
+                        onPressed: () => setState(() => _skus.removeAt(n).dispose()),
+                      ),
+                  ],
+                ),
+              ),
+            if (_editable)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  icon: const Icon(Icons.add_rounded),
+                  label: const Text('Add a size or colour'),
+                  onPressed: () => setState(() {
+                    final last = _skus.lastOrNull;
+                    _skus.add(
+                      _SkuRow(
+                        {
+                          if (last != null) 'colour': last.colour.text,
+                          if (last != null) 'colour_hex': last.hex.text,
+                          if (last != null && paiseFrom(last.mrp.text) != null) 'mrp': paiseFrom(last.mrp.text),
+                          if (last != null && paiseFrom(last.price.text) != null) 'price': paiseFrom(last.price.text),
+                        }..removeWhere((_, v) => v == null),
+                      ),
+                    );
+                  }),
+                ),
+              ),
+            const SizedBox(height: 20),
+            Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              children: [
+                if (_editable) ...[
+                  SizedBox(
+                    width: 200,
+                    child: BusyButton(outlined: true, onPressed: _save, child: const Text('Save draft')),
+                  ),
+                  SizedBox(
+                    width: 240,
+                    child: BusyButton(
+                      onPressed: () async {
+                        await _save();
+                        await api('brand_submit_product', {'p_product': _id});
+                        setState(() => _status = 'in_review');
+                        if (context.mounted) showNote(context, 'Sent to Vetsra for review. Usually done within a day.');
+                      },
+                      child: const Text('Save and send for review'),
+                    ),
+                  ),
+                ] else
+                  SizedBox(
+                    width: 200,
+                    child: BusyButton(onPressed: _savePrices, child: const Text('Save prices')),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// Bulk upload ----------------------------------------------------------------
+
+const _template =
+    'title,category_slug,size,colour,colour_hex,mrp,price,sku_code,barcode,weight_g,hsn_code,gst_rate,gender,occasions,fabric,description';
+
+class _BulkUpload extends StatefulWidget {
+  const _BulkUpload();
+
+  @override
+  State<_BulkUpload> createState() => _BulkUploadState();
+}
+
+class _BulkUploadState extends State<_BulkUpload> {
+  List<Json>? _rows;
+  String? _file;
+  Json? _result;
+
+  Future<void> _pick() async {
+    final file = (await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: ['csv'])).firstOrNull;
+    if (file == null) return;
+    final table = Csv().decode(utf8.decode(await file.readAsBytes(), allowMalformed: true));
+    if (table.length < 2) throw ApiException('EMPTY_FILE', 'The file needs a header row and at least one product row.');
+    final header = [for (final h in table.first) h.toString().trim().toLowerCase()];
+    final rows = [
+      for (final r in table.skip(1))
+        if (r.any((v) => v.toString().trim().isNotEmpty))
+          {for (var i = 0; i < header.length && i < r.length; i++) header[i]: r[i].toString().trim()},
+    ];
+    setState(() {
+      _rows = rows;
+      _file = file.name;
+      _result = null;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final rows = _rows;
+    final errors = asList(_result?['errors']);
+    return PageFrame(
+      title: 'Bulk upload',
+      subtitle: 'Add many products at once from a spreadsheet saved as CSV. Prices are in rupees. One row per size and colour.',
+      children: [
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(16)),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const SectionLabel('Column headers (first row)'),
+              const SizedBox(height: 6),
+              SelectableText(_template, style: mono(context, size: 12)),
+              const SizedBox(height: 8),
+              Text(
+                'Category codes look like women-dresses, men-tees, beauty-lips. Separate occasions with |, e.g. party|festive.',
+                style: context.text.bodySmall,
+              ),
+              TextButton.icon(
+                icon: const Icon(Icons.copy_rounded),
+                label: const Text('Copy headers'),
+                onPressed: () async {
+                  await Clipboard.setData(const ClipboardData(text: _template));
+                  if (context.mounted) showNote(context, 'Copied. Paste into the first row of your sheet.');
+                },
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        Row(
+          children: [
+            SizedBox(
+              width: 200,
+              child: BusyButton(outlined: true, onPressed: _pick, child: const Text('Choose CSV file')),
+            ),
+            const SizedBox(width: 12),
+            if (_file != null) Text('$_file · ${rows!.length} rows', style: context.text.bodyMedium),
+          ],
+        ),
+        if (rows != null && rows.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          TableCard(
+            columns: const ['#', 'Title', 'Category', 'Size', 'Colour', 'MRP', 'Price'],
+            rows: [
+              for (final (i, r) in rows.take(8).indexed)
+                DataRow(
+                  cells: [
+                    monoCell(context, '${i + 1}'),
+                    DataCell(Text(r['title'] as String? ?? '')),
+                    DataCell(Text(r['category_slug'] as String? ?? '')),
+                    DataCell(Text(r['size'] as String? ?? '')),
+                    DataCell(Text(r['colour'] as String? ?? '')),
+                    monoCell(context, r['mrp'] as String? ?? ''),
+                    monoCell(context, r['price'] as String? ?? ''),
+                  ],
+                ),
+            ],
+          ),
+          if (rows.length > 8)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text('…and ${rows.length - 8} more', style: context.text.bodySmall),
+            ),
+          const SizedBox(height: 16),
+          SizedBox(
+            width: 260,
+            child: BusyButton(
+              onPressed: () async {
+                final r = asJson(await api('brand_bulk_import', {'p_rows': rows}));
+                setState(() => _result = r);
+              },
+              child: Text('Check and import ${rows.length} rows'),
+            ),
+          ),
+        ],
+        if (_result?['ok'] == true) ...[
+          const SizedBox(height: 16),
+          Text(
+            'Imported ${_result!['products']} products with ${_result!['skus']} sizes as drafts. Open Products to send them for review.',
+            style: context.text.titleSmall?.copyWith(color: c.ok),
+          ),
+        ],
+        if (errors.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          Text(
+            'Nothing was imported. Fix these rows and upload again:',
+            style: context.text.titleSmall?.copyWith(color: c.danger),
+          ),
+          const SizedBox(height: 8),
+          TableCard(
+            columns: const ['Row', 'Column', 'Problem'],
+            rows: [
+              for (final e in errors)
+                DataRow(
+                  cells: [
+                    monoCell(context, '${(e['row'] as num) + 1}'),
+                    monoCell(context, e['field'] as String),
+                    DataCell(Text(e['message'] as String)),
+                  ],
+                ),
+            ],
+          ),
+          Text('Row numbers match your spreadsheet (the header is row 1).', style: context.text.bodySmall),
+        ],
+      ],
+    );
+  }
+}
+
+// Send stock -----------------------------------------------------------------
+
+class _SendStock extends StatefulWidget {
+  const _SendStock();
+
+  @override
+  State<_SendStock> createState() => _SendStockState();
+}
+
+class _SendStockState extends State<_SendStock> {
+  String? _store;
+  final Map<String, TextEditingController> _qty = {};
+  DateTime _expected = DateTime.now().add(const Duration(days: 1));
+  int _version = 0;
+
+  @override
+  void dispose() {
+    for (final c in _qty.values) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Live<(List<Json>, List<Json>)>(
+    key: ValueKey(_version),
+    load: () async => (asList(await api('list_stores')), asList(await api('brand_shipments'))),
+    builder: (context, data, _) {
+      final (stores, shipments) = data;
+      return PageFrame(
+        title: 'Send stock',
+        subtitle: 'Tell a store what you\'re sending. The store scans it in when it arrives.',
+        children: [
+          Wrap(
+            spacing: 8,
+            children: [
+              for (final s in stores.where((s) => s['is_active'] == true))
+                ChoiceChip(
+                  label: Text('${s['code']} · ${s['name']}'),
+                  selected: _store == s['id'],
+                  onSelected: (_) => setState(() {
+                    _store = s['id'] as String;
+                    _qty.clear();
+                  }),
+                ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          if (_store != null)
+            Live<List<Json>>(
+              key: ValueKey(_store),
+              load: () async => asList(await api('brand_suggest_stock', {'p_store': _store})),
+              builder: (context, suggestions, _) => Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  TableCard(
+                    empty: 'This store has enough of everything for now.',
+                    columns: const ['Product', 'Size', 'Colour', 'In store', 'Sold, 14 days', 'Send'],
+                    rows: [
+                      for (final s in suggestions)
+                        DataRow(
+                          cells: [
+                            DataCell(Text(s['title'] as String)),
+                            DataCell(Text(s['size'] as String)),
+                            DataCell(Text(s['colour'] as String)),
+                            monoCell(context, '${s['available']}'),
+                            monoCell(context, '${s['sold_14d']}'),
+                            DataCell(
+                              SizedBox(
+                                width: 70,
+                                child: TextField(
+                                  controller: _qty.putIfAbsent(
+                                    s['sku_id'] as String,
+                                    () => TextEditingController(text: '${s['suggested']}'),
+                                  ),
+                                  keyboardType: TextInputType.number,
+                                  style: mono(context),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                    ],
+                  ),
+                  if (suggestions.isNotEmpty) ...[
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        OutlinedButton.icon(
+                          icon: const Icon(Icons.event_outlined),
+                          label: Text('Arrives ${DateFormat('d MMM').format(_expected)}'),
+                          onPressed: () async {
+                            final d = await showDatePicker(
+                              context: context,
+                              firstDate: DateTime.now(),
+                              lastDate: DateTime.now().add(const Duration(days: 30)),
+                              initialDate: _expected,
+                            );
+                            if (d != null) setState(() => _expected = d);
+                          },
+                        ),
+                        const SizedBox(width: 12),
+                        SizedBox(
+                          width: 220,
+                          child: BusyButton(
+                            onPressed: () async {
+                              final items = [
+                                for (final e in _qty.entries)
+                                  if ((int.tryParse(e.value.text) ?? 0) > 0)
+                                    {'sku_id': e.key, 'qty': int.parse(e.value.text)},
+                              ];
+                              if (items.isEmpty) throw ApiException('NO_ITEMS', 'Enter how many pieces to send.');
+                              await api('brand_create_shipment', {
+                                'p_store': _store,
+                                'p_items': items,
+                                'p_expected': DateFormat('yyyy-MM-dd').format(_expected),
+                              });
+                              if (context.mounted) {
+                                showNote(context, 'Shipment created. The store will scan it in on arrival.');
+                              }
+                              setState(() => _version++);
+                            },
+                            child: const Text('Create shipment'),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          const SizedBox(height: 28),
+          const SectionLabel('Your shipments'),
+          const SizedBox(height: 8),
+          TableCard(
+            empty: 'No shipments yet.',
+            columns: const ['Store', 'Created', 'Expected', 'Pieces', 'Received', 'Damaged', 'Status'],
+            rows: [
+              for (final s in shipments)
+                DataRow(
+                  cells: [
+                    DataCell(Text(s['store'] as String)),
+                    DataCell(Text(dayAndTime(s['created_at']))),
+                    DataCell(Text(s['expected_at'] as String? ?? '—')),
+                    monoCell(context, '${s['pieces'] ?? 0}'),
+                    monoCell(context, '${s['received'] ?? 0}'),
+                    monoCell(context, '${s['damaged'] ?? 0}'),
+                    DataCell(
+                      StatusPill(humanize(s['status'] as String), color: _statusColor(context, s['status'] as String)),
+                    ),
+                  ],
+                ),
+            ],
+          ),
+        ],
+      );
+    },
+  );
+}
+
+// Inventory, sales, payouts --------------------------------------------------
+
+class _Inventory extends StatelessWidget {
+  const _Inventory();
+
+  @override
+  Widget build(BuildContext context) => Live<List<Json>>(
+    load: () async => asList(await api('brand_inventory')),
+    builder: (context, rows, _) => PageFrame(
+      title: 'Inventory',
+      subtitle: 'Live stock in each Vetsra store.',
+      children: [
+        TableCard(
+          empty: 'No stock in Vetsra stores yet.',
+          columns: const ['Store', 'Product', 'Size', 'Colour', 'SKU', 'On shelf', 'Held for orders', 'Sold, 14 days'],
+          rows: [
+            for (final r in rows)
+              DataRow(
+                cells: [
+                  DataCell(Text(r['store'] as String)),
+                  DataCell(Text(r['title'] as String)),
+                  DataCell(Text(r['size'] as String)),
+                  DataCell(Text(r['colour'] as String)),
+                  monoCell(context, r['sku_code'] as String),
+                  monoCell(
+                    context,
+                    '${r['on_hand']}',
+                    color: (r['on_hand'] as num) - (r['reserved'] as num) <= 2 ? context.colors.warn : null,
+                  ),
+                  monoCell(context, '${r['reserved']}'),
+                  monoCell(context, '${r['sold_14d']}'),
+                ],
+              ),
+          ],
+        ),
+      ],
+    ),
+  );
+}
+
+class _Sales extends StatelessWidget {
+  const _Sales();
+
+  @override
+  Widget build(BuildContext context) => Live<Json>(
+    load: () async => asJson(await api('brand_sales', {'p_days': 30})),
+    builder: (context, s, _) => PageFrame(
+      title: 'Sales',
+      subtitle: 'Delivered orders in the last 30 days.',
+      children: [
+        const SectionLabel('Why customers return'),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final r in asList(s['return_reasons']))
+              StatusPill('${r['reason']} · ${r['count']}', color: context.colors.warn),
+            if (asList(s['return_reasons']).isEmpty) Text('No returns.', style: context.text.bodySmall),
+          ],
+        ),
+        const SizedBox(height: 20),
+        TableCard(
+          empty: 'No deliveries yet.',
+          columns: const ['Order', 'Delivered', 'Product', 'Size', 'Kept', 'Returned', 'Price'],
+          rows: [
+            for (final l in asList(s['lines']))
+              DataRow(
+                cells: [
+                  monoCell(context, l['order_no'] as String),
+                  DataCell(Text(dayAndTime(l['delivered_at']))),
+                  DataCell(Text(l['title'] as String)),
+                  DataCell(Text('${l['size']} · ${l['colour']}')),
+                  monoCell(context, '${(l['qty'] as num) - (l['returned_qty'] as num)}'),
+                  monoCell(context, '${l['returned_qty']}'),
+                  monoCell(context, rupees(l['unit_price'] as num)),
+                ],
+              ),
+          ],
+        ),
+      ],
+    ),
+  );
+}
+
+class _Payouts extends StatelessWidget {
+  const _Payouts();
+
+  @override
+  Widget build(BuildContext context) => Live<List<Json>>(
+    load: () async => asList(await api('brand_payouts')),
+    builder: (context, rows, _) => PageFrame(
+      title: 'Payouts',
+      subtitle: 'Paid weekly to your registered bank account.',
+      children: [
+        TableCard(
+          empty: 'Your first payout appears after your first full week of sales.',
+          columns: const ['Period', 'Sales', 'Commission', 'TCS', 'TDS', 'You receive', 'Status', 'Bank ref'],
+          rows: [
+            for (final p in rows)
+              DataRow(
+                cells: [
+                  DataCell(Text('${p['period_start']} → ${p['period_end']}')),
+                  monoCell(context, rupees(p['gross_sales'] as num)),
+                  monoCell(context, rupees(p['commission'] as num)),
+                  monoCell(context, rupees(p['tcs'] as num)),
+                  monoCell(context, rupees(p['tds'] as num)),
+                  monoCell(context, rupees(p['net'] as num)),
+                  DataCell(
+                    StatusPill(humanize(p['status'] as String), color: _statusColor(context, p['status'] as String)),
+                  ),
+                  monoCell(context, p['bank_ref'] as String? ?? '—'),
+                ],
+              ),
+          ],
+        ),
+      ],
+    ),
+  );
+}

@@ -1,0 +1,5 @@
+{
+  "nodeModulesDir": "none",
+  "lint": { "rules": { "exclude": ["no-import-prefix"] } },
+  "fmt": { "lineWidth": 120, "singleQuote": true, "semiColons": false }
+}

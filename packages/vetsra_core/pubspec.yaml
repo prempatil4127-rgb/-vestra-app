@@ -1,0 +1,55 @@
+name: vetsra_core
+description: Shared backend access, theme, login and widgets for the Vetsra apps.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.13.5
+  flutter: ">=3.47.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  intl: ^0.20.3
+  supabase_flutter: ^2.18.0
+
+dev_dependencies:
+  flutter_lints: ^6.0.0
+
+flutter:
+  # Bundled so text looks right offline. All three are SIL Open Font License fonts from Google Fonts.
+  fonts:
+    - family: Figtree
+      fonts:
+        - asset: fonts/Figtree-400.ttf
+          weight: 400
+        - asset: fonts/Figtree-500.ttf
+          weight: 500
+        - asset: fonts/Figtree-600.ttf
+          weight: 600
+        - asset: fonts/Figtree-700.ttf
+          weight: 700
+        - asset: fonts/Figtree-800.ttf
+          weight: 800
+    - family: Bricolage Grotesque
+      fonts:
+        - asset: fonts/BricolageGrotesque-600.ttf
+          weight: 600
+        - asset: fonts/BricolageGrotesque-700.ttf
+          weight: 700
+        - asset: fonts/BricolageGrotesque-800.ttf
+          weight: 800
+    - family: JetBrains Mono
+      fonts:
+        - asset: fonts/JetBrainsMono-500.ttf
+          weight: 500
+        - asset: fonts/JetBrainsMono-700.ttf
+          weight: 700
+    - family: Noto Sans Devanagari
+      fonts:
+        - asset: fonts/NotoSansDevanagari-400.ttf
+          weight: 400
+        - asset: fonts/NotoSansDevanagari-600.ttf
+          weight: 600
+        - asset: fonts/NotoSansDevanagari-700.ttf
+          weight: 700

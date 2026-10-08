@@ -1,0 +1,1366 @@
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:intl/intl.dart';
+import 'package:latlong2/latlong.dart';
+import 'package:vetsra_core/vetsra_core.dart';
+
+import 'ui.dart';
+
+List<ConsolePage> opsPages({required bool admin}) => [
+  ConsolePage('Dashboard', Icons.speed_rounded, (_) => const _Dashboard()),
+  ConsolePage('Orders', Icons.receipt_long_outlined, (_) => const _Orders()),
+  ConsolePage('Listings', Icons.fact_check_outlined, (_) => const _Listings()),
+  ConsolePage('Brands', Icons.storefront_outlined, (_) => const _Brands()),
+  ConsolePage('Riders', Icons.two_wheeler_rounded, (_) => const _Riders()),
+  ConsolePage('Refunds', Icons.currency_rupee_rounded, (_) => const _Refunds()),
+  ConsolePage('Stores', Icons.store_mall_directory_outlined, (_) => const _Stores()),
+  ConsolePage('Zones', Icons.map_outlined, (_) => const _Zones()),
+  ConsolePage('Payouts', Icons.account_balance_outlined, (_) => const _Payouts()),
+  ConsolePage('Support', Icons.support_agent_rounded, (_) => const _Support()),
+  ConsolePage('Settings', Icons.tune_rounded, (_) => const _Settings()),
+  if (admin) ConsolePage('Team', Icons.badge_outlined, (_) => const _Team()),
+];
+
+Color _statusColor(BuildContext context, String s) {
+  final c = context.colors;
+  return switch (s) {
+    'delivered' || 'completed' || 'approved' || 'live' || 'processed' || 'paid' => c.ok,
+    'cancelled' || 'rejected' || 'suspended' || 'failed' => c.danger,
+    'placed' || 'pending' || 'pending_approval' || 'in_review' || 'return_requested' || 'open' => c.warn,
+    _ => c.accent,
+  };
+}
+
+Widget _pill(BuildContext context, String s) => StatusPill(humanize(s), color: _statusColor(context, s));
+
+// Dashboard ------------------------------------------------------------------
+
+class _Dashboard extends StatelessWidget {
+  const _Dashboard();
+
+  @override
+  Widget build(BuildContext context) => Live<Json>(
+    every: const Duration(seconds: 15),
+    load: () async => asJson(await api('ops_dashboard')),
+    builder: (context, d, _) {
+      final t = asJson(d['today']);
+      final todo = asJson(d['needs_action']);
+      final c = context.colors;
+      return PageFrame(
+        title: 'Today in Pune',
+        subtitle: 'Refreshes every 15 seconds',
+        children: [
+          Wrap(
+            spacing: 12,
+            runSpacing: 12,
+            children: [
+              StatTile('Orders', '${t['orders']}'),
+              StatTile('Sales', rupees(t['gmv'] as num)),
+              StatTile('Delivered', '${t['delivered']}'),
+              StatTile('Avg delivery', t['avg_delivery_min'] == null ? '—' : '${t['avg_delivery_min']} min'),
+              StatTile('Cancelled', '${t['cancelled']}', tone: (t['cancelled'] as num) > 0 ? c.warn : null),
+              StatTile('Drones flying', '${d['drones_in_air']}', tone: c.drone),
+            ],
+          ),
+          const SizedBox(height: 24),
+          const SectionLabel('Needs action'),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final (key, one, many) in [
+                ('unassigned', 'order without a rider', 'orders without a rider'),
+                ('refunds', 'refund to approve', 'refunds to approve'),
+                ('listings', 'listing to review', 'listings to review'),
+                ('brands', 'brand to approve', 'brands to approve'),
+                ('rider_kyc', 'rider KYC check', 'rider KYC checks'),
+                ('tickets', 'open support chat', 'open support chats'),
+              ])
+                StatusPill(
+                  '${todo[key]} ${todo[key] == 1 ? one : many}',
+                  color: (todo[key] as num) > 0 ? c.warn : c.muted,
+                ),
+            ],
+          ),
+          const SizedBox(height: 24),
+          const SectionLabel('Stores'),
+          const SizedBox(height: 8),
+          TableCard(
+            columns: const ['Store', 'Open', 'In queue', 'On the way', 'Late', 'Riders online'],
+            rows: [
+              for (final s in asList(d['stores']))
+                DataRow(
+                  cells: [
+                    DataCell(Text('${s['code']} · ${s['name']}')),
+                    DataCell(s['open'] == true ? StatusPill('Open', color: c.ok) : StatusPill('Closed', color: c.muted)),
+                    monoCell(context, '${s['queue']}'),
+                    monoCell(context, '${s['on_the_way']}'),
+                    monoCell(context, '${s['late']}', color: (s['late'] as num) > 0 ? c.danger : null),
+                    monoCell(context, '${s['riders_online']}'),
+                  ],
+                ),
+            ],
+          ),
+          const SizedBox(height: 24),
+          const SectionLabel('Running late'),
+          const SizedBox(height: 8),
+          TableCard(
+            empty: 'Every order is on time.',
+            columns: const ['Order', 'Store', 'Status', 'Late by'],
+            rows: [
+              for (final o in asList(d['late_orders']))
+                DataRow(
+                  onSelectChanged: (_) => showOrder(context, o['id'] as String),
+                  cells: [
+                    monoCell(context, o['order_no'] as String),
+                    DataCell(Text(o['store'] as String)),
+                    DataCell(_pill(context, o['status'] as String)),
+                    monoCell(context, '${o['minutes_late']} min', color: c.danger),
+                  ],
+                ),
+            ],
+          ),
+        ],
+      );
+    },
+  );
+}
+
+// Orders ---------------------------------------------------------------------
+
+class _Orders extends StatefulWidget {
+  const _Orders();
+
+  @override
+  State<_Orders> createState() => _OrdersState();
+}
+
+class _OrdersState extends State<_Orders> {
+  String? _status;
+  String _query = '';
+  final _search = TextEditingController();
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Live<List<Json>>(
+    key: ValueKey('$_status|$_query'),
+    every: const Duration(seconds: 20),
+    load: () async => asList(
+      await api('ops_orders', {'p_status': _status, 'p_query': _query.isEmpty ? null : _query, 'p_limit': 100}),
+    ),
+    builder: (context, orders, reload) => PageFrame(
+      title: 'Orders',
+      actions: [
+        SizedBox(
+          width: 280,
+          child: TextField(
+            controller: _search,
+            decoration: const InputDecoration(
+              hintText: 'Order no, phone or name',
+              prefixIcon: Icon(Icons.search_rounded),
+            ),
+            onSubmitted: (v) => setState(() => _query = v.trim()),
+          ),
+        ),
+      ],
+      children: [
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final s in [
+              null,
+              'confirmed',
+              'picking',
+              'packed',
+              'out_for_delivery',
+              'arrived',
+              'delivered',
+              'return_requested',
+              'cancelled',
+            ])
+              ChoiceChip(
+                label: Text(s == null ? 'All' : humanize(s)),
+                selected: _status == s,
+                onSelected: (_) => setState(() => _status = s),
+              ),
+          ],
+        ),
+        const SizedBox(height: 14),
+        TableCard(
+          columns: const ['Order', 'Placed', 'Customer', 'Store', 'Mode', 'Payment', 'Total', 'Status'],
+          rows: [
+            for (final o in orders)
+              DataRow(
+                onSelectChanged: (_) async {
+                  await showOrder(context, o['id'] as String);
+                  await reload();
+                },
+                cells: [
+                  monoCell(context, o['order_no'] as String),
+                  DataCell(Text(dayAndTime(o['placed_at']))),
+                  DataCell(Text('${o['customer'] ?? ''}\n${o['phone'] ?? ''}', style: context.text.bodySmall)),
+                  DataCell(Text(o['store'] as String)),
+                  DataCell(Text('${humanize(o['mode'] as String)}${o['try_at_door'] == true ? ' · try-on' : ''}')),
+                  DataCell(
+                    Text('${humanize(o['payment_method'] as String)} · ${humanize(o['payment_status'] as String)}'),
+                  ),
+                  monoCell(context, rupees(o['total'] as num)),
+                  DataCell(_pill(context, o['status'] as String)),
+                ],
+              ),
+          ],
+        ),
+      ],
+    ),
+  );
+}
+
+/// Full order detail with timeline. Ops can cancel until the bag leaves the store.
+Future<void> showOrder(BuildContext context, String id) => showDialog<void>(
+  context: context,
+  builder: (context) => Dialog(
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 640, maxHeight: 760),
+      child: Live<Json>(
+        load: () async => asJson(await api('order_detail', {'p_order': id})),
+        builder: (context, o, reload) {
+          final a = asJson(o['address']);
+          final d = asJson(o['delivery']);
+          return ListView(
+            padding: const EdgeInsets.all(24),
+            shrinkWrap: true,
+            children: [
+              Row(
+                children: [
+                  Text(o['order_no'] as String, style: mono(context, size: 22, weight: FontWeight.w700)),
+                  const SizedBox(width: 10),
+                  _pill(context, o['status'] as String),
+                  const Spacer(),
+                  IconButton(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close_rounded)),
+                ],
+              ),
+              Text(
+                '${a['name']} · +${a['phone']}\n${[a['flat'], a['tower'], a['society'], a['landmark']].whereType<String>().join(', ')}',
+                style: context.text.bodyMedium,
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                children: [
+                  StatusPill(humanize(o['delivery_mode'] as String)),
+                  if (o['try_at_door'] == true) const StatusPill('Try at the door'),
+                  StatusPill('${humanize(o['payment_method'] as String)} · ${humanize(o['payment_status'] as String)}'),
+                  if (d['rider_name'] != null) StatusPill('Rider: ${d['rider_name']}'),
+                  if (d['otp'] != null) StatusPill('Code ${d['otp']}'),
+                ],
+              ),
+              const SizedBox(height: 16),
+              const SectionLabel('Items'),
+              for (final i in asList(o['items']))
+                ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  title: Text('${i['title']} · ${i['size']} · ${i['colour']}'),
+                  subtitle: Text(
+                    '${i['brand']} · ${i['sku_code']}${(i['returned_qty'] as num) > 0 ? ' · ${i['returned_qty']} returned' : ''}',
+                  ),
+                  trailing: Text('${i['qty']} × ${rupees(i['unit_price'] as num)}', style: mono(context)),
+                ),
+              const Divider(),
+              Text(
+                'Total ${rupees(o['total'] as num)}${o['final_total'] != null ? ' · after try-on ${rupees(o['final_total'] as num)}' : ''}',
+                style: context.text.titleSmall,
+              ),
+              for (final r in asList(o['refunds']))
+                Text('Refund ${rupees(r['amount'] as num)} · ${humanize(r['status'] as String)} · ${r['reason']}'),
+              const SizedBox(height: 16),
+              const SectionLabel('Timeline'),
+              for (final t in asList(o['timeline']))
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 2),
+                  child: Text('${clock(t['at'])}  ${humanize(t['status'] as String)}', style: mono(context, size: 13)),
+                ),
+              if (['placed', 'confirmed', 'picking', 'packed'].contains(o['status'])) ...[
+                const SizedBox(height: 20),
+                BusyButton(
+                  outlined: true,
+                  onPressed: () async {
+                    final reason = await askText(context, 'Why cancel?', hint: 'Shown to the customer');
+                    if (reason == null || reason.trim().isEmpty) return;
+                    await api('cancel_order', {'p_order': id, 'p_reason': reason});
+                    await reload();
+                  },
+                  child: const Text('Cancel order'),
+                ),
+              ],
+            ],
+          );
+        },
+      ),
+    ),
+  ),
+);
+
+// Listings -------------------------------------------------------------------
+
+class _Listings extends StatelessWidget {
+  const _Listings();
+
+  @override
+  Widget build(BuildContext context) => Live<List<Json>>(
+    load: () async => asList(await api('ops_review_queue')),
+    builder: (context, products, reload) => PageFrame(
+      title: 'Listings to review',
+      subtitle: 'Check photos, prices, sizes and details before they go live.',
+      children: [
+        if (products.isEmpty) const MessagePanel(icon: Icons.fact_check_outlined, title: 'No listings waiting'),
+        for (final p in products)
+          Container(
+            margin: const EdgeInsets.only(bottom: 14),
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(color: context.colors.surface, borderRadius: BorderRadius.circular(16)),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
+                  width: 110,
+                  height: 136,
+                  child: ProductSwatch(
+                    hex: asList(p['skus']).firstOrNull?['colour_hex'] as String?,
+                    category: p['category_slug'] as String?,
+                    image: asList(p['images']).isEmpty ? null : (p['images'] as List).first as String,
+                  ),
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('${p['brand']} · ${p['category']}', style: context.text.bodySmall),
+                      Text(p['title'] as String, style: context.text.titleLarge),
+                      const SizedBox(height: 4),
+                      Text(p['description'] as String? ?? 'No description', style: context.text.bodyMedium),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          for (final s in asList(p['skus']))
+                            StatusPill(
+                              '${s['size']} · ${s['colour']} · ${rupees(s['price'] as num)} (MRP ${rupees(s['mrp'] as num)})',
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          FilledButton(
+                            style: FilledButton.styleFrom(minimumSize: const Size(110, 44)),
+                            onPressed: () async {
+                              await attempt(
+                                context,
+                                () => api('ops_review_product', {'p_product': p['id'], 'p_approve': true}),
+                              );
+                              await reload();
+                            },
+                            child: const Text('Approve'),
+                          ),
+                          const SizedBox(width: 8),
+                          OutlinedButton(
+                            onPressed: () async {
+                              final note = await askText(context, 'What should the brand fix?', multiline: true);
+                              if (note == null || note.trim().isEmpty || !context.mounted) return;
+                              await attempt(
+                                context,
+                                () => api('ops_review_product', {
+                                  'p_product': p['id'],
+                                  'p_approve': false,
+                                  'p_note': note,
+                                }),
+                              );
+                              await reload();
+                            },
+                            child: const Text('Send back'),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
+    ),
+  );
+}
+
+// Brands ---------------------------------------------------------------------
+
+class _Brands extends StatelessWidget {
+  const _Brands();
+
+  @override
+  Widget build(BuildContext context) => Live<List<Json>>(
+    load: () async => asList(await api('ops_brands')),
+    builder: (context, brands, reload) => PageFrame(
+      title: 'Brands',
+      children: [
+        TableCard(
+          columns: const ['Brand', 'GSTIN', 'Commission', 'Live', 'In review', 'Status', ''],
+          rows: [
+            for (final b in brands)
+              DataRow(
+                cells: [
+                  DataCell(Text('${b['name']}\n${b['legal_name'] ?? ''}', style: context.text.bodySmall)),
+                  monoCell(context, b['gstin'] as String? ?? '—'),
+                  DataCell(
+                    Text('${b['commission_pct']}%', style: mono(context)),
+                    showEditIcon: true,
+                    onTap: () async {
+                      final v = await askText(
+                        context,
+                        'Commission % for ${b['name']}',
+                        initial: '${b['commission_pct']}',
+                      );
+                      final pct = double.tryParse(v ?? '');
+                      if (pct == null || !context.mounted) return;
+                      await attempt(
+                        context,
+                        () => api('ops_set_brand', {'p_brand': b['id'], 'p_status': b['status'], 'p_commission': pct}),
+                      );
+                      await reload();
+                    },
+                  ),
+                  monoCell(context, '${b['live']}'),
+                  monoCell(context, '${b['in_review']}'),
+                  DataCell(_pill(context, b['status'] as String)),
+                  DataCell(
+                    PopupMenuButton<String>(
+                      tooltip: 'Change status',
+                      onSelected: (s) async {
+                        await attempt(context, () => api('ops_set_brand', {'p_brand': b['id'], 'p_status': s}));
+                        await reload();
+                      },
+                      itemBuilder: (_) => [
+                        for (final s in ['approved', 'pending', 'suspended'])
+                          PopupMenuItem(value: s, child: Text(humanize(s))),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+          ],
+        ),
+      ],
+    ),
+  );
+}
+
+// Riders ---------------------------------------------------------------------
+
+class _Riders extends StatelessWidget {
+  const _Riders();
+
+  @override
+  Widget build(BuildContext context) => Live<List<Json>>(
+    every: const Duration(seconds: 20),
+    load: () async => asList(await api('ops_riders')),
+    builder: (context, riders, reload) => PageFrame(
+      title: 'Riders',
+      children: [
+        TableCard(
+          columns: const ['Rider', 'Store', 'Vehicle', 'KYC', 'Online', 'Active order', ''],
+          rows: [
+            for (final r in riders)
+              DataRow(
+                cells: [
+                  DataCell(Text('${r['name'] ?? 'No name'}\n+${r['phone']}', style: context.text.bodySmall)),
+                  DataCell(Text(r['store'] as String? ?? '—')),
+                  monoCell(context, r['vehicle_no'] as String? ?? '—'),
+                  DataCell(_pill(context, r['kyc_status'] as String)),
+                  DataCell(
+                    Icon(Icons.circle, size: 12, color: r['online'] == true ? context.colors.ok : context.colors.line),
+                  ),
+                  monoCell(context, r['active_order'] as String? ?? '—'),
+                  DataCell(
+                    Row(
+                      children: [
+                        if (r['kyc_status'] != 'approved')
+                          TextButton(
+                            onPressed: () async {
+                              await attempt(
+                                context,
+                                () => api('ops_set_rider_kyc', {'p_user': r['user_id'], 'p_status': 'approved'}),
+                              );
+                              await reload();
+                            },
+                            child: const Text('Approve'),
+                          ),
+                        if (r['kyc_status'] != 'rejected')
+                          TextButton(
+                            onPressed: () async {
+                              await attempt(
+                                context,
+                                () => api('ops_set_rider_kyc', {'p_user': r['user_id'], 'p_status': 'rejected'}),
+                              );
+                              await reload();
+                            },
+                            child: Text(r['kyc_status'] == 'approved' ? 'Block' : 'Reject'),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+          ],
+        ),
+      ],
+    ),
+  );
+}
+
+// Refunds --------------------------------------------------------------------
+
+class _Refunds extends StatelessWidget {
+  const _Refunds();
+
+  @override
+  Widget build(BuildContext context) => Live<List<Json>>(
+    load: () async => asList(await api('ops_refunds')),
+    builder: (context, refunds, reload) => PageFrame(
+      title: 'Refunds to approve',
+      subtitle: 'Large refunds need a second person before money goes out.',
+      children: [
+        TableCard(
+          empty: 'No refunds waiting.',
+          columns: const ['Order', 'Customer', 'Reason', 'Amount', 'Requested', ''],
+          rows: [
+            for (final r in refunds)
+              DataRow(
+                cells: [
+                  monoCell(context, r['order_no'] as String),
+                  DataCell(Text(r['customer'] as String? ?? '')),
+                  DataCell(Text(r['reason'] as String)),
+                  monoCell(context, rupees(r['amount'] as num)),
+                  DataCell(Text(dayAndTime(r['created_at']))),
+                  DataCell(
+                    FilledButton(
+                      style: FilledButton.styleFrom(minimumSize: const Size(96, 40)),
+                      onPressed: () async {
+                        await attempt(context, () => api('ops_approve_refund', {'p_refund': r['id']}));
+                        await reload();
+                      },
+                      child: const Text('Approve'),
+                    ),
+                  ),
+                ],
+              ),
+          ],
+        ),
+      ],
+    ),
+  );
+}
+
+// Stores and drone pads --------------------------------------------------------
+
+/// A small form dialog: label -> initial value. Returns the edited values, or null if cancelled.
+Future<Map<String, String>?> _form(BuildContext context, String title, Map<String, String> fields) async {
+  final controllers = {for (final e in fields.entries) e.key: TextEditingController(text: e.value)};
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: Text(title),
+      content: SizedBox(
+        width: 420,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final e in controllers.entries)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: TextField(
+                    controller: e.value,
+                    decoration: InputDecoration(labelText: e.key),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+        FilledButton(
+          style: FilledButton.styleFrom(minimumSize: const Size(80, 44)),
+          onPressed: () => Navigator.pop(context, true),
+          child: const Text('Save'),
+        ),
+      ],
+    ),
+  );
+  final values = {for (final e in controllers.entries) e.key: e.value.text.trim()};
+  for (final c in controllers.values) {
+    c.dispose();
+  }
+  return ok == true ? values : null;
+}
+
+class _Stores extends StatelessWidget {
+  const _Stores();
+
+  Future<void> _editStore(BuildContext context, Json? s, Future<void> Function() reload) async {
+    final v = await _form(context, s == null ? 'New store' : 'Edit ${s['name']}', {
+      'Code (e.g. PNQ-KOR-01)': s?['code'] as String? ?? '',
+      'Name': s?['name'] as String? ?? '',
+      'Address': s?['address'] as String? ?? '',
+      'Latitude': '${s?['lat'] ?? ''}',
+      'Longitude': '${s?['lng'] ?? ''}',
+      'Opens (HH:MM)': (s?['opens_at'] as String? ?? '08:00').substring(0, 5),
+      'Closes (HH:MM)': (s?['closes_at'] as String? ?? '23:30').substring(0, 5),
+    });
+    if (v == null || !context.mounted) return;
+    final saved = await attempt(
+      context,
+      () => api('ops_save_store', {
+        'p': {
+          'id': s?['id'],
+          'code': v['Code (e.g. PNQ-KOR-01)'],
+          'name': v['Name'],
+          'address': v['Address'],
+          'lat': double.tryParse(v['Latitude']!),
+          'lng': double.tryParse(v['Longitude']!),
+          'opens_at': v['Opens (HH:MM)'],
+          'closes_at': v['Closes (HH:MM)'],
+        },
+      }),
+    );
+    if (saved != null) await reload();
+  }
+
+  Future<void> _editPad(BuildContext context, Json? p, Future<void> Function() reload) async {
+    final v = await _form(context, p == null ? 'New drone pad' : 'Edit ${p['society']}', {
+      'Society or campus': p?['society'] as String? ?? '',
+      'Partner pad ID': p?['partner_pad_ref'] as String? ?? '',
+      'Latitude': '${p?['lat'] ?? ''}',
+      'Longitude': '${p?['lng'] ?? ''}',
+      'Max payload (grams)': '${p?['max_payload_g'] ?? 2500}',
+      'Flight time (minutes)': '${p?['drone_eta_min'] ?? 9}',
+    });
+    if (v == null || !context.mounted) return;
+    final saved = await attempt(
+      context,
+      () => api('ops_save_pad', {
+        'p': {
+          'id': p?['id'],
+          'society': v['Society or campus'],
+          'partner_pad_ref': v['Partner pad ID'],
+          'lat': double.tryParse(v['Latitude']!),
+          'lng': double.tryParse(v['Longitude']!),
+          'max_payload_g': int.tryParse(v['Max payload (grams)']!),
+          'drone_eta_min': int.tryParse(v['Flight time (minutes)']!),
+        },
+      }),
+    );
+    if (saved != null) await reload();
+  }
+
+  @override
+  Widget build(BuildContext context) => Live<(List<Json>, List<Json>)>(
+    load: () async => (asList(await api('list_stores')), asList(await api('ops_pads'))),
+    builder: (context, data, reload) {
+      final (stores, pads) = data;
+      return PageFrame(
+        title: 'Stores and drone pads',
+        subtitle: 'Tip: right-click a spot in Google Maps to copy its latitude and longitude.',
+        actions: [
+          OutlinedButton.icon(
+            icon: const Icon(Icons.add_rounded),
+            label: const Text('Drone pad'),
+            onPressed: () => _editPad(context, null, reload),
+          ),
+          FilledButton.icon(
+            style: FilledButton.styleFrom(minimumSize: const Size(120, 44)),
+            icon: const Icon(Icons.add_rounded),
+            label: const Text('Store'),
+            onPressed: () => _editStore(context, null, reload),
+          ),
+        ],
+        children: [
+          TableCard(
+            empty: 'No stores yet. Add your first dark store.',
+            columns: const ['Code', 'Name', 'Address', 'Hours', 'Location', ''],
+            rows: [
+              for (final s in stores)
+                DataRow(
+                  cells: [
+                    monoCell(context, s['code'] as String),
+                    DataCell(Text(s['name'] as String)),
+                    DataCell(SizedBox(width: 240, child: Text(s['address'] as String, style: context.text.bodySmall))),
+                    monoCell(
+                      context,
+                      '${(s['opens_at'] as String).substring(0, 5)}–${(s['closes_at'] as String).substring(0, 5)}',
+                    ),
+                    monoCell(
+                      context,
+                      '${(s['lat'] as num).toStringAsFixed(4)}, ${(s['lng'] as num).toStringAsFixed(4)}',
+                    ),
+                    DataCell(TextButton(onPressed: () => _editStore(context, s, reload), child: const Text('Edit'))),
+                  ],
+                ),
+            ],
+          ),
+          const SizedBox(height: 24),
+          const SectionLabel('Drone pads'),
+          const SizedBox(height: 8),
+          TableCard(
+            empty: 'No drone pads yet. Add one when a society agrees to host a landing pad.',
+            columns: const ['Society', 'Partner ID', 'Max payload', 'Flight', 'In a delivery zone', 'Active', ''],
+            rows: [
+              for (final p in pads)
+                DataRow(
+                  cells: [
+                    DataCell(Text(p['society'] as String)),
+                    monoCell(context, p['partner_pad_ref'] as String? ?? '—'),
+                    monoCell(context, '${((p['max_payload_g'] as num) / 1000).toStringAsFixed(1)} kg'),
+                    monoCell(context, '${p['drone_eta_min']} min'),
+                    DataCell(_pill(context, p['served'] == true ? 'approved' : 'pending')),
+                    DataCell(
+                      Switch(
+                        value: p['is_active'] == true,
+                        onChanged: (v) async {
+                          await attempt(
+                            context,
+                            () => api('ops_save_pad', {
+                              'p': {...p, 'is_active': v},
+                            }),
+                          );
+                          await reload();
+                        },
+                      ),
+                    ),
+                    DataCell(TextButton(onPressed: () => _editPad(context, p, reload), child: const Text('Edit'))),
+                  ],
+                ),
+            ],
+          ),
+        ],
+      );
+    },
+  );
+}
+
+// Zones ----------------------------------------------------------------------
+
+class _Zones extends StatefulWidget {
+  const _Zones();
+
+  @override
+  State<_Zones> createState() => _ZonesState();
+}
+
+class _ZonesState extends State<_Zones> {
+  final _tiles = TileLayer(urlTemplate: mapTiles, userAgentPackageName: 'in.vetsra.console');
+
+  @override
+  Widget build(BuildContext context) => Live<List<Json>>(
+    load: () async => asList(await api('ops_zones')),
+    builder: (context, zones, reload) {
+      final c = context.colors;
+      List<LatLng> ring(Json z) => [
+        for (final p in (asJson(z['area'])['coordinates'] as List).first as List)
+          LatLng(((p as List)[1] as num).toDouble(), (p[0] as num).toDouble()),
+      ];
+      final all = [for (final z in zones) ...ring(z)];
+      return PageFrame(
+        title: 'Delivery zones',
+        subtitle: 'Each zone is a circle around its store, with its own fee and promised time.',
+        actions: [
+          FilledButton.icon(
+            style: FilledButton.styleFrom(minimumSize: const Size(120, 44)),
+            icon: const Icon(Icons.add_rounded),
+            label: const Text('Zone'),
+            onPressed: () async {
+              if (await _add(context)) await reload();
+            },
+          ),
+        ],
+        children: [
+          if (all.isNotEmpty)
+            SizedBox(
+              height: 360,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(16),
+                child: FlutterMap(
+                  options: MapOptions(
+                    initialCameraFit: CameraFit.bounds(
+                      bounds: LatLngBounds.fromPoints(all),
+                      padding: const EdgeInsets.all(30),
+                    ),
+                  ),
+                  children: [
+                    _tiles,
+                    PolygonLayer(
+                      polygons: [
+                        for (final z in zones)
+                          Polygon(
+                            points: ring(z),
+                            color: (z['is_active'] == true ? c.accent : c.muted).withValues(alpha: 0.18),
+                            borderColor: z['is_active'] == true ? c.accent : c.muted,
+                            borderStrokeWidth: 2,
+                            label: z['name'] as String,
+                          ),
+                      ],
+                    ),
+                    const SimpleAttributionWidget(source: Text('OpenStreetMap contributors')),
+                  ],
+                ),
+              ),
+            ),
+          const SizedBox(height: 16),
+          TableCard(
+            columns: const ['Zone', 'Store', 'Area', 'Delivery fee', 'Free above', 'Promise', 'Active', ''],
+            rows: [
+              for (final z in zones)
+                DataRow(
+                  cells: [
+                    DataCell(Text(z['name'] as String)),
+                    DataCell(Text(z['store'] as String)),
+                    monoCell(context, '${z['area_km2']} km²'),
+                    monoCell(context, rupees(z['delivery_fee'] as num)),
+                    monoCell(context, rupees(z['free_delivery_above'] as num)),
+                    monoCell(context, '${z['rider_eta_min']} min'),
+                    DataCell(
+                      Switch(
+                        value: z['is_active'] == true,
+                        onChanged: (v) async {
+                          await attempt(
+                            context,
+                            () => api('ops_save_zone', {
+                              'p': {...z, 'is_active': v},
+                            }),
+                          );
+                          await reload();
+                        },
+                      ),
+                    ),
+                    DataCell(
+                      TextButton(
+                        onPressed: () async {
+                          if (await _edit(context, z)) await reload();
+                        },
+                        child: const Text('Edit'),
+                      ),
+                    ),
+                  ],
+                ),
+            ],
+          ),
+        ],
+      );
+    },
+  );
+
+  Future<bool> _add(BuildContext context) async {
+    final stores = asList(await api('list_stores'));
+    if (!context.mounted) return false;
+    if (stores.isEmpty) {
+      showNote(context, 'Add a store first (Stores page).');
+      return false;
+    }
+    String store = stores.first['id'] as String;
+    final name = TextEditingController();
+    final radius = TextEditingController(text: '3');
+    final fee = TextEditingController(text: '29');
+    final free = TextEditingController(text: '999');
+    final eta = TextEditingController(text: '12');
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('New delivery zone'),
+        content: SizedBox(
+          width: 380,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              DropdownButtonFormField<String>(
+                initialValue: store,
+                decoration: const InputDecoration(labelText: 'Served by store'),
+                items: [
+                  for (final s in stores)
+                    DropdownMenuItem(value: s['id'] as String, child: Text('${s['code']} · ${s['name']}')),
+                ],
+                onChanged: (v) => store = v!,
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: name,
+                decoration: const InputDecoration(labelText: 'Zone name, e.g. Baner-Balewadi'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: radius,
+                decoration: const InputDecoration(labelText: 'Radius around the store (km)'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: fee,
+                decoration: const InputDecoration(labelText: 'Delivery fee (₹)'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: free,
+                decoration: const InputDecoration(labelText: 'Free delivery above (₹)'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: eta,
+                decoration: const InputDecoration(labelText: 'Promised minutes'),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          FilledButton(
+            style: FilledButton.styleFrom(minimumSize: const Size(80, 44)),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Create'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !context.mounted) return false;
+    final saved = await attempt(
+      context,
+      () => api('ops_add_zone', {
+        'p_store': store,
+        'p_name': name.text,
+        'p_radius_m': ((double.tryParse(radius.text) ?? 0) * 1000).round(),
+        'p_delivery_fee': paiseFrom(fee.text),
+        'p_free_above': paiseFrom(free.text),
+        'p_eta_min': int.tryParse(eta.text),
+      }),
+    );
+    return saved != null;
+  }
+
+  Future<bool> _edit(BuildContext context, Json z) async {
+    final fee = TextEditingController(text: '${(z['delivery_fee'] as num) / 100}');
+    final free = TextEditingController(text: '${(z['free_delivery_above'] as num) / 100}');
+    final eta = TextEditingController(text: '${z['rider_eta_min']}');
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Edit ${z['name']}'),
+        content: SizedBox(
+          width: 360,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: fee,
+                decoration: const InputDecoration(labelText: 'Delivery fee (₹)'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: free,
+                decoration: const InputDecoration(labelText: 'Free delivery above (₹)'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: eta,
+                decoration: const InputDecoration(labelText: 'Promised minutes'),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          FilledButton(
+            style: FilledButton.styleFrom(minimumSize: const Size(80, 44)),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !context.mounted) return false;
+    final saved = await attempt(
+      context,
+      () => api('ops_save_zone', {
+        'p': {
+          ...z,
+          'delivery_fee': paiseFrom(fee.text),
+          'free_delivery_above': paiseFrom(free.text),
+          'rider_eta_min': int.tryParse(eta.text),
+        },
+      }),
+    );
+    return saved != null;
+  }
+}
+
+// Payouts --------------------------------------------------------------------
+
+class _Payouts extends StatefulWidget {
+  const _Payouts();
+
+  @override
+  State<_Payouts> createState() => _PayoutsState();
+}
+
+class _PayoutsState extends State<_Payouts> {
+  int _version = 0;
+
+  /// Last full Monday-to-Sunday week.
+  DateTimeRange get _lastWeek {
+    final today = DateTime.now();
+    final monday = DateTime(today.year, today.month, today.day).subtract(Duration(days: today.weekday - 1 + 7));
+    return DateTimeRange(start: monday, end: monday.add(const Duration(days: 6)));
+  }
+
+  @override
+  Widget build(BuildContext context) => Live<List<Json>>(
+    key: ValueKey(_version),
+    load: () async => asList(await api('ops_payouts')),
+    builder: (context, payouts, reload) => PageFrame(
+      title: 'Brand payouts',
+      subtitle: 'Kept items from delivered orders, minus commission, TCS and TDS. Rates are in Settings.',
+      actions: [
+        FilledButton.icon(
+          style: FilledButton.styleFrom(minimumSize: const Size(140, 44)),
+          icon: const Icon(Icons.calculate_outlined),
+          label: const Text('Calculate a week'),
+          onPressed: () async {
+            final range = await showDateRangePicker(
+              context: context,
+              firstDate: DateTime(2026),
+              lastDate: DateTime.now(),
+              initialDateRange: _lastWeek,
+            );
+            if (range == null || !context.mounted) return;
+            final f = DateFormat('yyyy-MM-dd');
+            await attempt(
+              context,
+              () => api('run_payouts', {'p_start': f.format(range.start), 'p_end': f.format(range.end)}),
+            );
+            setState(() => _version++);
+          },
+        ),
+      ],
+      children: [
+        TableCard(
+          empty: 'No payouts yet. Calculate a week to create them.',
+          columns: const ['Brand', 'Period', 'Sales', 'Commission', 'TCS', 'TDS', 'Net', 'Status', ''],
+          rows: [
+            for (final p in payouts)
+              DataRow(
+                cells: [
+                  DataCell(Text(p['brand'] as String)),
+                  DataCell(Text('${p['period_start']} → ${p['period_end']}')),
+                  monoCell(context, rupees(p['gross_sales'] as num)),
+                  monoCell(context, rupees(p['commission'] as num)),
+                  monoCell(context, rupees(p['tcs'] as num)),
+                  monoCell(context, rupees(p['tds'] as num)),
+                  monoCell(context, rupees(p['net'] as num)),
+                  DataCell(_pill(context, p['status'] as String)),
+                  DataCell(
+                    p['status'] == 'paid'
+                        ? Text(p['bank_ref'] as String? ?? '', style: mono(context, size: 12))
+                        : TextButton(
+                            onPressed: () async {
+                              final utr = await askText(
+                                context,
+                                'Bank reference (UTR)',
+                                hint: 'UTR from the bank transfer',
+                              );
+                              if (utr == null || utr.trim().isEmpty || !context.mounted) return;
+                              await attempt(
+                                context,
+                                () => api('ops_mark_payout', {
+                                  'p_payout': p['id'],
+                                  'p_status': 'paid',
+                                  'p_bank_ref': utr,
+                                }),
+                              );
+                              await reload();
+                            },
+                            child: const Text('Mark paid'),
+                          ),
+                  ),
+                ],
+              ),
+          ],
+        ),
+      ],
+    ),
+  );
+}
+
+// Support --------------------------------------------------------------------
+
+class _Support extends StatelessWidget {
+  const _Support();
+
+  @override
+  Widget build(BuildContext context) => Live<List<Json>>(
+    every: const Duration(seconds: 15),
+    load: () async => asList(await api('ops_tickets')),
+    builder: (context, tickets, reload) => PageFrame(
+      title: 'Support',
+      subtitle: 'Open conversations, oldest first.',
+      children: [
+        if (tickets.isEmpty) const MessagePanel(icon: Icons.support_agent_rounded, title: 'Inbox zero'),
+        for (final t in tickets)
+          Container(
+            margin: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(color: context.colors.surface, borderRadius: BorderRadius.circular(16)),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text('${t['subject']} · ${t['name'] ?? '+${t['phone']}'}', style: context.text.titleSmall),
+                    ),
+                    if (t['order_no'] != null) Text(t['order_no'] as String, style: mono(context)),
+                  ],
+                ),
+                for (final m in asList(t['messages']))
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text(
+                      '${m['from'] == 'customer' ? 'Customer' : 'Vetsra'} · ${clock(m['at'])}: ${m['text']}',
+                      style: context.text.bodyMedium,
+                    ),
+                  ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    FilledButton(
+                      style: FilledButton.styleFrom(minimumSize: const Size(90, 40)),
+                      onPressed: () async {
+                        final text = await askText(context, 'Reply', multiline: true);
+                        if (text == null || text.trim().isEmpty || !context.mounted) return;
+                        await attempt(context, () => api('reply_ticket', {'p_ticket': t['id'], 'p_message': text}));
+                        await reload();
+                      },
+                      child: const Text('Reply'),
+                    ),
+                    const SizedBox(width: 8),
+                    OutlinedButton(
+                      onPressed: () async {
+                        await attempt(context, () => api('ops_resolve_ticket', {'p_ticket': t['id']}));
+                        await reload();
+                      },
+                      child: const Text('Resolve'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+      ],
+    ),
+  );
+}
+
+// Settings -------------------------------------------------------------------
+
+const _settingHelp = {
+  'drone_enabled': 'Turn drone delivery on or off everywhere',
+  'drone_fee': 'Drone delivery fee in paise',
+  'try_at_door_wait_min': 'Minutes a rider waits for try-on',
+  'return_window_hours': 'Hours after delivery that returns stay open',
+  'pay_at_door_max': 'Largest pay-at-door order, in paise',
+  'offer_seconds': 'Seconds a rider has to accept an order',
+  'refund_approval_above': 'Refunds above this (paise) need approval',
+  'rider_base_pay': 'Rider pay per delivery, in paise',
+  'rider_per_km': 'Rider pay per km, in paise',
+  'arrival_radius_m': 'How close (metres) a rider must be to mark arrived; 0 turns the check off',
+  'payment_timeout_min': 'Minutes before an unpaid online order is cancelled',
+  'gst_tcs_pct': 'GST TCS rate on brand sales (%). Confirm with your CA',
+  'tds_194o_pct': 'Income tax TDS (194-O) rate on brand sales (%). Confirm with your CA',
+  'drone_partner': 'Drone partner code',
+  'env': 'Backend environment',
+};
+
+class _Settings extends StatelessWidget {
+  const _Settings();
+
+  @override
+  Widget build(BuildContext context) => Live<List<Json>>(
+    load: () async => asList(await api('ops_config')),
+    builder: (context, rows, reload) => PageFrame(
+      title: 'Settings',
+      subtitle: 'Changes apply straight away, without an app release.',
+      children: [
+        TableCard(
+          columns: const ['Setting', 'What it does', 'Value', 'Shown in apps'],
+          rows: [
+            for (final r in rows)
+              DataRow(
+                cells: [
+                  monoCell(context, r['key'] as String),
+                  DataCell(
+                    SizedBox(width: 340, child: Text(_settingHelp[r['key']] ?? '', style: context.text.bodySmall)),
+                  ),
+                  DataCell(
+                    Text(jsonEncode(r['value']), style: mono(context)),
+                    showEditIcon: true,
+                    onTap: () async {
+                      final v = await askText(
+                        context,
+                        r['key'] as String,
+                        initial: jsonEncode(r['value']),
+                        hint: 'JSON value, e.g. 25, true or "text"',
+                      );
+                      if (v == null || !context.mounted) return;
+                      final dynamic parsed;
+                      try {
+                        parsed = jsonDecode(v);
+                      } catch (_) {
+                        showNote(context, 'That isn\'t valid. Numbers stay as 25, words need quotes like "manual".');
+                        return;
+                      }
+                      await attempt(context, () => api('ops_set_config', {'p_key': r['key'], 'p_value': parsed}));
+                      await reload();
+                    },
+                  ),
+                  DataCell(
+                    Icon(r['is_public'] == true ? Icons.visibility_outlined : Icons.visibility_off_outlined, size: 18),
+                  ),
+                ],
+              ),
+          ],
+        ),
+      ],
+    ),
+  );
+}
+
+// Team -----------------------------------------------------------------------
+
+class _Team extends StatefulWidget {
+  const _Team();
+
+  @override
+  State<_Team> createState() => _TeamState();
+}
+
+class _TeamState extends State<_Team> {
+  final _phone = TextEditingController();
+  final _name = TextEditingController();
+  String _role = 'rider';
+  String? _store;
+  String? _brand;
+
+  @override
+  void dispose() {
+    _phone.dispose();
+    _name.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Live<(List<Json>, List<Json>)>(
+    load: () async => (asList(await api('list_stores')), asList(await api('ops_brands'))),
+    builder: (context, data, _) {
+      final (stores, brands) = data;
+      final needsStore = ['rider', 'store_staff', 'store_manager'].contains(_role);
+      return PageFrame(
+        title: 'Team access',
+        subtitle: 'Give a mobile number a role. It applies the next time they sign in.',
+        children: [
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 520),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                TextField(
+                  controller: _phone,
+                  decoration: const InputDecoration(labelText: 'Mobile number', prefixText: '+91 '),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _name,
+                  decoration: const InputDecoration(labelText: 'Name'),
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  initialValue: _role,
+                  decoration: const InputDecoration(labelText: 'Role'),
+                  items: [
+                    for (final r in ['rider', 'store_staff', 'store_manager', 'brand_user', 'ops', 'admin', 'customer'])
+                      DropdownMenuItem(value: r, child: Text(humanize(r))),
+                  ],
+                  onChanged: (v) => setState(() => _role = v!),
+                ),
+                if (needsStore) ...[
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<String>(
+                    initialValue: _store,
+                    decoration: const InputDecoration(labelText: 'Store'),
+                    items: [
+                      for (final s in stores)
+                        DropdownMenuItem(value: s['code'] as String, child: Text('${s['code']} · ${s['name']}')),
+                    ],
+                    onChanged: (v) => setState(() => _store = v),
+                  ),
+                ],
+                if (_role == 'brand_user') ...[
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<String>(
+                    initialValue: _brand,
+                    decoration: const InputDecoration(labelText: 'Brand'),
+                    items: [
+                      for (final b in brands)
+                        DropdownMenuItem(value: b['id'] as String, child: Text(b['name'] as String)),
+                    ],
+                    onChanged: (v) => setState(() => _brand = v),
+                  ),
+                ],
+                const SizedBox(height: 20),
+                BusyButton(
+                  onPressed: () async {
+                    final r = asJson(
+                      await api('admin_set_role', {
+                        'p_phone': _phone.text,
+                        'p_role': _role,
+                        'p_store_code': needsStore ? _store : null,
+                        'p_brand': _role == 'brand_user' ? _brand : null,
+                        'p_name': _name.text.trim().isEmpty ? null : _name.text.trim(),
+                      }),
+                    );
+                    if (!context.mounted) return;
+                    showNote(
+                      context,
+                      r['invited'] == true
+                          ? 'Invited. They get this role when they first sign in.'
+                          : 'Updated. It applies when they next open the app.',
+                    );
+                    _phone.clear();
+                    _name.clear();
+                  },
+                  child: const Text('Save access'),
+                ),
+              ],
+            ),
+          ),
+        ],
+      );
+    },
+  );
+}

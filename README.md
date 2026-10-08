@@ -1,0 +1,124 @@
+# Vetsra
+
+Fashion and beauty from dark stores in Pune, delivered in 10–15 minutes by rider or drone, with try-at-the-door.
+
+One repository, three apps, one backend:
+
+| Folder | What it is | Runs on |
+|---|---|---|
+| `apps/customer` | Vetsra, the shopping app | Android, iOS, web |
+| `apps/partner` | Vetsra Partner: rider mode and store mode (picked by the account's role) | Android, web |
+| `apps/console` | Vetsra Console: ops & admin pages, and the brand portal | Web |
+| `packages/vetsra_core` | Shared theme, fonts, login screen, backend calls, widgets | — |
+| `supabase/migrations` | The database: 33 tables, access rules, and every business rule as SQL functions | Supabase |
+| `supabase/functions` | Edge Functions that hold secret keys (Razorpay) | Supabase |
+| `supabase/tests` | Backend tests (run against the real migrations) | Node |
+| `supabase/local` | A local stand-in for Supabase, so everything runs without an account or Docker | Node |
+
+## Run it on your computer
+
+You need Node 20+ and Flutter 3.47+.
+
+```bash
+npm install
+npm run dev:api
+```
+
+That starts the backend on http://localhost:54321 and serves the built apps:
+
+| App | Address |
+|---|---|
+| Customer | http://localhost:3001 |
+| Partner (rider / store) | http://localhost:3002 |
+| Console | http://localhost:3003 |
+
+Build an app after changing it (once per app): `cd apps/customer && flutter build web`.
+Start over with fresh sample data: `node supabase/local/server.mjs --reset`.
+
+**Test logins.** Any 10-digit mobile number works; the code is always `123456`. These numbers get staff roles:
+
+| Number | Role |
+|---|---|
+| 9000000001 | Admin (console) |
+| 9000000002 | Store manager, Baner |
+| 9000000003 | Store staff, Baner |
+| 9000000004 | Rider, Baner |
+| 9000000005 | Rider, Hinjewadi |
+| 9000000006 | Brand: Kesari Studio (console) |
+| 9000000007 | Store manager, Hinjewadi |
+
+The sample data has two stores (Baner, Hinjewadi), a drone pad at Megapolis Hinjewadi, six sample brands and 23 products. The customer app's address screen has test spots for Baner, Megapolis (drone) and Koregaon Park (not served). On the test backend, payments and drone flights are simulated with buttons marked "test".
+
+## Tests
+
+```bash
+npm run test:db            # 25 backend checks: orders, stock, payments, refunds, returns, access rules, setup
+cd apps/customer && flutter analyze   # same for apps/partner and apps/console
+```
+
+## How it fits together
+
+- **All business rules live in the database** (`supabase/migrations/…03` to `…08`). The apps only call functions like `place_order`, `store_mark_packed` or `rider_complete`; each function checks who is calling. Prices, stock and statuses are never trusted from a phone.
+- **Access rules**: every table has Row Level Security. Riders never see the delivery code, brands never see customers, customers only see their own orders.
+- **Money** is stored in paise (₹1,299 = `129900`), so totals never have rounding errors.
+- **Stock can't be oversold**: reservations happen inside the order's database transaction, and a check constraint refuses any reservation above what's on the shelf.
+- **Payments** are confirmed only by Razorpay's signed webhook, never by the app. The webhook is safe to receive twice.
+- **Settings** (fees, rider pay, return window, refund approval limit, tax rates) live in `app_config` and are editable in Console → Settings without an app release.
+- Adding a database function: end the migration with `select public._apply_grants();`. Names starting with `_` are internal and can't be called by apps.
+
+## Going live
+
+Do these in order. Steps 1–6 take about an hour once your Razorpay account is active.
+
+1. **Create a Supabase project** in the **Mumbai** region (data stays in India). In *Database → Extensions*, enable `pg_cron` and `pg_net`.
+2. **Push the database** (migrations only; the sample data is never sent):
+   ```bash
+   npx supabase login
+   npx supabase link --project-ref <your-project-ref>
+   npx supabase db push
+   ```
+3. **Phone login**: *Authentication → Providers → Phone*. Pick an SMS provider (Textlocal, Twilio, or MSG91 through the *Send SMS* hook). Register the message on the DLT portal with exactly this text: `{{ .Code }} is your Vetsra login code. Don't share it with anyone.`
+4. **Make yourself admin** before your first sign-in (SQL editor, use your number with 91 in front):
+   ```sql
+   update app_config set value = value || '{"91XXXXXXXXXX": {"role": "admin", "name": "Your name"}}'
+   where key = 'staff_invites';
+   ```
+   Then add stores, delivery zones and drone pads in Console → Stores and Zones, and invite your team in Console → Team.
+5. **Razorpay**: create API keys and a webhook secret, then:
+   ```bash
+   npx supabase secrets set RAZORPAY_KEY_ID=... RAZORPAY_KEY_SECRET=... RAZORPAY_WEBHOOK_SECRET=...
+   npx supabase functions deploy razorpay-order razorpay-qr razorpay-webhook process-refunds
+   ```
+   In the Razorpay dashboard add the webhook `https://<ref>.supabase.co/functions/v1/razorpay-webhook` with events `payment.captured`, `qr_code.credited`, `refund.processed`, `refund.failed`. Ask Razorpay to enable **QR Codes** (used for pay-at-door).
+6. **Send refunds every minute** (SQL editor):
+   ```sql
+   select vault.create_secret('https://<ref>.supabase.co', 'project_url');
+   select vault.create_secret('<service role key>', 'service_role_key');
+   select cron.schedule('vetsra-refunds', '* * * * *', $$
+     select net.http_post(
+       url := (select decrypted_secret from vault.decrypted_secrets where name = 'project_url') || '/functions/v1/process-refunds',
+       headers := jsonb_build_object('Authorization', 'Bearer ' ||
+                  (select decrypted_secret from vault.decrypted_secrets where name = 'service_role_key')))
+   $$);
+   ```
+7. **Build the apps** against your project (the publishable key is in *Project Settings → API Keys*):
+   ```bash
+   flutter build appbundle --dart-define=SUPABASE_URL=https://<ref>.supabase.co --dart-define=SUPABASE_KEY=<publishable key> --dart-define=MAP_TILES=<tile url>
+   flutter build web --dart-define=SUPABASE_URL=... --dart-define=SUPABASE_KEY=... --dart-define=MAP_TILES=...
+   ```
+   Use a paid map tile service (Mappls, MapTiler) for `MAP_TILES`; OpenStreetMap's free tiles are for development only. Android releases need a signing key (see Flutter's *Build and release an Android app* guide). The iOS app needs a Mac with Xcode to build.
+
+Before launch: have a security firm test the apps (VAPT), and have a CA confirm the TCS and TDS rates in Settings.
+
+## Not built yet
+
+These have their data model or settings in place but no finished screens or integrations:
+
+- **Push notifications** need a Firebase project. Today, notifications show inside the apps, and the screens refresh every few seconds.
+- **Masked calling** between riders and customers needs an Exotel account.
+- **Drone partner API**: flights are simulated on the test backend. The webhook entry point (`drone_event`) is ready for the partner's API.
+- **Photo uploads**: brand product photos and rider KYC documents. Storage buckets and access rules exist; the apps show colour swatches instead of photos.
+- **Hindi and Marathi app text**: the language choice is saved and the fonts are bundled; the translations aren't written.
+- **AI features** (size advice, demand forecasting, visual search, support chat) are Phase 2.
+- **Custom zone shapes**: zones are circles around a store for now.
+- **The bag** isn't saved if the customer closes the app.

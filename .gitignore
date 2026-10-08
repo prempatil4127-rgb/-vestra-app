@@ -1,0 +1,10 @@
+node_modules/
+supabase/local/.data/
+build/
+.dart_tool/
+.flutter-plugins*
+*.iml
+.idea/
+.env
+.env.*
+!.env.example

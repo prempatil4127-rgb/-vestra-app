@@ -1,0 +1,686 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:url_launcher/url_launcher.dart';
+import 'package:vetsra_core/vetsra_core.dart';
+
+import 'main.dart';
+import 'scan.dart';
+
+Future<Json> _jobs() async => asJson(await api('rider_jobs'));
+
+// Location -------------------------------------------------------------------
+
+bool _devBackend = false;
+Json? _home;
+final _pickedAt = <String, DateTime>{};
+
+/// The rider's position. Uses GPS; on the test backend without GPS it fakes a ride from the store
+/// to the customer so the whole flow can be tried on a laptop.
+Future<(double, double)?> riderPosition([Json? job]) async {
+  try {
+    var permission = await Geolocator.checkPermission();
+    if (permission == LocationPermission.denied) permission = await Geolocator.requestPermission();
+    if (permission == LocationPermission.whileInUse || permission == LocationPermission.always) {
+      final p = await Geolocator.getCurrentPosition(
+          locationSettings: const LocationSettings(accuracy: LocationAccuracy.high, timeLimit: Duration(seconds: 6)));
+      return (p.latitude, p.longitude);
+    }
+  } catch (_) {
+    // Fall through to the test position below.
+  }
+  if (!_devBackend) return null;
+  (double, double) at(Json j) => ((j['lat'] as num).toDouble(), (j['lng'] as num).toDouble());
+  if (job == null) return _home == null ? null : at(_home!);
+  final store = at(asJson(job['store']));
+  final drop = at(asJson(job['drop']));
+  if (job['delivery_status'] == 'picked_up') {
+    final started = _pickedAt.putIfAbsent(job['order_id'] as String, DateTime.now);
+    final t = (DateTime.now().difference(started).inSeconds / 40).clamp(0.0, 1.0);
+    return (store.$1 + (drop.$1 - store.$1) * t, store.$2 + (drop.$2 - store.$2) * t);
+  }
+  return job['delivery_status'] == 'arrived' ? drop : store;
+}
+
+Future<void> openDirections(double lat, double lng) =>
+    launchUrl(Uri.parse('https://www.google.com/maps/dir/?api=1&destination=$lat,$lng&travelmode=driving'),
+        mode: LaunchMode.externalApplication);
+
+// Home -----------------------------------------------------------------------
+
+class RiderHome extends StatefulWidget {
+  const RiderHome({super.key, required this.me});
+  final Json me;
+
+  @override
+  State<RiderHome> createState() => _RiderHomeState();
+}
+
+class _RiderHomeState extends State<RiderHome> {
+  Timer? _ping;
+  Json? _latest;
+
+  @override
+  void initState() {
+    super.initState();
+    _devBackend = asJson(widget.me['settings'] ?? {})['env'] == 'dev';
+    _ping = Timer.periodic(const Duration(seconds: 5), (_) => _sendLocation());
+  }
+
+  @override
+  void dispose() {
+    _ping?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _sendLocation() async {
+    final jobs = _latest;
+    if (jobs?['online'] != true) return;
+    final active = asList(jobs!['active']).firstOrNull;
+    final p = await riderPosition(active);
+    if (p == null) return;
+    try {
+      await api('rider_ping', {'p_lat': p.$1, 'p_lng': p.$2});
+    } catch (_) {
+      // The next ping will try again.
+    }
+  }
+
+  Future<void> _setOnline(bool on) async {
+    final p = await riderPosition();
+    await api('rider_set_online', {'p_online': on, 'p_lat': p?.$1, 'p_lng': p?.$2});
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(
+          title: const Wordmark(size: 22, suffix: 'rider'),
+          actions: [
+            IconButton(
+              tooltip: 'Earnings',
+              icon: const Icon(Icons.account_balance_wallet_outlined),
+              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const EarningsScreen())),
+            ),
+            IconButton(tooltip: 'Sign out', icon: const Icon(Icons.logout_rounded), onPressed: () => confirmSignOut(context)),
+          ],
+        ),
+        body: Live<Json>(
+          every: const Duration(seconds: 4),
+          load: _jobs,
+          builder: (context, jobs, reload) {
+            _latest = jobs;
+            _home = jobs['home'] == null ? null : asJson(jobs['home']);
+            final c = context.colors;
+            if (jobs['kyc_status'] != 'approved') {
+              return const MessagePanel(
+                icon: Icons.verified_user_outlined,
+                title: 'Your documents are being checked',
+                body: 'This usually takes a day. We\'ll send you a notification when you can start.',
+              );
+            }
+            final online = jobs['online'] == true;
+            final active = asList(jobs['active']);
+            final today = asJson(jobs['today']);
+            return RefreshIndicator(
+              onRefresh: reload,
+              child: ListView(padding: const EdgeInsets.all(16), children: [
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(color: online ? c.ok.withValues(alpha: 0.12) : c.surface, borderRadius: BorderRadius.circular(18)),
+                  child: Row(children: [
+                    Expanded(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(online ? 'You\'re online' : 'You\'re offline', style: context.text.titleLarge),
+                        Text(online ? 'Orders near ${_home?['name'] ?? 'your store'} come to you.' : 'Go online to get orders.',
+                            style: context.text.bodySmall),
+                      ]),
+                    ),
+                    Transform.scale(
+                      scale: 1.2,
+                      child: Switch(
+                        value: online,
+                        onChanged: (v) async {
+                          await attempt(context, () => _setOnline(v));
+                          await reload();
+                        },
+                      ),
+                    ),
+                  ]),
+                ),
+                const SizedBox(height: 12),
+                Row(children: [
+                  Expanded(child: StatTile('Deliveries today', '${today['deliveries'] ?? 0}')),
+                  const SizedBox(width: 12),
+                  Expanded(child: StatTile('Earned today', rupees(today['earnings'] as num? ?? 0))),
+                ]),
+                const SizedBox(height: 16),
+                if (jobs['offer'] != null)
+                  _OfferCard(key: ValueKey(asJson(jobs['offer'])['order_id']), offer: asJson(jobs['offer']), reload: reload),
+                for (final job in active)
+                  Card(
+                    margin: const EdgeInsets.only(bottom: 10),
+                    child: ListTile(
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                      title: Text(job['order_no'] as String, style: mono(context, size: 16, weight: FontWeight.w700)),
+                      subtitle: Text(_jobLine(job)),
+                      trailing: FilledButton(
+                        style: FilledButton.styleFrom(minimumSize: const Size(90, 44)),
+                        onPressed: () => _open(context, job['order_id'] as String, reload),
+                        child: const Text('Open'),
+                      ),
+                    ),
+                  ),
+                if (online && jobs['offer'] == null && active.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.only(top: 40),
+                    child: MessagePanel(
+                      icon: Icons.two_wheeler_rounded,
+                      title: 'Waiting for orders',
+                      body: 'Stay near the store. A new order shows here with a sound.',
+                    ),
+                  ),
+              ]),
+            );
+          },
+        ),
+      );
+
+  static String _jobLine(Json job) => switch ((job['delivery_status'], job['status'])) {
+        ('assigned', 'packed') => 'Packed and ready at the counter',
+        ('assigned', _) when job['mode'] == 'drone' => 'Drone delivery: meet it at the pad',
+        ('assigned', _) => 'Store is packing it',
+        ('picked_up', _) => 'On the way to ${asJson(job['drop'])['society'] ?? 'the customer'}',
+        ('arrived', _) => 'At the customer\'s door',
+        _ => humanize(job['status'] as String),
+      };
+
+  Future<void> _open(BuildContext context, String orderId, Future<void> Function() reload) async {
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => JobScreen(orderId: orderId)));
+    await reload();
+  }
+}
+
+class _OfferCard extends StatefulWidget {
+  const _OfferCard({super.key, required this.offer, required this.reload});
+  final Json offer;
+  final Future<void> Function() reload;
+
+  @override
+  State<_OfferCard> createState() => _OfferCardState();
+}
+
+class _OfferCardState extends State<_OfferCard> {
+  late int _left = (widget.offer['expires_in'] as num).toInt();
+  Timer? _tick;
+
+  @override
+  void initState() {
+    super.initState();
+    SystemSound.play(SystemSoundType.alert);
+    HapticFeedback.heavyImpact();
+    _tick = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (_left <= 0) return;
+      setState(() => _left--);
+    });
+  }
+
+  @override
+  void dispose() {
+    _tick?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final o = widget.offer;
+    final pay = asJson(o['pay']);
+    final drone = o['mode'] == 'drone';
+    return Container(
+      margin: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: c.surface,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: drone ? c.drone : c.accent, width: 2),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          Text('New order', style: context.text.titleLarge),
+          const Spacer(),
+          Text('${_left}s', style: mono(context, size: 18, weight: FontWeight.w700, color: _left <= 5 ? c.danger : c.ink)),
+        ]),
+        const SizedBox(height: 6),
+        LinearProgressIndicator(value: (_left / 20).clamp(0, 1), minHeight: 4, borderRadius: BorderRadius.circular(4)),
+        const SizedBox(height: 12),
+        _Line(icon: drone ? Icons.flight_land_rounded : Icons.storefront_rounded, text: 'Pick up: ${o['pickup']}'),
+        _Line(icon: Icons.home_outlined, text: 'Drop: ${o['drop']} · ${pay['km']} km'),
+        _Line(icon: Icons.shopping_bag_outlined, text: '${o['items']} item${o['items'] == 1 ? '' : 's'}${o['try_at_door'] == true ? ' · try at the door' : ''}'),
+        _Line(icon: Icons.currency_rupee_rounded, text: 'You earn ${rupees((pay['base'] as num) + (pay['distance'] as num))}'),
+        const SizedBox(height: 12),
+        Row(children: [
+          Expanded(
+            child: BusyButton(
+              outlined: true,
+              onPressed: () async {
+                await api('rider_decline', {'p_order': o['order_id']});
+                await widget.reload();
+              },
+              child: const Text('Skip'),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            flex: 2,
+            child: BusyButton(
+              onPressed: _left <= 0
+                  ? null
+                  : () async {
+                      await api('rider_accept', {'p_order': o['order_id']});
+                      await widget.reload();
+                      if (context.mounted) {
+                        await Navigator.push(context, MaterialPageRoute(builder: (_) => JobScreen(orderId: o['order_id'] as String)));
+                        await widget.reload();
+                      }
+                    },
+              child: const Text('Accept'),
+            ),
+          ),
+        ]),
+      ]),
+    );
+  }
+}
+
+class _Line extends StatelessWidget {
+  const _Line({required this.icon, required this.text});
+  final IconData icon;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 3),
+        child: Row(children: [
+          Icon(icon, size: 18, color: context.colors.muted),
+          const SizedBox(width: 10),
+          Expanded(child: Text(text, style: context.text.bodyMedium)),
+        ]),
+      );
+}
+
+// Job ------------------------------------------------------------------------
+
+/// One delivery, step by step: store -> bag scan -> customer -> try-on -> payment -> delivery code.
+class JobScreen extends StatelessWidget {
+  const JobScreen({super.key, required this.orderId});
+  final String orderId;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: const Text('Delivery')),
+        body: Live<Json>(
+          every: const Duration(seconds: 3),
+          load: _jobs,
+          builder: (context, jobs, reload) {
+            final job = asList(jobs['active']).where((j) => j['order_id'] == orderId).firstOrNull;
+            if (job == null) {
+              return MessagePanel(
+                icon: Icons.check_circle_outline_rounded,
+                title: 'Delivery complete',
+                body: 'Nice work. Your earnings are updated.',
+                action: 'Back to orders',
+                onAction: () => Navigator.pop(context),
+              );
+            }
+            return ListView(padding: const EdgeInsets.all(16), children: [
+              Row(children: [
+                Text(job['order_no'] as String, style: mono(context, size: 20, weight: FontWeight.w700)),
+                const SizedBox(width: 10),
+                if (job['mode'] == 'drone') StatusPill('Drone', color: context.colors.drone),
+                if (job['try_at_door'] == true) StatusPill('Try at the door', color: context.colors.accent),
+              ]),
+              const SizedBox(height: 14),
+              _JobStep(job: job, reload: reload),
+              const SizedBox(height: 20),
+              const SectionLabel('In the bag'),
+              const SizedBox(height: 6),
+              for (final i in asList(job['items']))
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: Row(children: [
+                    SizedBox(width: 40, height: 48, child: ProductSwatch(hex: i['colour_hex'] as String?, category: i['category'] as String?, radius: 8)),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                          '${i['title']}\n${i['size'] == 'Free' ? i['colour'] : 'Size ${i['size']} · ${i['colour']}'} · Qty ${i['qty']}'
+                          '${(i['returned_qty'] as num) > 0 ? ' · ${i['returned_qty']} handed back, bring to the store' : ''}',
+                          style: context.text.bodyMedium),
+                    ),
+                  ]),
+                ),
+            ]);
+          },
+        ),
+      );
+}
+
+class _JobStep extends StatelessWidget {
+  const _JobStep({required this.job, required this.reload});
+  final Json job;
+  final Future<void> Function() reload;
+
+  Future<void> _call(String fn, [Json? extra]) async {
+    await api(fn, {'p_order': job['order_id'], ...?extra});
+    await reload();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final status = job['status'] as String;
+    final ds = job['delivery_status'] as String;
+    final drone = job['mode'] == 'drone';
+    final store = asJson(job['store']);
+    final drop = asJson(job['drop']);
+
+    if (job['final_total'] != null) return _Handover(job: job, reload: reload);
+
+    if (drone) {
+      return switch (status) {
+        'arrived' => _StepCard(
+            title: 'The drone has landed',
+            body: 'Collect the bag from the ${drop['pad_society']} pad and take it to the customer.',
+            action: BusyButton(onPressed: () => _call('rider_finalize', {'p_returned': []}), child: const Text('I have the bag')),
+          ),
+        'out_for_delivery' => _StepCard(title: 'Drone in the air', body: 'Wait at the ${drop['pad_society']} pad. This updates when it lands.'),
+        _ => _StepCard(title: 'Head to the drone pad', body: '${drop['pad_society']}. The store is packing the order.'),
+      };
+    }
+
+    if (ds == 'assigned' && status != 'packed') {
+      return _StepCard(
+        title: 'Go to ${store['name']}',
+        body: '${store['address']}\nThe team is packing it now.',
+        action: BusyButton(
+          outlined: true,
+          onPressed: () => openDirections((store['lat'] as num).toDouble(), (store['lng'] as num).toDouble()),
+          child: const Text('Directions'),
+        ),
+      );
+    }
+    if (ds == 'assigned') {
+      return _StepCard(
+        title: 'Scan the bag',
+        body: 'Scan the QR code on the bag label to confirm it\'s ${job['order_no']}.',
+        action: ScanField(
+          hint: 'Scan the bag label',
+          onScan: (code) => attempt(context, () => _call('rider_pickup', {'p_code': code})),
+        ),
+      );
+    }
+    if (ds == 'picked_up') {
+      final address = [
+        drop['flat'],
+        if (drop['tower'] != null) 'Tower ${drop['tower']}',
+        if (drop['floor'] != null) 'Floor ${drop['floor']}',
+        drop['society'],
+        drop['landmark'],
+      ].whereType<String>().where((s) => s.isNotEmpty).join(', ');
+      final customer = asJson(job['customer']);
+      return _StepCard(
+        title: 'Deliver to ${customer['name']}',
+        body: '$address\nPhone ending ${customer['phone_last4']} · calls go through a masked number.',
+        action: Column(children: [
+          BusyButton(
+            outlined: true,
+            onPressed: () => openDirections((drop['lat'] as num).toDouble(), (drop['lng'] as num).toDouble()),
+            child: const Text('Directions'),
+          ),
+          const SizedBox(height: 10),
+          BusyButton(
+            onPressed: () async {
+              final p = await riderPosition({...job, 'delivery_status': 'arrived'});
+              await _call('rider_arrived', {'p_lat': p?.$1, 'p_lng': p?.$2});
+            },
+            child: const Text('I\'ve arrived'),
+          ),
+        ]),
+      );
+    }
+    if (status == 'arrived' && job['try_at_door'] == true) {
+      return _StepCard(
+        title: 'Hand over the bag for try-on',
+        body: 'The customer has up to 10 minutes. Wait at the door.',
+        action: BusyButton(onPressed: () => _call('rider_start_tryon'), child: const Text('Start try-on')),
+      );
+    }
+    if (status == 'trying_on') return _TryOn(job: job, reload: reload);
+    return _StepCard(
+      title: 'You\'re at the door',
+      body: 'Hand over the bag, then settle the bill.',
+      action: BusyButton(onPressed: () => _call('rider_finalize', {'p_returned': []}), child: const Text('Continue')),
+    );
+  }
+}
+
+class _StepCard extends StatelessWidget {
+  const _StepCard({required this.title, required this.body, this.action});
+  final String title;
+  final String body;
+  final Widget? action;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(color: context.colors.surface, borderRadius: BorderRadius.circular(18)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text(title, style: context.text.headlineSmall),
+          const SizedBox(height: 6),
+          Text(body, style: context.text.bodyMedium?.copyWith(color: context.colors.muted)),
+          if (action != null) ...[const SizedBox(height: 16), action!],
+        ]),
+      );
+}
+
+class _TryOn extends StatefulWidget {
+  const _TryOn({required this.job, required this.reload});
+  final Json job;
+  final Future<void> Function() reload;
+
+  @override
+  State<_TryOn> createState() => _TryOnState();
+}
+
+class _TryOnState extends State<_TryOn> {
+  final Map<String, int> _returned = {};
+  final _started = DateTime.now();
+  Timer? _tick;
+
+  @override
+  void initState() {
+    super.initState();
+    _tick = Timer.periodic(const Duration(seconds: 1), (_) => setState(() {}));
+  }
+
+  @override
+  void dispose() {
+    _tick?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final left = const Duration(minutes: 10) - DateTime.now().difference(_started);
+    final items = asList(widget.job['items']);
+    final kept = items.fold<num>(0, (s, i) => s + (i['unit_price'] as num) * ((i['qty'] as num) - (_returned[i['id']] ?? 0)));
+    return _StepCard(
+      title: 'Try-on in progress',
+      body: left.isNegative
+          ? 'Time\'s up. Politely ask the customer to decide.'
+          : '${left.inMinutes}:${(left.inSeconds % 60).toString().padLeft(2, '0')} left. Mark anything they hand back.',
+      action: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        for (final i in items)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Row(children: [
+              Expanded(
+                child: Text('${i['title']} · ${i['size'] == 'Free' ? i['colour'] : i['size']}', style: context.text.bodyMedium),
+              ),
+              Text('Returned', style: context.text.bodySmall),
+              IconButton(
+                tooltip: 'One less returned',
+                icon: const Icon(Icons.remove_circle_outline_rounded),
+                onPressed: (_returned[i['id']] ?? 0) == 0 ? null : () => setState(() => _returned[i['id'] as String] = _returned[i['id']]! - 1),
+              ),
+              Text('${_returned[i['id']] ?? 0}', style: mono(context, weight: FontWeight.w700, color: (_returned[i['id']] ?? 0) > 0 ? c.warn : c.ink)),
+              IconButton(
+                tooltip: 'One more returned',
+                icon: const Icon(Icons.add_circle_outline_rounded),
+                onPressed: (_returned[i['id']] ?? 0) >= (i['qty'] as num) ? null : () => setState(() => _returned[i['id'] as String] = (_returned[i['id']] ?? 0) + 1),
+              ),
+            ]),
+          ),
+        const Divider(height: 20),
+        Text('Customer keeps items worth ${rupees(kept)}', style: context.text.titleSmall),
+        const SizedBox(height: 12),
+        BusyButton(
+          onPressed: () async {
+            await api('rider_finalize', {
+              'p_order': widget.job['order_id'],
+              'p_returned': [for (final e in _returned.entries) if (e.value > 0) {'order_item_id': e.key, 'qty': e.value}],
+            });
+            await widget.reload();
+          },
+          child: const Text('Settle the bill'),
+        ),
+      ]),
+    );
+  }
+}
+
+class _Handover extends StatefulWidget {
+  const _Handover({required this.job, required this.reload});
+  final Json job;
+  final Future<void> Function() reload;
+
+  @override
+  State<_Handover> createState() => _HandoverState();
+}
+
+class _HandoverState extends State<_Handover> {
+  final _otp = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() {
+    _otp.dispose();
+    super.dispose();
+  }
+
+  Future<void> _complete() async {
+    if (_otp.text.length != 4) {
+      setState(() => _error = 'Enter the 4-digit code from the customer.');
+      return;
+    }
+    final r = asJson(await api('rider_complete', {'p_order': widget.job['order_id'], 'p_otp': _otp.text}));
+    if (r['ok'] == true) {
+      await widget.reload();
+      return;
+    }
+    _otp.clear();
+    setState(() => _error = 'Wrong code. ${r['attempts_left']} tries left.');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final j = widget.job;
+    final due = (j['amount_due'] as num?) ?? 0;
+    final paid = j['door_payment'] == 'captured';
+    if (j['payment_method'] == 'pay_at_door' && due > 0 && !paid) {
+      return _StepCard(
+        title: 'Collect ${rupees(due)} by UPI',
+        body: 'Ask the customer to scan the QR code. This screen moves on by itself when the payment lands.',
+        action: _devBackend
+            ? BusyButton(
+                onPressed: () async {
+                  await api('dev_pay_door', {'p_order': j['order_id']});
+                  await widget.reload();
+                },
+                child: const Text('Simulate UPI payment (test)'),
+              )
+            : BusyButton(onPressed: () => _showQr(context), child: const Text('Show UPI QR code')),
+      );
+    }
+    final refund = j['payment_method'] == 'online' ? (j['total'] as num) - (j['final_total'] as num) : 0;
+    return _StepCard(
+      title: 'Get the delivery code',
+      body: [
+        if (paid) 'Payment received.',
+        if (refund > 0) '${rupees(refund)} for returned items goes back to the customer automatically.',
+        'Ask for the 4-digit code shown in their app.',
+      ].join(' '),
+      action: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        TextField(
+          key: const Key('otp'),
+          controller: _otp,
+          keyboardType: TextInputType.number,
+          textAlign: TextAlign.center,
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(4)],
+          style: mono(context, size: 28, weight: FontWeight.w700).copyWith(letterSpacing: 14),
+          decoration: InputDecoration(hintText: '••••', errorText: _error),
+          onSubmitted: (_) => attempt(context, _complete),
+        ),
+        const SizedBox(height: 12),
+        BusyButton(onPressed: _complete, child: const Text('Complete delivery')),
+      ]),
+    );
+  }
+
+  Future<void> _showQr(BuildContext context) async {
+    final r = await Supabase.instance.client.functions.invoke('razorpay-qr', body: {'order_id': widget.job['order_id']});
+    final data = asJson(r.data);
+    if (!context.mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Pay ${rupees(data['amount'] as num)}'),
+        content: Image.network(data['image_url'] as String, width: 260, height: 260),
+        actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Done'))],
+      ),
+    );
+  }
+}
+
+// Earnings -------------------------------------------------------------------
+
+class EarningsScreen extends StatelessWidget {
+  const EarningsScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: const Text('Earnings')),
+        body: Live<Json>(
+          load: () async => asJson(await api('rider_earnings_summary')),
+          builder: (context, e, _) => ListView(padding: const EdgeInsets.all(16), children: [
+            Row(children: [
+              Expanded(child: StatTile('Today', rupees(e['today'] as num))),
+              const SizedBox(width: 12),
+              Expanded(child: StatTile('Last 7 days', rupees(e['week'] as num))),
+            ]),
+            const SizedBox(height: 12),
+            StatTile('Next weekly payout', rupees(e['unpaid'] as num)),
+            const SizedBox(height: 20),
+            const SectionLabel('Recent deliveries'),
+            for (final r in asList(e['recent']))
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(r['order_no'] as String, style: mono(context)),
+                subtitle: Text(dayAndTime(r['at'])),
+                trailing: Text(rupees(r['amount'] as num), style: mono(context, weight: FontWeight.w700)),
+              ),
+          ]),
+        ),
+      );
+}

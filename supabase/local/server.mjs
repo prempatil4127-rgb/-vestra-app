@@ -1,0 +1,160 @@
+// Local stand-in for Supabase so the apps run without an account or Docker:
+//   - the real database (PGlite + the migrations), stored in supabase/local/.data
+//   - phone OTP login (every code is 123456), JWT sessions, and /rest/v1/rpc/* like PostgREST
+//   - serves the built web apps: customer :3001, partner :3002, console :3003
+// npm run dev:api            (add --reset to start from fresh seed data)
+import { createServer } from 'node:http'
+import { createHmac, randomBytes } from 'node:crypto'
+import { readFile, rm } from 'node:fs/promises'
+import { extname, join, normalize } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { createDb, rpc, RpcError } from './pglite.mjs'
+
+const API_PORT = 54321
+const DEV_OTP = '123456'
+const SECRET = 'vetsra-local-dev-secret-not-for-production'
+const TOKEN_TTL = 7 * 24 * 3600
+const here = fileURLToPath(new URL('.', import.meta.url))
+const dataDir = join(here, '.data')
+
+if (process.argv.includes('--reset')) await rm(dataDir, { recursive: true, force: true })
+const db = await createDb({ dataDir })
+await db.exec(`create table if not exists auth.refresh_tokens (token text primary key, user_id uuid not null,
+               created_at timestamptz not null default now())`)
+
+const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url')
+const sign = (data) => createHmac('sha256', SECRET).update(data).digest('base64url')
+
+function jwt(claims) {
+  const body = `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64(claims)}`
+  return `${body}.${sign(body)}`
+}
+
+function verify(token) {
+  const [h, p, s] = (token ?? '').split('.')
+  if (!s || sign(`${h}.${p}`) !== s) return null
+  const claims = JSON.parse(Buffer.from(p, 'base64url').toString())
+  return claims.exp > Date.now() / 1000 ? claims : null
+}
+
+const phoneDigits = (phone) => {
+  let d = String(phone ?? '').replace(/\D/g, '')
+  if (d.length === 10) d = `91${d}`
+  return /^91[6-9]\d{9}$/.test(d) ? d : null
+}
+
+function userJson(u) {
+  const at = new Date(u.created_at).toISOString()
+  return {
+    id: u.id, aud: 'authenticated', role: 'authenticated', email: '', phone: u.phone,
+    phone_confirmed_at: at, confirmed_at: at, last_sign_in_at: new Date().toISOString(),
+    app_metadata: { provider: 'phone', providers: ['phone'] }, user_metadata: {}, identities: [],
+    created_at: at, updated_at: at, is_anonymous: false,
+  }
+}
+
+async function session(user) {
+  const now = Math.floor(Date.now() / 1000)
+  const refresh = randomBytes(24).toString('base64url')
+  await db.query('insert into auth.refresh_tokens (token, user_id) values ($1, $2)', [refresh, user.id])
+  return {
+    access_token: jwt({ sub: user.id, role: 'authenticated', aud: 'authenticated', phone: user.phone,
+                        iat: now, exp: now + TOKEN_TTL }),
+    token_type: 'bearer', expires_in: TOKEN_TTL, expires_at: now + TOKEN_TTL, refresh_token: refresh,
+    user: userJson(user),
+  }
+}
+
+const userById = async (id) => (await db.query('select * from auth.users where id = $1', [id])).rows[0]
+
+async function auth(req, path, body, url) {
+  if (path === '/auth/v1/otp') {
+    const phone = phoneDigits(body.phone)
+    if (!phone) return [422, { code: 422, error_code: 'validation_failed', msg: 'Enter a valid Indian mobile number.' }]
+    console.log(`OTP for +${phone}: ${DEV_OTP}`)
+    return [200, {}]
+  }
+  if (path === '/auth/v1/verify') {
+    const phone = phoneDigits(body.phone)
+    if (!phone || body.token !== DEV_OTP) {
+      return [403, { code: 403, error_code: 'otp_expired', msg: 'Token has expired or is invalid' }]
+    }
+    let user = (await db.query('select * from auth.users where phone = $1', [phone])).rows[0]
+    user ??= (await db.query('insert into auth.users (phone) values ($1) returning *', [phone])).rows[0]
+    return [200, await session(user)]
+  }
+  if (path === '/auth/v1/token' && url.searchParams.get('grant_type') === 'refresh_token') {
+    const row = (await db.query('delete from auth.refresh_tokens where token = $1 returning user_id', [body.refresh_token])).rows[0]
+    if (!row) return [400, { code: 400, error_code: 'refresh_token_not_found', msg: 'Invalid Refresh Token' }]
+    return [200, await session(await userById(row.user_id))]
+  }
+  const claims = verify(req.headers.authorization?.replace(/^Bearer /i, ''))
+  if (path === '/auth/v1/user' && claims) return [200, userJson(await userById(claims.sub))]
+  if (path === '/auth/v1/logout') return [204, null]
+  return [401, { code: 401, error_code: 'no_authorization', msg: 'This endpoint requires a valid session' }]
+}
+
+async function api(req, res) {
+  const url = new URL(req.url, `http://localhost:${API_PORT}`)
+  const cors = {
+    'access-control-allow-origin': '*',
+    'access-control-allow-headers': 'authorization, apikey, content-type, x-client-info, prefer, accept-profile, content-profile, x-supabase-api-version',
+    'access-control-allow-methods': 'GET, POST, OPTIONS',
+  }
+  const send = (status, body) => {
+    res.writeHead(status, { ...cors, 'content-type': 'application/json' })
+    res.end(body === null ? '' : JSON.stringify(body))
+  }
+  if (req.method === 'OPTIONS') return send(204, null)
+  let raw = ''
+  for await (const chunk of req) raw += chunk
+  let body = {}
+  try {
+    body = raw ? JSON.parse(raw) : {}
+  } catch {
+    return send(400, { message: 'Invalid JSON' })
+  }
+  try {
+    if (url.pathname.startsWith('/auth/v1/')) return send(...await auth(req, url.pathname, body, url))
+    const m = url.pathname.match(/^\/rest\/v1\/rpc\/([A-Za-z0-9_]+)$/)
+    if (m) {
+      const claims = verify(req.headers.authorization?.replace(/^Bearer /i, ''))
+      const args = req.method === 'GET' ? Object.fromEntries(url.searchParams) : body
+      const result = await rpc(db, claims ? { role: 'authenticated', sub: claims.sub } : { role: 'anon' }, m[1], args)
+      return send(200, result)
+    }
+    return send(404, { message: 'Not found' })
+  } catch (e) {
+    if (e instanceof RpcError) return send(e.status, { code: e.code, message: e.message, details: e.details, hint: e.hint })
+    console.error(e)
+    return send(500, { message: 'Server error' })
+  }
+}
+
+createServer(api).listen(API_PORT, () => console.log(`API     http://localhost:${API_PORT}  (OTP ${DEV_OTP})`))
+
+// Static web builds -----------------------------------------------------------
+const TYPES = {
+  '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json',
+  '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.wasm': 'application/wasm',
+  '.ttf': 'font/ttf', '.otf': 'font/otf', '.woff2': 'font/woff2', '.frag': 'text/plain', '.bin': 'application/octet-stream',
+}
+const apps = { 3001: 'customer', 3002: 'partner', 3003: 'console' }
+for (const [port, name] of Object.entries(apps)) {
+  const root = join(here, '..', '..', 'apps', name, 'build', 'web')
+  createServer(async (req, res) => {
+    const path = normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname)).replace(/^([/\\])+/, '')
+    const file = join(root, path || 'index.html')
+    if (!file.startsWith(root)) return res.writeHead(403).end()
+    // Unknown paths fall back to index.html so the app's own routing can handle them.
+    for (const candidate of [file, join(root, 'index.html')]) {
+      try {
+        const data = await readFile(candidate)
+        return res.writeHead(200, { 'content-type': TYPES[extname(candidate)] ?? 'application/octet-stream' }).end(data)
+      } catch (e) {
+        if (e.code !== 'ENOENT') console.error(`${name}: ${e.message}`)
+      }
+    }
+    res.writeHead(404, { 'content-type': 'text/plain' }).end(`Build the ${name} app first: cd apps/${name} && flutter build web`)
+  }).listen(Number(port), () => console.log(`${name.padEnd(8)}http://localhost:${port}  (${root})`))
+}

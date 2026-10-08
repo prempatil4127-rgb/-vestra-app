@@ -1,0 +1,323 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:latlong2/latlong.dart';
+import 'package:vetsra_core/vetsra_core.dart';
+
+import '../state.dart';
+
+const _baner = LatLng(18.5620, 73.7900);
+
+String addressLine(Json a) => [
+      if (a['tower'] != null) 'Tower ${a['tower']}',
+      a['flat'],
+      a['society'],
+      a['landmark'],
+    ].whereType<String>().where((s) => s.isNotEmpty).join(', ');
+
+/// Drop a pin, see straight away whether we deliver there (and whether a drone can), then add flat details.
+class AddressPicker extends StatefulWidget {
+  const AddressPicker({super.key, this.first = false, this.existing});
+  final bool first;
+  final Json? existing;
+
+  @override
+  State<AddressPicker> createState() => _AddressPickerState();
+}
+
+class _AddressPickerState extends State<AddressPicker> {
+  final _map = MapController();
+  final _tiles = TileLayer(urlTemplate: mapTiles, userAgentPackageName: 'in.vetsra.customer');
+  late LatLng _center;
+  Json? _service;
+  bool _checking = false;
+  bool _locating = false;
+  Timer? _debounce;
+  late final _society = TextEditingController(text: widget.existing?['society']);
+  late final _tower = TextEditingController(text: widget.existing?['tower']);
+  late final _flat = TextEditingController(text: widget.existing?['flat']);
+  late final _floor = TextEditingController(text: widget.existing?['floor']);
+  late final _landmark = TextEditingController(text: widget.existing?['landmark']);
+  late String _label = widget.existing?['label'] as String? ?? 'Home';
+  String? _flatError;
+
+  @override
+  void initState() {
+    super.initState();
+    final e = widget.existing;
+    _center = e == null ? _baner : LatLng((e['lat'] as num).toDouble(), (e['lng'] as num).toDouble());
+    _check();
+  }
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    for (final c in [_society, _tower, _flat, _floor, _landmark]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _check() async {
+    setState(() => _checking = true);
+    final at = _center;
+    try {
+      final s = asJson(await api('serviceability', {'p_lat': at.latitude, 'p_lng': at.longitude}));
+      if (mounted && at == _center) setState(() => _service = s);
+    } catch (e) {
+      if (mounted) showError(context, e);
+    } finally {
+      if (mounted) setState(() => _checking = false);
+    }
+  }
+
+  void _moved(MapCamera camera, bool _) {
+    _center = camera.center;
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 450), _check);
+  }
+
+  void _goTo(LatLng p) {
+    _map.move(p, 17);
+    _center = p;
+    _check();
+  }
+
+  Future<void> _locate() async {
+    setState(() => _locating = true);
+    try {
+      var permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) permission = await Geolocator.requestPermission();
+      if (permission == LocationPermission.denied || permission == LocationPermission.deniedForever) {
+        if (mounted) showNote(context, 'Location is off. Move the map to your building instead.');
+        return;
+      }
+      final p = await Geolocator.getCurrentPosition(
+          locationSettings: const LocationSettings(accuracy: LocationAccuracy.high, timeLimit: Duration(seconds: 12)));
+      _goTo(LatLng(p.latitude, p.longitude));
+    } catch (_) {
+      if (mounted) showNote(context, 'We couldn\'t find your location. Move the map to your building instead.');
+    } finally {
+      if (mounted) setState(() => _locating = false);
+    }
+  }
+
+  Future<void> _save() async {
+    if (_flat.text.trim().isEmpty) {
+      setState(() => _flatError = 'Add your flat or house number.');
+      return;
+    }
+    setState(() => _flatError = null);
+    final saved = asJson(await api('save_address', {
+      'p': {
+        'id': widget.existing?['id'],
+        'lat': _center.latitude,
+        'lng': _center.longitude,
+        'label': _label,
+        'society': _society.text,
+        'tower': _tower.text,
+        'flat': _flat.text,
+        'floor': _floor.text,
+        'landmark': _landmark.text,
+        'is_default': widget.first,
+      }
+    }));
+    await app.loadAddresses();
+    app.useAddress(app.addresses.firstWhere((a) => a['id'] == saved['id'], orElse: () => saved));
+    if (mounted && !widget.first) Navigator.pop(context, saved);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final s = _service;
+    return Scaffold(
+      appBar: AppBar(
+        automaticallyImplyLeading: !widget.first,
+        title: Text(widget.first ? 'Where should we deliver?' : 'Delivery address'),
+      ),
+      body: ListView(padding: EdgeInsets.zero, children: [
+        SizedBox(
+          height: 300,
+          child: Stack(children: [
+            FlutterMap(
+              mapController: _map,
+              options: MapOptions(
+                initialCenter: _center,
+                initialZoom: 16,
+                minZoom: 11,
+                maxZoom: 19,
+                onPositionChanged: _moved,
+                interactionOptions: const InteractionOptions(flags: InteractiveFlag.all & ~InteractiveFlag.rotate),
+              ),
+              children: [
+                _tiles,
+                const SimpleAttributionWidget(source: Text('OpenStreetMap contributors')),
+              ],
+            ),
+            IgnorePointer(
+              child: Center(
+                child: Transform.translate(
+                  offset: const Offset(0, -20),
+                  child: Icon(Icons.location_on_rounded, size: 44, color: c.accent),
+                ),
+              ),
+            ),
+            Positioned(
+              right: 12,
+              bottom: 36,
+              child: FloatingActionButton.small(
+                heroTag: 'locate',
+                tooltip: 'Use my location',
+                backgroundColor: c.surface,
+                foregroundColor: c.ink,
+                onPressed: _locating ? null : _locate,
+                child: _locating
+                    ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(Icons.my_location_rounded),
+              ),
+            ),
+          ]),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
+          child: _ServiceBanner(service: s, checking: _checking),
+        ),
+        if (app.isDev)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+            child: Wrap(spacing: 8, runSpacing: 8, children: [
+              Text('Test spots:', style: context.text.bodySmall),
+              ActionChip(label: const Text('Baner'), onPressed: () => _goTo(_baner)),
+              ActionChip(label: const Text('Megapolis (drone)'), onPressed: () => _goTo(const LatLng(18.5802, 73.6932))),
+              ActionChip(label: const Text('Koregaon Park'), onPressed: () => _goTo(const LatLng(18.5362, 73.8940))),
+            ]),
+          ),
+        Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Wrap(spacing: 8, children: [
+              for (final l in ['Home', 'Work', 'Other'])
+                ChoiceChip(label: Text(l), selected: _label == l, onSelected: (_) => setState(() => _label = l)),
+            ]),
+            const SizedBox(height: 14),
+            TextField(
+              key: const Key('flat'),
+              controller: _flat,
+              decoration: InputDecoration(labelText: 'Flat / house number', errorText: _flatError),
+            ),
+            const SizedBox(height: 10),
+            Row(children: [
+              Expanded(child: TextField(controller: _tower, decoration: const InputDecoration(labelText: 'Tower / wing'))),
+              const SizedBox(width: 10),
+              Expanded(child: TextField(controller: _floor, decoration: const InputDecoration(labelText: 'Floor'))),
+            ]),
+            const SizedBox(height: 10),
+            TextField(controller: _society, decoration: const InputDecoration(labelText: 'Society or building')),
+            const SizedBox(height: 10),
+            TextField(controller: _landmark, decoration: const InputDecoration(labelText: 'Landmark (helps the rider)')),
+            const SizedBox(height: 20),
+            BusyButton(
+              onPressed: s?['serviceable'] == true || !widget.first ? _save : null,
+              child: Text(s?['serviceable'] == true || !widget.first ? 'Save address' : 'Move the pin to a delivery area'),
+            ),
+          ]),
+        ),
+      ]),
+    );
+  }
+}
+
+class _ServiceBanner extends StatelessWidget {
+  const _ServiceBanner({required this.service, required this.checking});
+  final Json? service;
+  final bool checking;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final s = service;
+    final (icon, color, title, body) = switch (s) {
+      null => (Icons.search_rounded, c.muted, 'Checking this spot…', ''),
+      _ when s['serviceable'] != true => (
+          Icons.location_off_rounded,
+          c.warn,
+          'We don\'t deliver here yet',
+          'Vetsra is in Baner, Balewadi, Hinjewadi and Wakad for now. More of Pune soon.',
+        ),
+      _ => (
+          Icons.bolt_rounded,
+          c.ok,
+          '${s['store_name']} delivers here in ${s['eta_min']} min',
+          s['drone_available'] == true
+              ? 'Drone delivery available at ${s['pad_society']} (${s['drone_eta_min']} min).'
+              : 'Free delivery on orders above ${rupees(s['free_delivery_above'])}.',
+        ),
+    };
+    return AnimatedOpacity(
+      opacity: checking ? 0.6 : 1,
+      duration: const Duration(milliseconds: 150),
+      child: Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(color: color.withValues(alpha: 0.10), borderRadius: BorderRadius.circular(14)),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Icon(icon, color: color),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(title, style: context.text.titleSmall),
+              if (body.isNotEmpty) Text(body, style: context.text.bodySmall),
+            ]),
+          ),
+        ]),
+      ),
+    );
+  }
+}
+
+/// Saved addresses, to switch where the order goes.
+Future<void> showAddressSheet(BuildContext context) => showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (context) => ListenableBuilder(
+        listenable: app,
+        builder: (context, _) => SafeArea(
+          child: ListView(shrinkWrap: true, padding: const EdgeInsets.fromLTRB(16, 0, 16, 16), children: [
+            Text('Deliver to', style: context.text.titleLarge),
+            const SizedBox(height: 10),
+            for (final a in app.addresses)
+              Card(
+                margin: const EdgeInsets.only(bottom: 8),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  side: BorderSide(
+                      color: a['id'] == app.address?['id'] ? context.colors.accent : context.colors.line, width: 1.5),
+                ),
+                child: ListTile(
+                  leading: Icon(a['label'] == 'Work' ? Icons.work_outline_rounded : Icons.home_outlined),
+                  title: Text(a['label'] as String),
+                  subtitle: Text(addressLine(a), maxLines: 2, overflow: TextOverflow.ellipsis),
+                  trailing: a['serviceable'] == true
+                      ? StatusPill('${a['eta_min']} min', color: context.colors.ok)
+                      : StatusPill('Not served', color: context.colors.warn),
+                  onTap: () {
+                    app.useAddress(a);
+                    Navigator.pop(context);
+                  },
+                ),
+              ),
+            const SizedBox(height: 4),
+            OutlinedButton.icon(
+              icon: const Icon(Icons.add_location_alt_outlined),
+              label: const Text('Add a new address'),
+              onPressed: () {
+                final nav = Navigator.of(context)..pop();
+                nav.push(MaterialPageRoute(builder: (_) => const AddressPicker()));
+              },
+            ),
+          ]),
+        ),
+      ),
+    );

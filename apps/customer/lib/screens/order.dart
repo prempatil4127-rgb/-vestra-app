@@ -1,0 +1,506 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:latlong2/latlong.dart';
+import 'package:vetsra_core/vetsra_core.dart';
+
+import '../payment.dart';
+import '../state.dart';
+import 'account.dart';
+
+const _active = ['placed', 'confirmed', 'picking', 'packed', 'out_for_delivery', 'arrived', 'trying_on'];
+
+/// Live tracking while the order is on its way, and the order's details afterwards.
+class OrderScreen extends StatelessWidget {
+  const OrderScreen({super.key, required this.id});
+  final String id;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: const Text('Your order')),
+        body: Live<Json>(
+          every: const Duration(seconds: 4),
+          load: () async => asJson(await api('order_detail', {'p_order': id})),
+          builder: (context, o, reload) => _OrderBody(order: o, reload: reload),
+        ),
+      );
+}
+
+class _OrderBody extends StatelessWidget {
+  const _OrderBody({required this.order, required this.reload});
+  final Json order;
+  final Future<void> Function() reload;
+
+  @override
+  Widget build(BuildContext context) {
+    final o = order;
+    final c = context.colors;
+    final status = o['status'] as String;
+    final drone = o['delivery_mode'] == 'drone';
+    final active = _active.contains(status);
+    final delivery = asJson(o['delivery'] ?? {});
+    final (title, subtitle) = _headline(o, status, drone, delivery);
+    return RefreshIndicator(
+      onRefresh: reload,
+      child: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 32), children: [
+        Text(title, style: context.text.headlineMedium),
+        const SizedBox(height: 4),
+        Text(subtitle, style: context.text.bodyLarge?.copyWith(color: c.muted)),
+        if (active && status != 'placed') ...[
+          const SizedBox(height: 12),
+          Row(children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+              decoration: BoxDecoration(color: c.ink, borderRadius: BorderRadius.circular(99)),
+              child: Text(
+                ['arrived', 'trying_on'].contains(status)
+                    ? 'Here now'
+                    : (until(o['eta_at']) == 'any moment' ? 'Arriving any moment' : 'Arriving in ${until(o['eta_at'])}'),
+                style: mono(context, color: c.bg, weight: FontWeight.w700),
+              ),
+            ),
+            const SizedBox(width: 10),
+            if (drone) StatusPill('By drone', color: c.drone) else if (o['try_at_door'] == true) StatusPill('Try at the door', color: c.accent),
+          ]),
+        ],
+        if (status != 'cancelled') ...[
+          const SizedBox(height: 18),
+          _Steps(status: status, drone: drone),
+        ],
+        if (status == 'placed' && o['payment_method'] == 'online') ...[
+          const SizedBox(height: 16),
+          BusyButton(
+            onPressed: () async {
+              await payOnline(context, {'order_id': o['id'], 'order_no': o['order_no'], 'total': o['total']});
+              await reload();
+            },
+            child: Text('Pay ${rupees(o['total'] as num)} to confirm'),
+          ),
+          const SizedBox(height: 6),
+          Text('Unpaid orders are cancelled after 15 minutes.', style: context.text.bodySmall, textAlign: TextAlign.center),
+        ],
+        if (['out_for_delivery', 'arrived', 'trying_on'].contains(status) && delivery['otp'] != null) ...[
+          const SizedBox(height: 16),
+          _CodeCard(code: delivery['otp'] as String),
+        ],
+        if (active && status != 'placed') ...[
+          const SizedBox(height: 16),
+          SizedBox(height: 230, child: _TrackMap(order: o)),
+        ],
+        if (delivery['rider_name'] != null && active) ...[
+          const SizedBox(height: 12),
+          _InfoRow(
+            icon: drone ? Icons.person_pin_circle_outlined : Icons.two_wheeler_rounded,
+            title: drone ? '${delivery['rider_name']} will bring it up from the pad' : '${delivery['rider_name']} is your rider',
+            body: o['try_at_door'] == true
+                ? 'They\'ll wait up to ${app.settings['try_at_door_wait_min'] ?? 10} minutes while you try things on.'
+                : 'Calls go through a masked number to keep both of you private.',
+          ),
+        ],
+        if ((o['amount_due'] as num) > 0)
+          _InfoRow(
+            icon: Icons.qr_code_2_rounded,
+            title: 'Pay ${rupees(o['amount_due'] as num)} by UPI at the door',
+            body: o['try_at_door'] == true && o['final_total'] == null
+                ? 'If you hand back anything, the rider\'s bill goes down before you pay.'
+                : 'Your rider shows a QR code.',
+          ),
+        const SizedBox(height: 20),
+        const SectionLabel('Items'),
+        const SizedBox(height: 8),
+        for (final i in asList(o['items'])) _ItemRow(item: i),
+        const SizedBox(height: 14),
+        _OrderBill(order: o),
+        for (final r in asList(o['refunds']))
+          _InfoRow(
+            icon: Icons.currency_rupee_rounded,
+            title: 'Refund of ${rupees(r['amount'] as num)} ${r['status'] == 'processed' ? 'sent' : 'on its way'}',
+            body: r['status'] == 'processed'
+                ? 'It\'s back in your account.'
+                : r['status'] == 'pending_approval'
+                    ? 'We\'re checking it. Usually done within a few hours.'
+                    : 'UPI refunds usually arrive within 2 hours.',
+          ),
+        if (status == 'delivered' || status == 'completed' || status == 'return_requested') ...[
+          const SizedBox(height: 18),
+          _Rating(order: o, reload: reload),
+        ],
+        const SizedBox(height: 20),
+        const SectionLabel('Delivered to'),
+        const SizedBox(height: 6),
+        Text(_address(asJson(o['address'])), style: context.text.bodyMedium),
+        const SizedBox(height: 20),
+        if (o['can_cancel'] == true)
+          BusyButton(
+            outlined: true,
+            onPressed: () async {
+              if (!await confirm(context, 'Cancel this order?', 'Anything you paid is refunded to the same account.',
+                  yes: 'Cancel order', no: 'Keep it')) {
+                return;
+              }
+              await api('cancel_order', {'p_order': o['id'], 'p_reason': 'Cancelled by customer'});
+              await reload();
+            },
+            child: const Text('Cancel order'),
+          ),
+        if (o['can_return'] == true)
+          BusyButton(
+            outlined: true,
+            onPressed: () async {
+              final done = await showModalBottomSheet<bool>(
+                context: context,
+                isScrollControlled: true,
+                builder: (_) => _ReturnSheet(order: o),
+              );
+              if (done == true) await reload();
+            },
+            child: const Text('Return items'),
+          ),
+        const SizedBox(height: 8),
+        TextButton.icon(
+          icon: const Icon(Icons.support_agent_rounded),
+          label: const Text('Get help with this order'),
+          onPressed: () => showNewTicket(context, orderId: o['id'] as String, orderNo: o['order_no'] as String),
+        ),
+        const SizedBox(height: 8),
+        Text('${o['order_no']} · placed ${dayAndTime(o['placed_at'])}',
+            textAlign: TextAlign.center, style: context.text.bodySmall),
+      ]),
+    );
+  }
+
+  static (String, String) _headline(Json o, String status, bool drone, Json delivery) => switch (status) {
+        'placed' => ('Waiting for payment', 'Pay to confirm your order.'),
+        'confirmed' => ('Order confirmed', 'Your store is starting on it.'),
+        'picking' => ('Packing your order', 'Checking every piece, size and colour.'),
+        'packed' => drone
+            ? ('Ready for take-off', 'Your bag is being loaded into the drone.')
+            : ('Packed', delivery['rider_name'] == null ? 'Finding a rider near the store.' : 'Your rider is picking it up.'),
+        'out_for_delivery' => drone ? ('Flying to you', 'Your order is in the air.') : ('On the way', 'Your rider has left the store.'),
+        'arrived' => drone ? ('Landed', 'It\'s on the pad. It\'ll be at your door in a minute.') : ('Your rider is at the door', 'Share your delivery code once you have your order.'),
+        'trying_on' => ('Try it on', 'Take your time. Keep what fits.'),
+        'delivered' => ('Delivered', 'Enjoy! You can return items for 24 hours.'),
+        'return_requested' => ('Return booked', 'We\'ll pick it up within 24 hours. Refund starts when it reaches us.'),
+        'completed' => ('Completed', 'Thanks for shopping with Vetsra.'),
+        'cancelled' => ('Cancelled', o['cancel_reason'] as String? ?? 'This order was cancelled.'),
+        _ => (humanize(status), ''),
+      };
+
+  static String _address(Json a) => [
+        a['name'],
+        [if (a['tower'] != null) 'Tower ${a['tower']}', a['flat']].whereType<String>().join(', '),
+        a['society'],
+        a['landmark'],
+      ].whereType<String>().where((s) => s.isNotEmpty).join('\n');
+}
+
+class _Steps extends StatelessWidget {
+  const _Steps({required this.status, required this.drone});
+  final String status;
+  final bool drone;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final labels = ['Confirmed', 'Packed', drone ? 'Flying' : 'On the way', 'At door', 'Delivered'];
+    final at = switch (status) {
+      'placed' => -1,
+      'confirmed' || 'picking' => 0,
+      'packed' => 1,
+      'out_for_delivery' => 2,
+      'arrived' || 'trying_on' => 3,
+      _ => 4,
+    };
+    final color = drone ? c.drone : c.accent;
+    return Row(children: [
+      for (var i = 0; i < labels.length; i++)
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 400),
+              height: 5,
+              margin: const EdgeInsets.only(right: 4),
+              decoration: BoxDecoration(color: i <= at ? color : c.line, borderRadius: BorderRadius.circular(9)),
+            ),
+            const SizedBox(height: 6),
+            Text(labels[i],
+                maxLines: 2,
+                style: context.text.bodySmall?.copyWith(fontSize: 11, height: 1.2,
+                    color: i <= at ? c.ink : c.muted, fontWeight: i == at ? FontWeight.w700 : FontWeight.w400)),
+          ]),
+        ),
+    ]);
+  }
+}
+
+class _CodeCard extends StatelessWidget {
+  const _CodeCard({required this.code});
+  final String code;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(color: c.tint, borderRadius: BorderRadius.circular(16)),
+      child: Row(children: [
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('Delivery code', style: context.text.titleSmall),
+            Text('Share it only after you have your order.', style: context.text.bodySmall),
+          ]),
+        ),
+        Text(code.split('').join(' '), style: mono(context, size: 28, weight: FontWeight.w700, color: c.accent)),
+      ]),
+    );
+  }
+}
+
+class _TrackMap extends StatefulWidget {
+  const _TrackMap({required this.order});
+  final Json order;
+
+  @override
+  State<_TrackMap> createState() => _TrackMapState();
+}
+
+class _TrackMapState extends State<_TrackMap> {
+  // Created once: the order screen rebuilds every few seconds and the tiles must survive that.
+  final _tiles = TileLayer(urlTemplate: mapTiles, userAgentPackageName: 'in.vetsra.customer');
+
+  @override
+  Widget build(BuildContext context) {
+    final order = widget.order;
+    final c = context.colors;
+    LatLng at(Json j) => LatLng((j['lat'] as num).toDouble(), (j['lng'] as num).toDouble());
+    final store = at(asJson(order['store']));
+    final home = at(asJson(order['address']));
+    final drone = order['drone'] == null ? null : asJson(order['drone']);
+    final pad = drone == null ? null : at(drone);
+    final loc = asJson(order['delivery'])['rider_location'];
+    final rider = loc == null || DateTime.now().difference(parseTime(loc['at'])!).inMinutes > 2 ? null : at(asJson(loc));
+    Marker pin(LatLng p, IconData icon, Color bg, String label) => Marker(
+          point: p,
+          width: 40,
+          height: 40,
+          child: Tooltip(
+            message: label,
+            child: Container(
+              decoration: BoxDecoration(color: bg, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 2.5),
+                  boxShadow: const [BoxShadow(blurRadius: 6, color: Colors.black26)]),
+              child: Icon(icon, size: 20, color: Colors.white),
+            ),
+          ),
+        );
+    final points = [store, home, ?pad, ?rider];
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(16),
+      child: FlutterMap(
+        options: MapOptions(
+          initialCameraFit: CameraFit.bounds(bounds: LatLngBounds.fromPoints(points), padding: const EdgeInsets.all(48), maxZoom: 16),
+          interactionOptions: const InteractionOptions(flags: InteractiveFlag.drag | InteractiveFlag.pinchZoom | InteractiveFlag.doubleTapZoom),
+        ),
+        children: [
+          _tiles,
+          PolylineLayer(polylines: [
+            Polyline(points: [store, ?pad, home], strokeWidth: 3, color: (drone == null ? c.accent : c.drone).withValues(alpha: 0.6), pattern: StrokePattern.dashed(segments: const [8, 8])),
+          ]),
+          MarkerLayer(markers: [
+            pin(store, Icons.storefront_rounded, const Color(0xFF24152B), 'Vetsra store'),
+            if (pad != null) pin(pad, Icons.flight_land_rounded, c.drone, 'Drone pad'),
+            pin(home, Icons.home_rounded, c.accent, 'You'),
+            if (rider != null) pin(rider, Icons.two_wheeler_rounded, c.ok, 'Your rider'),
+          ]),
+          const SimpleAttributionWidget(source: Text('OpenStreetMap contributors')),
+        ],
+      ),
+    );
+  }
+}
+
+class _InfoRow extends StatelessWidget {
+  const _InfoRow({required this.icon, required this.title, required this.body});
+  final IconData icon;
+  final String title;
+  final String body;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(top: 12),
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(color: context.colors.surface, borderRadius: BorderRadius.circular(16)),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Icon(icon, color: context.colors.accent),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(title, style: context.text.titleSmall),
+                const SizedBox(height: 2),
+                Text(body, style: context.text.bodySmall),
+              ]),
+            ),
+          ]),
+        ),
+      );
+}
+
+class _ItemRow extends StatelessWidget {
+  const _ItemRow({required this.item});
+  final Json item;
+
+  @override
+  Widget build(BuildContext context) {
+    final i = item;
+    final returned = (i['returned_qty'] as num).toInt();
+    final qty = (i['qty'] as num).toInt();
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(children: [
+        SizedBox(
+          width: 48,
+          height: 58,
+          child: ProductSwatch(
+              hex: i['colour_hex'] as String?, image: i['image'] as String?, category: i['category'] as String?, radius: 10),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(i['title'] as String, style: context.text.titleSmall),
+            Text('${i['size'] == 'Free' ? i['colour'] : 'Size ${i['size']} · ${i['colour']}'} · Qty $qty',
+                style: context.text.bodySmall),
+            if (returned > 0)
+              Text(returned == qty ? 'Returned' : '$returned returned',
+                  style: context.text.bodySmall?.copyWith(color: context.colors.warn, fontWeight: FontWeight.w700)),
+          ]),
+        ),
+        Text(rupees((i['unit_price'] as num) * qty), style: mono(context)),
+      ]),
+    );
+  }
+}
+
+class _OrderBill extends StatelessWidget {
+  const _OrderBill({required this.order});
+  final Json order;
+
+  @override
+  Widget build(BuildContext context) {
+    final o = order;
+    Widget row(String l, String v, {bool strong = false}) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 2),
+          child: Row(children: [
+            Text(l, style: strong ? context.text.titleSmall : context.text.bodyMedium),
+            const Spacer(),
+            Text(v, style: mono(context, weight: strong ? FontWeight.w700 : FontWeight.w500)),
+          ]),
+        );
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(color: context.colors.surface, borderRadius: BorderRadius.circular(16)),
+      child: Column(children: [
+        row('Items', rupees(o['subtotal'] as num)),
+        row('Delivery', o['delivery_fee'] == 0 ? 'Free' : rupees(o['delivery_fee'] as num)),
+        if ((o['discount'] as num) > 0) row('Coupon ${o['coupon_code'] ?? ''}', '−${rupees(o['discount'] as num)}'),
+        const Divider(height: 16),
+        if (o['final_total'] != null && o['final_total'] != o['total']) ...[
+          row('Order total', rupees(o['total'] as num)),
+          row(o['payment_method'] == 'online' ? 'Kept after try-on' : 'Paid after try-on', rupees(o['final_total'] as num), strong: true),
+        ] else
+          row(o['payment_method'] == 'online' ? 'Paid online' : (o['payment_status'] == 'paid' ? 'Paid at the door' : 'Pay at the door'),
+              rupees(o['total'] as num), strong: true),
+      ]),
+    );
+  }
+}
+
+class _Rating extends StatelessWidget {
+  const _Rating({required this.order, required this.reload});
+  final Json order;
+  final Future<void> Function() reload;
+
+  @override
+  Widget build(BuildContext context) {
+    final rating = (order['rating'] as num?)?.toInt() ?? 0;
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(color: context.colors.surface, borderRadius: BorderRadius.circular(16)),
+      child: Row(children: [
+        Expanded(child: Text(rating == 0 ? 'How was this delivery?' : 'Thanks for rating', style: context.text.titleSmall)),
+        for (var s = 1; s <= 5; s++)
+          IconButton(
+            visualDensity: VisualDensity.compact,
+            tooltip: '$s star${s == 1 ? '' : 's'}',
+            icon: Icon(s <= rating ? Icons.star_rounded : Icons.star_outline_rounded,
+                color: s <= rating ? context.colors.drone : context.colors.muted),
+            onPressed: () async {
+              await attempt(context, () => api('rate_order', {'p_order': order['id'], 'p_rating': s}));
+              await reload();
+            },
+          ),
+      ]),
+    );
+  }
+}
+
+class _ReturnSheet extends StatefulWidget {
+  const _ReturnSheet({required this.order});
+  final Json order;
+
+  @override
+  State<_ReturnSheet> createState() => _ReturnSheetState();
+}
+
+class _ReturnSheetState extends State<_ReturnSheet> {
+  final Map<String, int> _picked = {};
+  String? _reason;
+  static const _reasons = ['Too big', 'Too small', 'Didn\'t like the colour', 'Not as pictured', 'Damaged or defective'];
+
+  @override
+  Widget build(BuildContext context) {
+    final items = asList(widget.order['items']).where((i) => (i['qty'] as num) > (i['returned_qty'] as num)).toList();
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(16, 0, 16, 16 + MediaQuery.viewInsetsOf(context).bottom),
+        child: SingleChildScrollView(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text('Return items', style: context.text.titleLarge),
+            const SizedBox(height: 4),
+            Text('We pick it up within 24 hours. Your refund starts when it reaches our store.', style: context.text.bodySmall),
+            const SizedBox(height: 12),
+            for (final i in items)
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                value: _picked.containsKey(i['id']),
+                onChanged: (on) => setState(() => on == true
+                    ? _picked[i['id'] as String] = (i['qty'] as num).toInt() - (i['returned_qty'] as num).toInt()
+                    : _picked.remove(i['id'])),
+                title: Text(i['title'] as String, style: context.text.titleSmall),
+                subtitle: Text(i['size'] == 'Free' ? i['colour'] as String : 'Size ${i['size']} · ${i['colour']}'),
+                secondary: Text(rupees(i['unit_price'] as num), style: mono(context)),
+              ),
+            const SizedBox(height: 8),
+            const SectionLabel('Why are you returning it?'),
+            const SizedBox(height: 8),
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              for (final r in _reasons) ChoiceChip(label: Text(r), selected: _reason == r, onSelected: (_) => setState(() => _reason = r)),
+            ]),
+            const SizedBox(height: 16),
+            BusyButton(
+              onPressed: _picked.isEmpty || _reason == null
+                  ? null
+                  : () async {
+                      await api('request_return', {
+                        'p_order': widget.order['id'],
+                        'p_items': [for (final e in _picked.entries) {'order_item_id': e.key, 'qty': e.value}],
+                        'p_reason': _reason,
+                      });
+                      if (context.mounted) Navigator.pop(context, true);
+                    },
+              child: const Text('Book return pickup'),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+}

@@ -1,0 +1,88 @@
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+/// Backend address. Defaults to the local dev backend (`npm run dev:api`); release builds pass
+/// `--dart-define=SUPABASE_URL=... --dart-define=SUPABASE_KEY=...` with the real project's values.
+const supabaseUrl = String.fromEnvironment('SUPABASE_URL', defaultValue: 'http://localhost:54321');
+const supabaseKey = String.fromEnvironment('SUPABASE_KEY', defaultValue: 'local-dev-key');
+
+typedef Json = Map<String, dynamic>;
+
+/// A backend error. [code] is stable (e.g. OUT_OF_STOCK) for app logic; [message] is safe to show people.
+class ApiException implements Exception {
+  ApiException(this.code, this.message);
+  final String code;
+  final String message;
+  @override
+  String toString() => message;
+}
+
+Future<void> initBackend() => Supabase.initialize(url: supabaseUrl, publishableKey: supabaseKey);
+
+SupabaseClient get _db => Supabase.instance.client;
+
+/// Calls a backend function. Every Vetsra function returns JSON (or nothing).
+Future<T> api<T>(String fn, [Json? args]) async {
+  try {
+    final result = await _db.rpc(fn, params: args ?? const {});
+    return result as T;
+  } on PostgrestException catch (e) {
+    throw ApiException(e.message, e.hint ?? _fallback(e));
+  } on AuthException catch (e) {
+    throw ApiException('AUTH', e.message);
+  } catch (e) {
+    if (e is ApiException) rethrow;
+    throw ApiException('NETWORK', 'Can\'t reach Vetsra. Check your internet and try again.');
+  }
+}
+
+String _fallback(PostgrestException e) => switch (e.code) {
+      '42501' => 'Your account can\'t do this.',
+      'PGRST202' => 'This app needs an update.',
+      _ => 'Something went wrong. Please try again.',
+    };
+
+Json asJson(dynamic v) => (v as Map).cast<String, dynamic>();
+List<Json> asList(dynamic v) => [for (final x in (v as List? ?? const [])) asJson(x)];
+
+bool get signedIn => _db.auth.currentSession != null;
+Stream<AuthState> get authChanges => _db.auth.onAuthStateChange;
+
+Future<void> sendOtp(String phone) async {
+  try {
+    await _db.auth.signInWithOtp(phone: phone);
+  } on AuthException catch (e) {
+    throw ApiException('AUTH', e.statusCode == '429' ? 'Too many tries. Wait a minute and try again.' : e.message);
+  } catch (_) {
+    throw ApiException('NETWORK', 'Can\'t reach Vetsra. Check your internet and try again.');
+  }
+}
+
+Future<void> verifyOtp(String phone, String code) async {
+  try {
+    await _db.auth.verifyOTP(phone: phone, token: code, type: OtpType.sms);
+  } on AuthException catch (_) {
+    throw ApiException('BAD_OTP', 'That code didn\'t work. Check it or send a new one.');
+  } catch (_) {
+    throw ApiException('NETWORK', 'Can\'t reach Vetsra. Check your internet and try again.');
+  }
+}
+
+Future<void> signOut() => _db.auth.signOut();
+
+/// Public URL of a product photo in Supabase Storage.
+String imageUrl(String path) => '$supabaseUrl/storage/v1/object/public/product-images/$path';
+
+/// Map tiles. OpenStreetMap's public tiles are fine for development; production builds should pass
+/// --dart-define=MAP_TILES=<a paid tile URL> (Mappls, MapTiler or similar).
+const mapTiles = String.fromEnvironment('MAP_TILES', defaultValue: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png');
+
+/// The signed-in person's profile. If the account no longer exists (deleted, or a reset test database),
+/// signs out so the app goes back to the login screen instead of failing.
+Future<Json> loadMe() async {
+  final me = await api<dynamic>('me');
+  if (me == null) {
+    await signOut();
+    throw ApiException('AUTH', 'Please sign in again.');
+  }
+  return asJson(me);
+}

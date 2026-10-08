@@ -1,0 +1,10 @@
+/// Shared code for the three Vetsra apps: backend access, theme, formatting, login and common widgets.
+library;
+
+export 'package:supabase_flutter/supabase_flutter.dart' show Supabase, AuthState, AuthChangeEvent;
+
+export 'src/api.dart';
+export 'src/format.dart';
+export 'src/login.dart';
+export 'src/theme.dart';
+export 'src/widgets.dart';

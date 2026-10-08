@@ -1,0 +1,187 @@
+import 'package:flutter/material.dart';
+import 'package:vetsra_core/vetsra_core.dart';
+
+class ConsolePage {
+  const ConsolePage(this.label, this.icon, this.builder);
+  final String label;
+  final IconData icon;
+  final WidgetBuilder builder;
+}
+
+/// Side navigation + content. Collapses to icons on narrow windows.
+class Shell extends StatefulWidget {
+  const Shell({super.key, required this.me, required this.pages});
+  final Json me;
+  final List<ConsolePage> pages;
+
+  @override
+  State<Shell> createState() => _ShellState();
+}
+
+class _ShellState extends State<Shell> {
+  int _index = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final wide = MediaQuery.sizeOf(context).width >= 1000;
+    final c = context.colors;
+    final brands = asList(widget.me['brands']);
+    return Scaffold(
+      body: Row(
+        children: [
+          NavigationRail(
+            extended: wide,
+            minExtendedWidth: 220,
+            backgroundColor: c.surface,
+            selectedIndex: _index,
+            onDestinationSelected: (i) => setState(() => _index = i),
+            leading: Padding(
+              padding: const EdgeInsets.fromLTRB(8, 12, 8, 20),
+              child: wide
+                  ? Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Wordmark(size: 24, suffix: 'console'),
+                        const SizedBox(height: 4),
+                        Text(
+                          brands.isNotEmpty ? brands.first['name'] as String : humanize(widget.me['role'] as String),
+                          style: context.text.bodySmall,
+                        ),
+                      ],
+                    )
+                  : const Wordmark(size: 20),
+            ),
+            trailing: Expanded(
+              child: Align(
+                alignment: Alignment.bottomCenter,
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: 16),
+                  child: wide
+                      ? TextButton.icon(
+                          onPressed: signOut,
+                          icon: const Icon(Icons.logout_rounded),
+                          label: Text(widget.me['full_name'] as String? ?? 'Sign out'),
+                        )
+                      : IconButton(tooltip: 'Sign out', onPressed: signOut, icon: const Icon(Icons.logout_rounded)),
+                ),
+              ),
+            ),
+            destinations: [
+              for (final p in widget.pages) NavigationRailDestination(icon: Icon(p.icon), label: Text(p.label)),
+            ],
+          ),
+          const VerticalDivider(width: 1),
+          Expanded(
+            child: KeyedSubtree(key: ValueKey(_index), child: widget.pages[_index].builder(context)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Page frame: title, optional actions, scrollable content.
+class PageFrame extends StatelessWidget {
+  const PageFrame({super.key, required this.title, required this.children, this.actions = const [], this.subtitle});
+  final String title;
+  final String? subtitle;
+  final List<Widget> actions;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => ListView(
+    padding: const EdgeInsets.fromLTRB(28, 24, 28, 40),
+    children: [
+      Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, style: context.text.headlineMedium),
+                if (subtitle != null)
+                  Text(subtitle!, style: context.text.bodyMedium?.copyWith(color: context.colors.muted)),
+              ],
+            ),
+          ),
+          ...actions.map((a) => Padding(padding: const EdgeInsets.only(left: 8), child: a)),
+        ],
+      ),
+      const SizedBox(height: 20),
+      ...children,
+    ],
+  );
+}
+
+/// A data table that scrolls sideways on narrow screens instead of squashing.
+class TableCard extends StatelessWidget {
+  const TableCard({super.key, required this.columns, required this.rows, this.empty = 'Nothing here yet.'});
+  final List<String> columns;
+  final List<DataRow> rows;
+  final String empty;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    decoration: BoxDecoration(color: context.colors.surface, borderRadius: BorderRadius.circular(16)),
+    clipBehavior: Clip.antiAlias,
+    child: rows.isEmpty
+        ? Padding(
+            padding: const EdgeInsets.all(24),
+            child: Text(empty, style: context.text.bodyMedium?.copyWith(color: context.colors.muted)),
+          )
+        : SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: DataTable(
+              headingTextStyle: context.text.labelSmall,
+              dataTextStyle: context.text.bodyMedium,
+              columns: [for (final c in columns) DataColumn(label: Text(c.toUpperCase()))],
+              rows: rows,
+            ),
+          ),
+  );
+}
+
+DataCell monoCell(BuildContext context, String text, {Color? color}) =>
+    DataCell(Text(text, style: mono(context, color: color)));
+
+/// Asks for one line of text in a dialog.
+Future<String?> askText(
+  BuildContext context,
+  String title, {
+  String hint = '',
+  String initial = '',
+  bool multiline = false,
+}) {
+  final text = TextEditingController(text: initial);
+  return showDialog<String>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: Text(title),
+      content: SizedBox(
+        width: 420,
+        child: TextField(
+          controller: text,
+          autofocus: true,
+          minLines: multiline ? 3 : 1,
+          maxLines: multiline ? 8 : 1,
+          decoration: InputDecoration(hintText: hint),
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        FilledButton(
+          style: FilledButton.styleFrom(minimumSize: const Size(80, 44)),
+          onPressed: () => Navigator.pop(context, text.text),
+          child: const Text('Save'),
+        ),
+      ],
+    ),
+  ).whenComplete(text.dispose);
+}
+
+/// Rupee amount typed by a person ("1299" or "1,299.50") to paise. Null if it isn't a number.
+int? paiseFrom(String text) {
+  final v = double.tryParse(text.replaceAll(',', '').replaceAll('₹', '').trim());
+  return v == null ? null : (v * 100).round();
+}

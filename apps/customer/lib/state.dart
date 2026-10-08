@@ -1,0 +1,89 @@
+import 'package:flutter/foundation.dart';
+import 'package:vetsra_core/vetsra_core.dart';
+
+/// One size/colour in the bag, with the product details needed to draw it.
+class BagLine {
+  BagLine({required this.product, required this.sku, required this.qty});
+  final Json product;
+  final Json sku;
+  int qty;
+
+  String get skuId => sku['id'] as String;
+  int get price => (sku['price'] as num).toInt();
+}
+
+/// The signed-in customer, their addresses and their bag. Prices in the bag are only an estimate;
+/// the server prices everything again in quote_order and place_order.
+class AppState extends ChangeNotifier {
+  Json? me;
+  List<Json> addresses = [];
+  Json? address;
+  final Map<String, BagLine> bag = {};
+
+  Json get settings => asJson(me?['settings'] ?? const {});
+  bool get isDev => settings['env'] == 'dev';
+  String? get storeId => address?['store_id'] as String?;
+  bool get serviceable => address?['serviceable'] == true;
+  int get bagCount => bag.values.fold(0, (n, l) => n + l.qty);
+  int get bagEstimate => bag.values.fold(0, (n, l) => n + l.price * l.qty);
+  List<Json> get bagItems => [for (final l in bag.values) {'sku_id': l.skuId, 'qty': l.qty}];
+
+  Future<void> load() async {
+    me = await loadMe();
+    await loadAddresses();
+  }
+
+  Future<void> loadAddresses() async {
+    addresses = asList(await api('my_addresses'));
+    final keep = addresses.where((a) => a['id'] == address?['id']);
+    address = keep.isNotEmpty
+        ? keep.first
+        : addresses.where((a) => a['is_default'] == true).firstOrNull ?? addresses.firstOrNull;
+    notifyListeners();
+  }
+
+  void useAddress(Json a) {
+    address = a;
+    notifyListeners();
+  }
+
+  Future<void> updateProfile(String name, String language) async {
+    me = asJson(await api('update_profile', {'p_full_name': name, 'p_language': language}));
+    notifyListeners();
+  }
+
+  int qtyOf(String skuId) => bag[skuId]?.qty ?? 0;
+
+  void add(Json product, Json sku) {
+    final line = bag[sku['id']];
+    if (line != null) {
+      line.qty = (line.qty + 1).clamp(1, 5);
+    } else {
+      bag[sku['id'] as String] = BagLine(product: product, sku: sku, qty: 1);
+    }
+    notifyListeners();
+  }
+
+  void setQty(String skuId, int qty) {
+    if (qty <= 0) {
+      bag.remove(skuId);
+    } else {
+      bag[skuId]?.qty = qty.clamp(1, 5);
+    }
+    notifyListeners();
+  }
+
+  void clearBag() {
+    bag.clear();
+    notifyListeners();
+  }
+
+  void reset() {
+    me = null;
+    addresses = [];
+    address = null;
+    bag.clear();
+  }
+}
+
+final app = AppState();
