@@ -1,11 +1,11 @@
 {
-    "name": "Vetsra Console",
+    "name": "Vestra Console",
     "short_name": "Console",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#24152B",
     "theme_color": "#24152B",
-    "description": "Vetsra operations and brand portal.",
+    "description": "Vestra operations and brand portal.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

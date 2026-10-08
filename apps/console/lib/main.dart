@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:vetsra_core/vetsra_core.dart';
+import 'package:vestra_core/vestra_core.dart';
 
 import 'brand.dart';
 import 'ops.dart';
@@ -16,15 +16,15 @@ class ConsoleApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => MaterialApp(
-    title: 'Vetsra Console',
+    title: 'Vestra Console',
     debugShowCheckedModeBanner: false,
-    theme: vetsraTheme(Brightness.light),
-    darkTheme: vetsraTheme(Brightness.dark),
+    theme: vestraTheme(Brightness.light),
+    darkTheme: vestraTheme(Brightness.dark),
     home: const Root(),
   );
 }
 
-/// Vetsra staff get the ops pages; brand accounts get the brand portal.
+/// Vestra staff get the ops pages; brand accounts get the brand portal.
 class Root extends StatelessWidget {
   const Root({super.key});
 
@@ -38,8 +38,8 @@ class Root extends StatelessWidget {
             alignment: Alignment.centerLeft,
             child: Wordmark(size: 30, suffix: 'console'),
           ),
-          title: 'Vetsra Console',
-          subtitle: 'For the Vetsra team and partner brands. Sign in with your registered mobile number.',
+          title: 'Vestra Console',
+          subtitle: 'For the Vestra team and partner brands. Sign in with your registered mobile number.',
         );
       }
       return Live<Json>(
@@ -54,8 +54,8 @@ class Root extends StatelessWidget {
           _ => Scaffold(
             body: MessagePanel(
               icon: Icons.lock_outline_rounded,
-              title: 'This console is for the Vetsra team and partner brands',
-              body: 'Ask a Vetsra admin to give your number access.',
+              title: 'This console is for the Vestra team and partner brands',
+              body: 'Ask a Vestra admin to give your number access.',
               action: 'Sign out',
               onAction: signOut,
             ),

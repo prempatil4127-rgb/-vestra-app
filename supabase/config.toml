@@ -2,7 +2,7 @@
 # https://supabase.com/docs/guides/local-development/cli/config
 # A string used to distinguish different Supabase projects on the same host. Defaults to the
 # working directory name when running `supabase init`.
-project_id = "vetsra"
+project_id = "vestra"
 
 [api]
 enabled = true
@@ -262,7 +262,7 @@ enable_signup = true
 # If enabled, users need to confirm their phone number before signing in.
 enable_confirmations = false
 # Template for sending OTP to users
-template = "{{ .Code }} is your Vetsra login code. Don't share it with anyone."
+template = "{{ .Code }} is your Vestra login code. Don't share it with anyone."
 # Controls the minimum amount of time that must pass before sending another sms otp.
 max_frequency = "5s"
 

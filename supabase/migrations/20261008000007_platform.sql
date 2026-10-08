@@ -25,8 +25,8 @@ alter publication supabase_realtime add table public.orders, public.deliveries, 
 
 -- Scheduled jobs. Enable the pg_cron extension in the Supabase dashboard first.
 create extension if not exists pg_cron;
-select cron.schedule('vetsra-redispatch', '* * * * *', 'select public.redispatch_all()');
-select cron.schedule('vetsra-expire-unpaid', '* * * * *', 'select public.expire_unpaid_orders()');
-select cron.schedule('vetsra-complete-orders', '7 * * * *', 'select public.complete_old_orders()');
-select cron.schedule('vetsra-trim-locations', '30 3 * * *',
+select cron.schedule('vestra-redispatch', '* * * * *', 'select public.redispatch_all()');
+select cron.schedule('vestra-expire-unpaid', '* * * * *', 'select public.expire_unpaid_orders()');
+select cron.schedule('vestra-complete-orders', '7 * * * *', 'select public.complete_old_orders()');
+select cron.schedule('vestra-trim-locations', '30 3 * * *',
                      $$delete from public.rider_locations where recorded_at < now() - interval '30 days'$$);

@@ -1,5 +1,5 @@
 import 'package:flutter/foundation.dart';
-import 'package:vetsra_core/vetsra_core.dart';
+import 'package:vestra_core/vestra_core.dart';
 
 /// One size/colour in the bag, with the product details needed to draw it.
 class BagLine {

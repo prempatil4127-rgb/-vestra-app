@@ -1,5 +1,5 @@
-name: vetsra_customer
-description: "Vetsra: fashion and beauty from Pune dark stores in 15 minutes."
+name: vestra_customer
+description: "Vestra: fashion and beauty from Pune dark stores in 15 minutes."
 publish_to: none
 version: 1.0.0+1
 
@@ -9,8 +9,8 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  vetsra_core:
-    path: ../../packages/vetsra_core
+  vestra_core:
+    path: ../../packages/vestra_core
   flutter_map: ^8.3.2
   latlong2: ^0.10.1
   geolocator: ^14.1.1

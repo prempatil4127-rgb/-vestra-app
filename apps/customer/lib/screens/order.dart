@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
-import 'package:vetsra_core/vetsra_core.dart';
+import 'package:vestra_core/vestra_core.dart';
 
 import '../payment.dart';
 import '../state.dart';
@@ -192,7 +192,7 @@ class _OrderBody extends StatelessWidget {
         'trying_on' => ('Try it on', 'Take your time. Keep what fits.'),
         'delivered' => ('Delivered', 'Enjoy! You can return items for 24 hours.'),
         'return_requested' => ('Return booked', 'We\'ll pick it up within 24 hours. Refund starts when it reaches us.'),
-        'completed' => ('Completed', 'Thanks for shopping with Vetsra.'),
+        'completed' => ('Completed', 'Thanks for shopping with Vestra.'),
         'cancelled' => ('Cancelled', o['cancel_reason'] as String? ?? 'This order was cancelled.'),
         _ => (humanize(status), ''),
       };
@@ -277,7 +277,7 @@ class _TrackMap extends StatefulWidget {
 
 class _TrackMapState extends State<_TrackMap> {
   // Created once: the order screen rebuilds every few seconds and the tiles must survive that.
-  final _tiles = TileLayer(urlTemplate: mapTiles, userAgentPackageName: 'in.vetsra.customer');
+  final _tiles = TileLayer(urlTemplate: mapTiles, userAgentPackageName: 'in.vestra.customer');
 
   @override
   Widget build(BuildContext context) {
@@ -317,7 +317,7 @@ class _TrackMapState extends State<_TrackMap> {
             Polyline(points: [store, ?pad, home], strokeWidth: 3, color: (drone == null ? c.accent : c.drone).withValues(alpha: 0.6), pattern: StrokePattern.dashed(segments: const [8, 8])),
           ]),
           MarkerLayer(markers: [
-            pin(store, Icons.storefront_rounded, const Color(0xFF24152B), 'Vetsra store'),
+            pin(store, Icons.storefront_rounded, const Color(0xFF24152B), 'Vestra store'),
             if (pad != null) pin(pad, Icons.flight_land_rounded, c.drone, 'Drone pad'),
             pin(home, Icons.home_rounded, c.accent, 'You'),
             if (rider != null) pin(rider, Icons.two_wheeler_rounded, c.ok, 'Your rider'),

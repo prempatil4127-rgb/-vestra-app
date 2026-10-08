@@ -1,5 +1,5 @@
-// Customer or rider app -> Exotel rings the caller from the Vetsra number, then connects them to the other
-// person. Both only ever see the Vetsra number.
+// Customer or rider app -> Exotel rings the caller from the Vestra number, then connects them to the other
+// person. Both only ever see the Vestra number.
 import { createClient } from 'jsr:@supabase/supabase-js@2'
 import { cors, json, serviceRpc } from '../_shared/supabase.ts'
 

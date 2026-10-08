@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:vetsra_core/vetsra_core.dart';
+import 'package:vestra_core/vestra_core.dart';
 
 import 'screens/address.dart';
 import 'screens/home.dart';
@@ -17,10 +17,10 @@ class CustomerApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => MaterialApp(
-        title: 'Vetsra',
+        title: 'Vestra',
         debugShowCheckedModeBanner: false,
-        theme: vetsraTheme(Brightness.light),
-        darkTheme: vetsraTheme(Brightness.dark),
+        theme: vestraTheme(Brightness.light),
+        darkTheme: vestraTheme(Brightness.dark),
         builder: (context, child) => PhoneFrame(child: child!),
         home: const Root(),
       );

@@ -1,4 +1,4 @@
-# Vetsra
+# Vestra
 
 Fashion and beauty from dark stores in Pune, delivered in 10–15 minutes by rider or drone, with try-at-the-door.
 
@@ -6,10 +6,10 @@ One repository, three apps, one backend:
 
 | Folder | What it is | Runs on |
 |---|---|---|
-| `apps/customer` | Vetsra, the shopping app | Android, iOS, web |
-| `apps/partner` | Vetsra Partner: rider mode and store mode (picked by the account's role) | Android, web |
-| `apps/console` | Vetsra Console: ops & admin pages, and the brand portal | Web |
-| `packages/vetsra_core` | Shared theme, fonts, login screen, backend calls, widgets | — |
+| `apps/customer` | Vestra, the shopping app | Android, iOS, web |
+| `apps/partner` | Vestra Partner: rider mode and store mode (picked by the account's role) | Android, web |
+| `apps/console` | Vestra Console: ops & admin pages, and the brand portal | Web |
+| `packages/vestra_core` | Shared theme, fonts, login screen, backend calls, widgets | — |
 | `supabase/migrations` | The database: 34 tables, access rules, and every business rule as SQL functions | Supabase |
 | `supabase/functions` | Edge Functions that hold secret keys (Razorpay) | Supabase |
 | `supabase/tests` | Backend tests (run against the real migrations) | Node |
@@ -77,7 +77,7 @@ Do these in order. Steps 1–6 take about an hour once your Razorpay account is 
    npx supabase link --project-ref <your-project-ref>
    npx supabase db push
    ```
-3. **Phone login**: *Authentication → Providers → Phone*. Pick an SMS provider (Textlocal, Twilio, or MSG91 through the *Send SMS* hook). Register the message on the DLT portal with exactly this text: `{{ .Code }} is your Vetsra login code. Don't share it with anyone.`
+3. **Phone login**: *Authentication → Providers → Phone*. Pick an SMS provider (Textlocal, Twilio, or MSG91 through the *Send SMS* hook). Register the message on the DLT portal with exactly this text: `{{ .Code }} is your Vestra login code. Don't share it with anyone.`
 4. **Make yourself admin** before your first sign-in (SQL editor, use your number with 91 in front):
    ```sql
    update app_config set value = value || '{"91XXXXXXXXXX": {"role": "admin", "name": "Your name"}}'
@@ -94,7 +94,7 @@ Do these in order. Steps 1–6 take about an hour once your Razorpay account is 
    ```sql
    select vault.create_secret('https://<ref>.supabase.co', 'project_url');
    select vault.create_secret('<service role key>', 'service_role_key');
-   select cron.schedule('vetsra-refunds', '* * * * *', $$
+   select cron.schedule('vestra-refunds', '* * * * *', $$
      select net.http_post(
        url := (select decrypted_secret from vault.decrypted_secrets where name = 'project_url') || '/functions/v1/process-refunds',
        headers := jsonb_build_object('Authorization', 'Bearer ' ||
@@ -102,10 +102,10 @@ Do these in order. Steps 1–6 take about an hour once your Razorpay account is 
    $$);
    ```
 7. **Push notifications** (Firebase, free):
-   - Create a Firebase project and add two Android apps, `in.vetsra.vetsra_customer` and `in.vetsra.vetsra_partner` (plus the iOS customer app, with an APNs key uploaded under *Cloud Messaging*). Note each app's *App ID*, and the project's *Web API key*, *Sender ID* and *Project ID*.
+   - Create a Firebase project and add two Android apps, `in.vestra.vestra_customer` and `in.vestra.vestra_partner` (plus the iOS customer app, with an APNs key uploaded under *Cloud Messaging*). Note each app's *App ID*, and the project's *Web API key*, *Sender ID* and *Project ID*.
    - *Project settings → Service accounts → Generate new private key*, then: `npx supabase secrets set FIREBASE_SERVICE_ACCOUNT="$(cat key.json)"` and `npx supabase functions deploy send-push`.
    - Every new notification (new order offer, rider on the way, refund sent…) is now pushed to that person's phones. Step 6's Vault secrets are reused. Rider offers are sent as urgent and expire after 30 seconds.
-8. **Masked calls** (Exotel): get an ExoPhone (your virtual Vetsra number) and API credentials from the Exotel dashboard, then:
+8. **Masked calls** (Exotel): get an ExoPhone (your virtual Vestra number) and API credentials from the Exotel dashboard, then:
    ```bash
    npx supabase secrets set EXOTEL_SID=... EXOTEL_API_KEY=... EXOTEL_API_TOKEN=... EXOTEL_CALLER_ID=<ExoPhone>
    npx supabase functions deploy connect-call

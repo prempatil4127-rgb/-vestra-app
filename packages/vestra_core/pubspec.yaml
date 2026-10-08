@@ -1,5 +1,5 @@
-name: vetsra_core
-description: Shared backend access, theme, login and widgets for the Vetsra apps.
+name: vestra_core
+description: Shared backend access, theme, login and widgets for the Vestra apps.
 version: 0.1.0
 publish_to: none
 

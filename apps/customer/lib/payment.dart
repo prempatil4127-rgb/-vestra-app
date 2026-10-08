@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:razorpay_flutter/razorpay_flutter.dart';
-import 'package:vetsra_core/vetsra_core.dart';
+import 'package:vestra_core/vestra_core.dart';
 
 import 'state.dart';
 
@@ -21,7 +21,7 @@ Future<bool> payOnline(BuildContext context, Json order) async {
     return true;
   }
   if (kIsWeb) {
-    if (context.mounted) showNote(context, 'Online payment works in the Vetsra Android and iOS apps.');
+    if (context.mounted) showNote(context, 'Online payment works in the Vestra Android and iOS apps.');
     return false;
   }
 
@@ -43,7 +43,7 @@ Future<bool> payOnline(BuildContext context, Json order) async {
     'amount': r['amount'],
     'currency': 'INR',
     'order_id': r['razorpay_order_id'],
-    'name': 'Vetsra',
+    'name': 'Vestra',
     'description': 'Order ${order['order_no']}',
     'prefill': {'contact': app.me?['phone']},
     'theme': {'color': '#D6246E'},

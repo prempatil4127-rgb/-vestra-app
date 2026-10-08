@@ -1,4 +1,4 @@
--- Vetsra Console: ops & admin pages and the brand portal.
+-- Vestra Console: ops & admin pages and the brand portal.
 
 create function public._ops() returns uuid
 language sql stable security definer set search_path = public, extensions as $$

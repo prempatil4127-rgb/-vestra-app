@@ -7,9 +7,9 @@
 set search_path = public, extensions;
 
 insert into stores (code, name, address, location, opens_at, closes_at) values
-  ('PNQ-BAN-01', 'Vetsra Baner', 'Baner Road, Baner, Pune 411045',
+  ('PNQ-BAN-01', 'Vestra Baner', 'Baner Road, Baner, Pune 411045',
    st_setsrid(st_makepoint(73.7868, 18.5590), 4326)::geography, '00:00', '24:00'),
-  ('PNQ-HJW-01', 'Vetsra Hinjewadi', 'Phase 2, Hinjewadi, Pune 411057',
+  ('PNQ-HJW-01', 'Vestra Hinjewadi', 'Phase 2, Hinjewadi, Pune 411057',
    st_setsrid(st_makepoint(73.7130, 18.5880), 4326)::geography, '00:00', '24:00');
 
 insert into zones (store_id, name, area, delivery_fee, free_delivery_above, rider_eta_min)

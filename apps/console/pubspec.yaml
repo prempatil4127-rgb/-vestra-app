@@ -1,5 +1,5 @@
-name: vetsra_console
-description: "Vetsra Console: ops pages and brand portal."
+name: vestra_console
+description: "Vestra Console: ops pages and brand portal."
 publish_to: none
 version: 1.0.0+1
 
@@ -9,8 +9,8 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  vetsra_core:
-    path: ../../packages/vetsra_core
+  vestra_core:
+    path: ../../packages/vestra_core
   file_picker: ^13.1.0
   csv: ^8.0.0
   flutter_map: ^8.3.2

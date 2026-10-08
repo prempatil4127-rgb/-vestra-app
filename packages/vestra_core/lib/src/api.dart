@@ -22,7 +22,7 @@ Future<void> initBackend() => Supabase.initialize(url: supabaseUrl, publishableK
 
 SupabaseClient get _db => Supabase.instance.client;
 
-/// Calls a backend function. Every Vetsra function returns JSON (or nothing).
+/// Calls a backend function. Every Vestra function returns JSON (or nothing).
 Future<T> api<T>(String fn, [Json? args]) async {
   try {
     final result = await _db.rpc(fn, params: args ?? const {});
@@ -38,7 +38,7 @@ Future<T> api<T>(String fn, [Json? args]) async {
     throw ApiException('AUTH', e.message);
   } catch (e) {
     if (e is ApiException) rethrow;
-    throw ApiException('NETWORK', 'Can\'t reach Vetsra. Check your internet and try again.');
+    throw ApiException('NETWORK', 'Can\'t reach Vestra. Check your internet and try again.');
   }
 }
 
@@ -60,7 +60,7 @@ Future<void> sendOtp(String phone) async {
   } on AuthException catch (e) {
     throw ApiException('AUTH', e.statusCode == '429' ? 'Too many tries. Wait a minute and try again.' : e.message);
   } catch (_) {
-    throw ApiException('NETWORK', 'Can\'t reach Vetsra. Check your internet and try again.');
+    throw ApiException('NETWORK', 'Can\'t reach Vestra. Check your internet and try again.');
   }
 }
 
@@ -70,7 +70,7 @@ Future<void> verifyOtp(String phone, String code) async {
   } on AuthException catch (_) {
     throw ApiException('BAD_OTP', 'That code didn\'t work. Check it or send a new one.');
   } catch (_) {
-    throw ApiException('NETWORK', 'Can\'t reach Vetsra. Check your internet and try again.');
+    throw ApiException('NETWORK', 'Can\'t reach Vestra. Check your internet and try again.');
   }
 }
 
@@ -105,6 +105,6 @@ Future<String> connectCall(String orderId) async {
   } on ApiException {
     rethrow;
   } catch (_) {
-    throw ApiException('NETWORK', 'Can\'t reach Vetsra. Check your internet and try again.');
+    throw ApiException('NETWORK', 'Can\'t reach Vestra. Check your internet and try again.');
   }
 }

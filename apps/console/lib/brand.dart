@@ -5,7 +5,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
-import 'package:vetsra_core/vetsra_core.dart';
+import 'package:vestra_core/vestra_core.dart';
 
 import 'ui.dart';
 
@@ -42,8 +42,8 @@ class _Dashboard extends StatelessWidget {
       return PageFrame(
         title: b['name'] as String,
         subtitle: b['status'] == 'approved'
-            ? 'Selling on Vetsra · ${b['commission_pct']}% commission'
-            : 'Your brand is ${humanize(b['status'] as String).toLowerCase()}. Vetsra will approve it after checking your documents.',
+            ? 'Selling on Vestra · ${b['commission_pct']}% commission'
+            : 'Your brand is ${humanize(b['status'] as String).toLowerCase()}. Vestra will approve it after checking your documents.',
         children: [
           Wrap(
             spacing: 12,
@@ -337,14 +337,14 @@ class _ProductEditorState extends State<ProductEditor> {
                   color: c.danger.withValues(alpha: 0.1),
                   borderRadius: BorderRadius.circular(14),
                 ),
-                child: Text('Vetsra asked for changes: ${p['review_note']}', style: context.text.bodyMedium),
+                child: Text('Vestra asked for changes: ${p['review_note']}', style: context.text.bodyMedium),
               ),
             if (!_editable)
               Padding(
                 padding: const EdgeInsets.only(bottom: 16),
                 child: Text(
                   'This product is ${humanize(_status).toLowerCase()}. You can change prices and switch sizes on or off here. '
-                  'For other changes, message Vetsra support.',
+                  'For other changes, message Vestra support.',
                   style: context.text.bodyMedium?.copyWith(color: c.muted),
                 ),
               ),
@@ -572,7 +572,7 @@ class _ProductEditorState extends State<ProductEditor> {
                         await _save();
                         await api('brand_submit_product', {'p_product': _id});
                         setState(() => _status = 'in_review');
-                        if (context.mounted) showNote(context, 'Sent to Vetsra for review. Usually done within a day.');
+                        if (context.mounted) showNote(context, 'Sent to Vestra for review. Usually done within a day.');
                       },
                       child: const Text('Save and send for review'),
                     ),
@@ -911,10 +911,10 @@ class _Inventory extends StatelessWidget {
     load: () async => asList(await api('brand_inventory')),
     builder: (context, rows, _) => PageFrame(
       title: 'Inventory',
-      subtitle: 'Live stock in each Vetsra store.',
+      subtitle: 'Live stock in each Vestra store.',
       children: [
         TableCard(
-          empty: 'No stock in Vetsra stores yet.',
+          empty: 'No stock in Vestra stores yet.',
           columns: const ['Store', 'Product', 'Size', 'Colour', 'SKU', 'On shelf', 'Held for orders', 'Sold, 14 days'],
           rows: [
             for (final r in rows)

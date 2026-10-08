@@ -1,4 +1,4 @@
-/// Shared code for the three Vetsra apps: backend access, theme, formatting, login and common widgets.
+/// Shared code for the three Vestra apps: backend access, theme, formatting, login and common widgets.
 library;
 
 export 'package:supabase_flutter/supabase_flutter.dart' show Supabase, AuthState, AuthChangeEvent;

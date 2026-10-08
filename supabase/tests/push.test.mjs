@@ -47,7 +47,7 @@ test('phones FCM no longer knows are removed; other failures keep the phone', as
   }
   const dropped = []
   const sent = await sendPush({ user_id: 'u', kind: 'delivered', title: 'Delivered', body: '' }, {
-    tokens: Object.keys(replies), projectId: 'vetsra', accessToken: 'at', fetchFn, drop: async (t) => dropped.push(t),
+    tokens: Object.keys(replies), projectId: 'vestra', accessToken: 'at', fetchFn, drop: async (t) => dropped.push(t),
   })
   assert.equal(sent, 1)
   assert.deepEqual(dropped, ['gone', 'stale'])
@@ -56,7 +56,7 @@ test('phones FCM no longer knows are removed; other failures keep the phone', as
 test('the Google token request is a correctly signed JWT, and the token is reused', async () => {
   const keys = await crypto.subtle.generateKey({ name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, ['sign', 'verify'])
   const pkcs8 = Buffer.from(await crypto.subtle.exportKey('pkcs8', keys.privateKey)).toString('base64')
-  const account = { client_email: 'push@vetsra.iam.gserviceaccount.com', project_id: 'vetsra', private_key: `-----BEGIN PRIVATE KEY-----\n${pkcs8}\n-----END PRIVATE KEY-----\n` }
+  const account = { client_email: 'push@vestra.iam.gserviceaccount.com', project_id: 'vestra', private_key: `-----BEGIN PRIVATE KEY-----\n${pkcs8}\n-----END PRIVATE KEY-----\n` }
   let calls = 0
   let assertion
   const fetchFn = async (_url, init) => {

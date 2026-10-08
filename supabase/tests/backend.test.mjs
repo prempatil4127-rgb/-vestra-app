@@ -58,10 +58,10 @@ test('staff invites give roles on first login', async () => {
 test('serviceability: Baner and Hinjewadi yes, Koregaon Park not yet', async () => {
   const baner = await asha('serviceability', { p_lat: BANER.lat, p_lng: BANER.lng })
   assert.equal(baner.serviceable, true)
-  assert.equal(baner.store_name, 'Vetsra Baner')
+  assert.equal(baner.store_name, 'Vestra Baner')
   assert.equal(baner.drone_available, false)
   const pad = await asha('serviceability', { p_lat: MEGAPOLIS.lat, p_lng: MEGAPOLIS.lng })
-  assert.equal(pad.store_name, 'Vetsra Hinjewadi')
+  assert.equal(pad.store_name, 'Vestra Hinjewadi')
   assert.equal(pad.drone_available, true)
   assert.equal((await asha('serviceability', { p_lat: KOREGAON_PARK.lat, p_lng: KOREGAON_PARK.lng })).serviceable, false)
   await fails(asha('serviceability', { p_lat: 200, p_lng: 0 }), 'BAD_LOCATION')

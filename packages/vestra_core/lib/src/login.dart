@@ -151,7 +151,7 @@ class _PhoneLoginState extends State<PhoneLogin> {
                     ]),
                   ],
                   const SizedBox(height: 24),
-                  Text('By continuing you agree to Vetsra\'s terms and privacy policy.',
+                  Text('By continuing you agree to Vestra\'s terms and privacy policy.',
                       textAlign: TextAlign.center, style: context.text.bodySmall),
                 ]),
               ),

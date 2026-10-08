@@ -383,7 +383,7 @@ class PhoneFrame extends StatelessWidget {
       );
 }
 
-/// The Vetsra wordmark: lowercase name with a magenta full stop.
+/// The Vestra wordmark: lowercase name with a magenta full stop.
 class Wordmark extends StatelessWidget {
   const Wordmark({super.key, this.size = 28, this.suffix});
   final double size;
@@ -393,7 +393,7 @@ class Wordmark extends StatelessWidget {
   Widget build(BuildContext context) {
     final style = context.text.headlineMedium?.copyWith(fontSize: size, fontWeight: FontWeight.w800, letterSpacing: -0.8);
     return Text.rich(TextSpan(style: style, children: [
-      const TextSpan(text: 'vetsra'),
+      const TextSpan(text: 'vestra'),
       TextSpan(text: '.', style: TextStyle(color: context.colors.accent)),
       if (suffix != null)
         TextSpan(text: ' $suffix', style: style?.copyWith(fontWeight: FontWeight.w600, color: context.colors.muted)),

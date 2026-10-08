@@ -14,7 +14,7 @@ Deno.serve(async (req) => {
     }
     if (due.status === 'captured') return json(409, { message: 'Already paid.' })
     const keys = razorpayKeys()
-    const qr = await new Razorpay(keys.id, keys.secret).createQr(due.amount, `Vetsra ${due.order_no}`, { order_id })
+    const qr = await new Razorpay(keys.id, keys.secret).createQr(due.amount, `Vestra ${due.order_no}`, { order_id })
     await serviceRpc('register_payment_order', { p_order: order_id, p_provider_order: qr.id, p_purpose: 'at_door' })
     return json(200, { image_url: qr.image_url, amount: due.amount })
   } catch (e) {

@@ -1,11 +1,11 @@
 {
-    "name": "Vetsra Partner",
+    "name": "Vestra Partner",
     "short_name": "Partner",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#F0A019",
     "theme_color": "#F0A019",
-    "description": "Vetsra app for riders and store teams.",
+    "description": "Vestra app for riders and store teams.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

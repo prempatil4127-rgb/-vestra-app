@@ -714,7 +714,7 @@ begin
     perform _fail('PAYMENT_PENDING', 'Waiting for the customer''s UPI payment.');
   end if;
   if d.otp_attempts >= max_tries then
-    perform _fail('OTP_LOCKED', 'Too many wrong codes. Call Vetsra support to finish this delivery.');
+    perform _fail('OTP_LOCKED', 'Too many wrong codes. Call Vestra support to finish this delivery.');
   end if;
   if coalesce(trim(p_otp), '') <> d.otp then
     update deliveries set otp_attempts = otp_attempts + 1 where id = d.id;

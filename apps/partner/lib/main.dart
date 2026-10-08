@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:vetsra_core/vetsra_core.dart';
+import 'package:vestra_core/vestra_core.dart';
 
 import 'rider.dart';
 import 'store.dart';
@@ -15,10 +15,10 @@ class PartnerApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => MaterialApp(
-        title: 'Vetsra Partner',
+        title: 'Vestra Partner',
         debugShowCheckedModeBanner: false,
-        theme: vetsraTheme(Brightness.light),
-        darkTheme: vetsraTheme(Brightness.dark),
+        theme: vestraTheme(Brightness.light),
+        darkTheme: vestraTheme(Brightness.dark),
         builder: (context, child) => PhoneFrame(child: child!),
         home: const Root(),
       );
@@ -35,8 +35,8 @@ class Root extends StatelessWidget {
           if (!signedIn) {
             return const PhoneLogin(
               badge: Align(alignment: Alignment.centerLeft, child: Wordmark(size: 30, suffix: 'partner')),
-              title: 'For Vetsra riders and store teams.',
-              subtitle: 'Sign in with the mobile number registered with your Vetsra lead.',
+              title: 'For Vestra riders and store teams.',
+              subtitle: 'Sign in with the mobile number registered with your Vestra lead.',
             );
           }
           return Live<Json>(
@@ -59,8 +59,8 @@ class NotForYou extends StatelessWidget {
   Widget build(BuildContext context) => Scaffold(
         body: MessagePanel(
           icon: Icons.badge_outlined,
-          title: 'This app is for Vetsra riders and store teams',
-          body: 'Shopping? Use the Vetsra app. Joining as a rider? Ask your Vetsra lead to add your number.',
+          title: 'This app is for Vestra riders and store teams',
+          body: 'Shopping? Use the Vestra app. Joining as a rider? Ask your Vestra lead to add your number.',
           action: 'Sign out',
           onAction: signOut,
         ),

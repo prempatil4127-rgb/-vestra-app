@@ -12,7 +12,7 @@ import { createDb, rpc, RpcError } from './pglite.mjs'
 
 const API_PORT = 54321
 const DEV_OTP = '123456'
-const SECRET = 'vetsra-local-dev-secret-not-for-production'
+const SECRET = 'vestra-local-dev-secret-not-for-production'
 const TOKEN_TTL = 7 * 24 * 3600
 const here = fileURLToPath(new URL('.', import.meta.url))
 const dataDir = join(here, '.data')
@@ -125,7 +125,10 @@ async function api(req, res) {
     }
     const m = url.pathname.match(/^\/rest\/v1\/rpc\/([A-Za-z0-9_]+)$/)
     if (m) {
-      const claims = verify(req.headers.authorization?.replace(/^Bearer /i, ''))
+      const token = req.headers.authorization?.replace(/^Bearer /i, '')
+      const claims = verify(token)
+      // Like PostgREST: a stale or foreign session token is a 401, not a silent fall back to anon.
+      if (!claims && token?.split('.').length === 3) return send(401, { code: 'PGRST301', message: 'JWT expired or invalid' })
       const args = req.method === 'GET' ? Object.fromEntries(url.searchParams) : body
       const result = await rpc(db, claims ? { role: 'authenticated', sub: claims.sub } : { role: 'anon' }, m[1], args)
       return result === null ? send(204, null) : send(200, result) // PostgREST answers "no content" the same way

@@ -28,7 +28,7 @@ test('ops set up a store, a delivery zone and a drone pad from the console', asy
   assert.equal((await admin('me')).role, 'admin')
   await assert.rejects(admin('ops_save_store', { p: { code: 'baner', name: 'X', address: 'Y', lat: 18.56, lng: 73.78 } }),
     (e) => e.message === 'BAD_CODE')
-  const store = await admin('ops_save_store', { p: { code: 'pnq-ban-01', name: 'Vetsra Baner', address: 'Baner Road, Pune',
+  const store = await admin('ops_save_store', { p: { code: 'pnq-ban-01', name: 'Vestra Baner', address: 'Baner Road, Pune',
                                                      lat: 18.5590, lng: 73.7868, opens_at: '00:00', closes_at: '24:00' } })
   assert.equal(store.code, 'PNQ-BAN-01')
   await assert.rejects(admin('ops_add_zone', { p_store: store.id, p_name: 'Too big', p_radius_m: 20000 }), (e) => e.message === 'BAD_RADIUS')

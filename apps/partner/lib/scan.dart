@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
-import 'package:vetsra_core/vetsra_core.dart';
+import 'package:vestra_core/vestra_core.dart';
 
 /// Barcode input. Handheld scanners type the code and press Enter, so a focused text field is all they
 /// need; the camera button covers phones.

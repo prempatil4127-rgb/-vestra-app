@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
-import 'package:vetsra_core/vetsra_core.dart';
+import 'package:vestra_core/vestra_core.dart';
 
 import 'main.dart';
 import 'scan.dart';
@@ -328,7 +328,7 @@ class _Label extends StatelessWidget {
           const SizedBox(width: 16),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Text('VETSRA', style: TextStyle(color: Colors.black54, fontWeight: FontWeight.w800, letterSpacing: 2)),
+              const Text('VESTRA', style: TextStyle(color: Colors.black54, fontWeight: FontWeight.w800, letterSpacing: 2)),
               Text(o['order_no'] as String, style: mono(context, size: 22, weight: FontWeight.w700, color: Colors.black)),
               Text(drone ? 'DRONE' : (o['try_at_door'] == true ? 'TRY-ON · return bag inside' : 'RIDER'),
                   style: const TextStyle(color: Colors.black87, fontWeight: FontWeight.w700)),

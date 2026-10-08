@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:vetsra_core/vetsra_core.dart';
+import 'package:vestra_core/vestra_core.dart';
 
 import '../state.dart';
 import 'account.dart';
@@ -66,7 +66,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   child: MessagePanel(
                     icon: Icons.location_off_rounded,
                     title: 'We\'re not in this area yet',
-                    body: 'Vetsra delivers in Baner, Balewadi, Hinjewadi and Wakad for now. Pick another address.',
+                    body: 'Vestra delivers in Baner, Balewadi, Hinjewadi and Wakad for now. Pick another address.',
                     action: 'Change address',
                     onAction: () => showAddressSheet(context),
                   ),
@@ -402,7 +402,7 @@ class _SearchScreenState extends State<SearchScreen> {
               onChanged: _changed,
               onSubmitted: (v) => setState(() => _term = v.trim()),
               decoration: InputDecoration(
-                hintText: 'Search Vetsra',
+                hintText: 'Search Vestra',
                 prefixIcon: const Icon(Icons.search_rounded),
                 suffixIcon: _query.text.isEmpty
                     ? null

@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
-import 'package:vetsra_core/vetsra_core.dart';
+import 'package:vestra_core/vestra_core.dart';
 
 import '../state.dart';
 
@@ -29,7 +29,7 @@ class AddressPicker extends StatefulWidget {
 
 class _AddressPickerState extends State<AddressPicker> {
   final _map = MapController();
-  final _tiles = TileLayer(urlTemplate: mapTiles, userAgentPackageName: 'in.vetsra.customer');
+  final _tiles = TileLayer(urlTemplate: mapTiles, userAgentPackageName: 'in.vestra.customer');
   late LatLng _center;
   Json? _service;
   bool _checking = false;
@@ -245,7 +245,7 @@ class _ServiceBanner extends StatelessWidget {
           Icons.location_off_rounded,
           c.warn,
           'We don\'t deliver here yet',
-          'Vetsra is in Baner, Balewadi, Hinjewadi and Wakad for now. More of Pune soon.',
+          'Vestra is in Baner, Balewadi, Hinjewadi and Wakad for now. More of Pune soon.',
         ),
       _ => (
           Icons.bolt_rounded,

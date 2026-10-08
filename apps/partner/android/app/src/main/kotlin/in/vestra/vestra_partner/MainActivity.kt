@@ -1,4 +1,4 @@
-package `in`.vetsra.vetsra_partner
+package `in`.vestra.vestra_partner
 
 import io.flutter.embedding.android.FlutterActivity
 

@@ -1,5 +1,5 @@
-name: vetsra_partner
-description: "Vetsra Partner: rider and store app."
+name: vestra_partner
+description: "Vestra Partner: rider and store app."
 publish_to: none
 version: 1.0.0+1
 
@@ -9,8 +9,8 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  vetsra_core:
-    path: ../../packages/vetsra_core
+  vestra_core:
+    path: ../../packages/vestra_core
   mobile_scanner: ^7.4.2
   qr_flutter: ^4.1.0
   geolocator: ^14.1.1

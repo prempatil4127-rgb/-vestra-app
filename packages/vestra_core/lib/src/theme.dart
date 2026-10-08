@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 
-/// Vetsra palette: deep plum ink, magenta accent, saffron for drones. Same roles in light and dark.
+/// Vestra palette: deep plum ink, magenta accent, saffron for drones. Same roles in light and dark.
 @immutable
-class VetsraColors extends ThemeExtension<VetsraColors> {
-  const VetsraColors({
+class VestraColors extends ThemeExtension<VestraColors> {
+  const VestraColors({
     required this.bg,
     required this.surface,
     required this.ink,
@@ -20,7 +20,7 @@ class VetsraColors extends ThemeExtension<VetsraColors> {
 
   final Color bg, surface, ink, muted, line, accent, onAccent, drone, ok, warn, danger, tint;
 
-  static const light = VetsraColors(
+  static const light = VestraColors(
     bg: Color(0xFFFBF6F4),
     surface: Color(0xFFFFFFFF),
     ink: Color(0xFF24152B),
@@ -35,7 +35,7 @@ class VetsraColors extends ThemeExtension<VetsraColors> {
     tint: Color(0xFFFBEAF1),
   );
 
-  static const dark = VetsraColors(
+  static const dark = VestraColors(
     bg: Color(0xFF150D19),
     surface: Color(0xFF22172A),
     ink: Color(0xFFF5ECF2),
@@ -51,14 +51,14 @@ class VetsraColors extends ThemeExtension<VetsraColors> {
   );
 
   @override
-  VetsraColors copyWith() => this;
+  VestraColors copyWith() => this;
 
   @override
-  VetsraColors lerp(ThemeExtension<VetsraColors>? other, double t) => t < 0.5 || other is! VetsraColors ? this : other;
+  VestraColors lerp(ThemeExtension<VestraColors>? other, double t) => t < 0.5 || other is! VestraColors ? this : other;
 }
 
-extension VetsraContext on BuildContext {
-  VetsraColors get colors => Theme.of(this).extension<VetsraColors>()!;
+extension VestraContext on BuildContext {
+  VestraColors get colors => Theme.of(this).extension<VestraColors>()!;
   TextTheme get text => Theme.of(this).textTheme;
 }
 
@@ -67,16 +67,16 @@ const devanagari = ['Noto Sans Devanagari'];
 
 /// Numbers that line up (prices, timers, codes).
 TextStyle mono(BuildContext context, {double size = 14, FontWeight weight = FontWeight.w500, Color? color}) => TextStyle(
-    fontFamily: 'JetBrains Mono', package: 'vetsra_core', fontFamilyFallback: devanagari, fontSize: size, fontWeight: weight,
+    fontFamily: 'JetBrains Mono', package: 'vestra_core', fontFamilyFallback: devanagari, fontSize: size, fontWeight: weight,
     color: color ?? context.colors.ink, fontFeatures: const [FontFeature.tabularFigures()]);
 
-ThemeData vetsraTheme(Brightness brightness) {
-  final c = brightness == Brightness.dark ? VetsraColors.dark : VetsraColors.light;
-  final body = ThemeData(brightness: brightness, fontFamily: 'Figtree', fontFamilyFallback: devanagari, package: 'vetsra_core')
+ThemeData vestraTheme(Brightness brightness) {
+  final c = brightness == Brightness.dark ? VestraColors.dark : VestraColors.light;
+  final body = ThemeData(brightness: brightness, fontFamily: 'Figtree', fontFamilyFallback: devanagari, package: 'vestra_core')
       .textTheme
       .apply(bodyColor: c.ink, displayColor: c.ink);
   TextStyle display(double size, [FontWeight w = FontWeight.w800]) =>
-      TextStyle(fontFamily: 'Bricolage Grotesque', package: 'vetsra_core', fontFamilyFallback: devanagari, fontSize: size, fontWeight: w, color: c.ink,
+      TextStyle(fontFamily: 'Bricolage Grotesque', package: 'vestra_core', fontFamilyFallback: devanagari, fontSize: size, fontWeight: w, color: c.ink,
           height: 1.1, letterSpacing: -0.3);
   final text = body.copyWith(
     displaySmall: display(32),

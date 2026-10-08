@@ -740,7 +740,7 @@ begin
     perform _fail('TICKET_NOT_FOUND', 'We couldn''t find that conversation.');
   end if;
   if ops then
-    perform _notify(t.user_id, 'support_reply', 'Vetsra support replied', left(trim(p_message), 140),
+    perform _notify(t.user_id, 'support_reply', 'Vestra support replied', left(trim(p_message), 140),
                     jsonb_build_object('ticket_id', t.id));
   end if;
   return to_jsonb(t);

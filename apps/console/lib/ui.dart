@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:vetsra_core/vetsra_core.dart';
+import 'package:vestra_core/vestra_core.dart';
 
 class ConsolePage {
   const ConsolePage(this.label, this.icon, this.builder);

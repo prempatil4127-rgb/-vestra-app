@@ -1,4 +1,4 @@
--- Vetsra schema: 33 tables.
+-- Vestra schema: 33 tables.
 -- Money is always paise in bigint (Rs 1,299 = 129900). Times are timestamptz.
 
 create schema if not exists extensions;

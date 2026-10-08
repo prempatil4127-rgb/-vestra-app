@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:vetsra_core/vetsra_core.dart';
+import 'package:vestra_core/vestra_core.dart';
 
 import '../state.dart';
 import 'address.dart';
@@ -195,7 +195,7 @@ class _TicketScreenState extends State<TicketScreen> {
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text(m['text'] as String, style: context.text.bodyMedium),
                     const SizedBox(height: 4),
-                    Text('${m['from'] == 'customer' ? 'You' : 'Vetsra support'} · ${clock(m['at'])}', style: context.text.bodySmall),
+                    Text('${m['from'] == 'customer' ? 'You' : 'Vestra support'} · ${clock(m['at'])}', style: context.text.bodySmall),
                   ]),
                 ),
               ),
@@ -231,7 +231,7 @@ Future<void> showNewTicket(BuildContext context, {String? orderId, String? order
     builder: (sheet) => Padding(
       padding: EdgeInsets.fromLTRB(16, 0, 16, 16 + MediaQuery.viewInsetsOf(sheet).bottom),
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text(orderNo == null ? 'Message Vetsra support' : 'Help with $orderNo', style: sheet.text.titleLarge),
+        Text(orderNo == null ? 'Message Vestra support' : 'Help with $orderNo', style: sheet.text.titleLarge),
         const SizedBox(height: 12),
         TextField(
           controller: message,

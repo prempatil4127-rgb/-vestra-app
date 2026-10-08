@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:intl/intl.dart';
 import 'package:latlong2/latlong.dart';
-import 'package:vetsra_core/vetsra_core.dart';
+import 'package:vestra_core/vestra_core.dart';
 
 import 'ui.dart';
 
@@ -770,7 +770,7 @@ class _Zones extends StatefulWidget {
 }
 
 class _ZonesState extends State<_Zones> {
-  final _tiles = TileLayer(urlTemplate: mapTiles, userAgentPackageName: 'in.vetsra.console');
+  final _tiles = TileLayer(urlTemplate: mapTiles, userAgentPackageName: 'in.vestra.console');
 
   @override
   Widget build(BuildContext context) => Live<List<Json>>(
@@ -1142,7 +1142,7 @@ class _Support extends StatelessWidget {
                   Padding(
                     padding: const EdgeInsets.only(top: 6),
                     child: Text(
-                      '${m['from'] == 'customer' ? 'Customer' : 'Vetsra'} · ${clock(m['at'])}: ${m['text']}',
+                      '${m['from'] == 'customer' ? 'Customer' : 'Vestra'} · ${clock(m['at'])}: ${m['text']}',
                       style: context.text.bodyMedium,
                     ),
                   ),
