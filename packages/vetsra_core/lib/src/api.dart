@@ -28,6 +28,11 @@ Future<T> api<T>(String fn, [Json? args]) async {
     final result = await _db.rpc(fn, params: args ?? const {});
     return result as T;
   } on PostgrestException catch (e) {
+    // Account gone or login expired: sign out, and the app's root shows the login screen.
+    if (e.message == 'NOT_SIGNED_IN' || e.code == 'PGRST301' || e.code == 'PGRST303') {
+      signOut().ignore();
+      throw ApiException('NOT_SIGNED_IN', 'Please sign in again.');
+    }
     throw ApiException(e.message, e.hint ?? _fallback(e));
   } on AuthException catch (e) {
     throw ApiException('AUTH', e.message);
@@ -81,16 +86,11 @@ String imageUrl(String path) => '$supabaseUrl/storage/v1/object/public/product-i
 /// --dart-define=MAP_TILES=<a paid tile URL> (Mappls, MapTiler or similar).
 const mapTiles = String.fromEnvironment('MAP_TILES', defaultValue: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png');
 
-/// The signed-in person's profile. If the account no longer exists (deleted, or a reset test database),
-/// signs out so the app goes back to the login screen instead of failing.
+/// The signed-in person's profile. (A gone account signs out inside api().)
 Future<Json> loadMe() async {
-  final me = await api<dynamic>('me');
-  if (me == null) {
-    await signOut();
-    throw ApiException('AUTH', 'Please sign in again.');
-  }
+  final me = asJson(await api('me'));
   setupPush(); // Not awaited: sign-in shouldn't wait on the push service.
-  return asJson(me);
+  return me;
 }
 
 /// Asks Exotel to ring this person, then connect them to the other side of the order (customer <-> rider).

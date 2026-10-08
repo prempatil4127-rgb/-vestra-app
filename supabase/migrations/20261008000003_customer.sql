@@ -6,9 +6,12 @@ begin
   raise exception using message = p_code, hint = p_hint, errcode = 'P0001';
 end $$;
 
-create function public._uid() returns uuid language plpgsql stable as $$
+-- The caller. A token for an account that no longer exists (deleted, or a reset test database) counts as
+-- signed out, so the apps go back to the login screen instead of failing on every screen.
+create function public._uid() returns uuid
+language plpgsql stable security definer set search_path = public, extensions as $$
 begin
-  if auth.uid() is null then
+  if auth.uid() is null or not exists (select 1 from profiles where id = auth.uid()) then
     perform _fail('NOT_SIGNED_IN', 'Please sign in again.');
   end if;
   return auth.uid();

@@ -45,3 +45,13 @@ test('ops set up a store, a delivery zone and a drone pad from the console', asy
   assert.equal(after.drone_available, true, 'existing addresses near a new pad can choose drones')
   assert.equal(after.pad_society, 'Sai Radiance')
 })
+
+test('a login for an account that no longer exists counts as signed out everywhere', async () => {
+  const goneId = await user('919833344455')
+  const gone = as(goneId)
+  assert.equal((await gone('me')).role, 'customer')
+  await sql('delete from auth.users where id = $1', [goneId])
+  for (const [fn, args] of [['me', {}], ['my_orders', {}], ['rider_jobs', {}], ['store_queue', {}], ['ops_dashboard', {}]]) {
+    await assert.rejects(gone(fn, args), (e) => e.message === 'NOT_SIGNED_IN', `${fn} should say NOT_SIGNED_IN`)
+  }
+})

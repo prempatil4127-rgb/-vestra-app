@@ -157,7 +157,9 @@ for (const [port, name] of Object.entries(apps)) {
     for (const candidate of [file, join(root, 'index.html')]) {
       try {
         const data = await readFile(candidate)
-        return res.writeHead(200, { 'content-type': TYPES[extname(candidate)] ?? 'application/octet-stream' }).end(data)
+        // no-cache: a rebuilt app is picked up on the next reload, never an old copy.
+        return res.writeHead(200, { 'content-type': TYPES[extname(candidate)] ?? 'application/octet-stream',
+                                    'cache-control': 'no-cache' }).end(data)
       } catch (e) {
         if (e.code !== 'ENOENT') console.error(`${name}: ${e.message}`)
       }
