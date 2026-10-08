@@ -116,6 +116,13 @@ async function api(req, res) {
   }
   try {
     if (url.pathname.startsWith('/auth/v1/')) return send(...await auth(req, url.pathname, body, url))
+    if (url.pathname === '/functions/v1/connect-call') {
+      // Same check as the real function; no Exotel call is placed.
+      const claims = verify(req.headers.authorization?.replace(/^Bearer /i, ''))
+      if (!claims) return send(401, { message: 'Please sign in again.' })
+      const n = await rpc(db, { role: 'service_role' }, 'call_numbers', { p_order: body.order_id, p_caller: claims.sub })
+      return send(200, { message: `Test backend: no real call. Live, Exotel rings you, then connects you to the number ending ${n.to.slice(-4)}.` })
+    }
     const m = url.pathname.match(/^\/rest\/v1\/rpc\/([A-Za-z0-9_]+)$/)
     if (m) {
       const claims = verify(req.headers.authorization?.replace(/^Bearer /i, ''))

@@ -340,6 +340,15 @@ class JobScreen extends StatelessWidget {
                 const SizedBox(width: 10),
                 if (job['mode'] == 'drone') StatusPill('Drone', color: context.colors.drone),
                 if (job['try_at_door'] == true) StatusPill('Try at the door', color: context.colors.accent),
+                const Spacer(),
+                IconButton.outlined(
+                  tooltip: 'Call the customer (masked number)',
+                  icon: const Icon(Icons.call_outlined),
+                  onPressed: () async {
+                    final message = await attempt(context, () => connectCall(orderId));
+                    if (message != null && context.mounted) showNote(context, message);
+                  },
+                ),
               ]),
               const SizedBox(height: 14),
               _JobStep(job: job, reload: reload),

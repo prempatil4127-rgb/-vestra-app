@@ -95,6 +95,18 @@ class _OrderBody extends StatelessWidget {
                 ? 'They\'ll wait up to ${app.settings['try_at_door_wait_min'] ?? 10} minutes while you try things on.'
                 : 'Calls go through a masked number to keep both of you private.',
           ),
+          if (['assigned', 'picked_up', 'arrived'].contains(delivery['status']))
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                icon: const Icon(Icons.call_outlined),
+                label: Text('Call ${delivery['rider_name']}'),
+                onPressed: () async {
+                  final message = await attempt(context, () => connectCall(o['id'] as String));
+                  if (message != null && context.mounted) showNote(context, message);
+                },
+              ),
+            ),
         ],
         if ((o['amount_due'] as num) > 0)
           _InfoRow(

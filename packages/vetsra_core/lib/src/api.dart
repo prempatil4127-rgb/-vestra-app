@@ -92,3 +92,19 @@ Future<Json> loadMe() async {
   setupPush(); // Not awaited: sign-in shouldn't wait on the push service.
   return asJson(me);
 }
+
+/// Asks Exotel to ring this person, then connect them to the other side of the order (customer <-> rider).
+/// Neither sees the other's real number. Returns the message to show.
+Future<String> connectCall(String orderId) async {
+  try {
+    final r = await _db.functions.invoke('connect-call', body: {'order_id': orderId});
+    return asJson(r.data)['message'] as String;
+  } on FunctionException catch (e) {
+    final d = e.details;
+    throw ApiException('CALL', d is Map ? (d['hint'] ?? d['message']) as String : 'Couldn\'t start the call. Try again.');
+  } on ApiException {
+    rethrow;
+  } catch (_) {
+    throw ApiException('NETWORK', 'Can\'t reach Vetsra. Check your internet and try again.');
+  }
+}

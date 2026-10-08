@@ -52,7 +52,7 @@ The sample data has two stores (Baner, Hinjewadi), a drone pad at Megapolis Hinj
 ## Tests
 
 ```bash
-npm run test:db            # 29 backend checks: orders, stock, payments, refunds, returns, push, access rules, setup
+npm run test:db            # 32 backend checks: orders, stock, payments, refunds, returns, push, calls, access rules, setup
 cd apps/customer && flutter analyze   # same for apps/partner and apps/console
 ```
 
@@ -105,7 +105,13 @@ Do these in order. Steps 1–6 take about an hour once your Razorpay account is 
    - Create a Firebase project and add two Android apps, `in.vetsra.vetsra_customer` and `in.vetsra.vetsra_partner` (plus the iOS customer app, with an APNs key uploaded under *Cloud Messaging*). Note each app's *App ID*, and the project's *Web API key*, *Sender ID* and *Project ID*.
    - *Project settings → Service accounts → Generate new private key*, then: `npx supabase secrets set FIREBASE_SERVICE_ACCOUNT="$(cat key.json)"` and `npx supabase functions deploy send-push`.
    - Every new notification (new order offer, rider on the way, refund sent…) is now pushed to that person's phones. Step 6's Vault secrets are reused. Rider offers are sent as urgent and expire after 30 seconds.
-8. **Build the apps** against your project (the publishable key is in *Project Settings → API Keys*):
+8. **Masked calls** (Exotel): get an ExoPhone (your virtual Vetsra number) and API credentials from the Exotel dashboard, then:
+   ```bash
+   npx supabase secrets set EXOTEL_SID=... EXOTEL_API_KEY=... EXOTEL_API_TOKEN=... EXOTEL_CALLER_ID=<ExoPhone>
+   npx supabase functions deploy connect-call
+   ```
+   "Call" in either app makes Exotel ring the caller from the ExoPhone and connect them to the other side. It works only between an order's customer and its assigned rider while the delivery is under way; calls are capped at 10 minutes and not recorded. Accounts outside Exotel's Mumbai cluster also set `EXOTEL_SUBDOMAIN=api.exotel.com`.
+9. **Build the apps** against your project (the publishable key is in *Project Settings → API Keys*):
    ```bash
    flutter build appbundle --dart-define=SUPABASE_URL=https://<ref>.supabase.co --dart-define=SUPABASE_KEY=<publishable key> \
      --dart-define=MAP_TILES=<tile url> --dart-define=FIREBASE_APP_ID=<this app's App ID> \
@@ -121,7 +127,6 @@ Before launch: have a security firm test the apps (VAPT), and have a CA confirm 
 These have their data model or settings in place but no finished screens or integrations:
 
 - **Push extras**: tapping a push opens the app but not the specific order, and the web apps get no pushes (only the phone apps do).
-- **Masked calling** between riders and customers needs an Exotel account.
 - **Drone partner API**: flights are simulated on the test backend. The webhook entry point (`drone_event`) is ready for the partner's API.
 - **Photo uploads**: brand product photos and rider KYC documents. Storage buckets and access rules exist; the apps show colour swatches instead of photos.
 - **Hindi and Marathi app text**: the language choice is saved and the fonts are bundled; the translations aren't written.
