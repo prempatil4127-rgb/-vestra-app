@@ -43,7 +43,8 @@ insert into brands (name, legal_name, commission_pct, status) values
   ('Sahyadri Basics', 'Sahyadri Basics Pvt Ltd', 18, 'approved'),
   ('Glow Ritual', 'Glow Ritual Cosmetics', 25, 'approved'),
   ('Kohl & Co', 'Kohl and Company', 25, 'approved'),
-  ('Thread Theory Pune', 'Thread Theory', 20, 'pending');
+  ('Thread Theory Pune', 'Thread Theory', 20, 'pending'),
+  ('Aangan Home', 'Aangan Home Decor LLP', 18, 'approved');
 
 create temp table seed_products (
   n int, brand text, cat text, title text, gender text, occ text[], fabric text, descr text,
@@ -117,7 +118,31 @@ insert into seed_products (n, brand, cat, title, gender, occ, fabric, descr, siz
    '{Free}', '{30 ml}', '{#F2A541}', 799, 599, 18, 90, '3304'),
   (22, 'Kohl & Co', 'beauty-eyes', 'Glitter Eyeshadow Stick', 'women', '{party}', null,
    'Creamy glitter stick that blends with a fingertip.',
-   '{Free}', '{Gold,Rose Gold}', '{#C9A44C,#C98D7A}', 449, 349, 18, 25, '3304');
+   '{Free}', '{Gold,Rose Gold}', '{#C9A44C,#C98D7A}', 449, 349, 18, 25, '3304'),
+  (24, 'Aangan Home', 'home-furnishing', 'Hand-block Print Cushion Cover', 'unisex', '{}', '100% cotton',
+   'Sanganeri hand-block print with a hidden zip. Fits a 16 x 16 inch insert.',
+   '{Free}', '{Indigo,Rust}', '{#2E3F7F,#B4532A}', 699, 499, 12, 250, '6304'),
+  (25, 'Aangan Home', 'home-furnishing', 'Handloom Cotton Throw', 'unisex', '{}', 'Handloom cotton',
+   'Soft woven throw with tasselled ends. 50 x 60 inches.',
+   '{Free}', '{Ivory,Charcoal}', '{#EFE8DA,#3B3B40}', 1999, 1499, 12, 700, '6301'),
+  (26, 'Aangan Home', 'home-fragrance', 'Sandalwood Soy Candle', 'unisex', '{festive}', 'Soy wax, cotton wick',
+   'Hand-poured in a reusable glass jar. Burns for about 35 hours.',
+   '{Free}', '{Sandalwood,Mogra}', '{#C8A27A,#F1EBDD}', 899, 649, 18, 380, '3406'),
+  (27, 'Aangan Home', 'home-fragrance', 'Mogra Reed Diffuser', 'unisex', '{}', null,
+   '100 ml diffuser with rattan reeds. Scents a room for about six weeks.',
+   '{Free}', '{Mogra}', '{#EDE6D6}', 1199, 849, 18, 420, '3307'),
+  (28, 'Aangan Home', 'home-accents', 'Terracotta Bud Vase Set', 'unisex', '{}', 'Terracotta',
+   'Set of three hand-thrown bud vases.',
+   '{Free}', '{Terracotta}', '{#B4532A}', 799, 549, 12, 650, '6912'),
+  (29, 'Aangan Home', 'home-accents', 'Ceramic Planter', 'unisex', '{}', 'Glazed ceramic',
+   'Matte glazed 6 inch planter with a drainage hole and saucer.',
+   '{Free}', '{White,Sage}', '{#F2F0EA,#9DB39A}', 999, 699, 12, 900, '6912'),
+  (30, 'Aangan Home', 'home-accents', 'Brass Diya Pair', 'unisex', '{festive}', 'Brass',
+   'A pair of hand-polished brass diyas for puja and festive evenings.',
+   '{Free}', '{Brass}', '{#C9A44C}', 599, 449, 12, 300, '7419'),
+  (31, 'Aangan Home', 'home-accents', 'Macramé Wall Hanging', 'unisex', '{}', 'Cotton cord',
+   'Hand-knotted wall hanging on a wooden dowel. 60 cm wide.',
+   '{Free}', '{Natural}', '{#E6DCC5}', 1499, 999, 12, 450, '5609');
 
 insert into seed_products (n, brand, cat, title, gender, occ, fabric, descr, sizes, colours, hexes, mrp, price, gst, weight, hsn, status)
 values (23, 'Kesari Studio', 'women-tops', 'Bandhani Crop Top', 'women', '{festive,party}', 'Cotton',
@@ -151,9 +176,43 @@ where sku_id = (select s.id from skus s join products p on p.id = s.product_id
                 where p.title = 'Satin Slip Dress' and s.size = 'XS')
   and store_id = (select id from stores where code = 'PNQ-BAN-01');
 
-insert into coupons (code, kind, value, min_order, max_discount, uses_left, per_user_limit, valid_to) values
-  ('WELCOME100', 'flat', 10000, 79900, null, null, 1, now() + interval '1 year'),
-  ('PUNE20', 'percent', 20, 149900, 30000, 500, 3, now() + interval '1 year');
+-- Placeholder photos from Unsplash (free to use). Brands upload their own in the console.
+insert into product_images (product_id, file_path)
+select p.id, 'https://images.unsplash.com/' || x.photo || '?w=800&h=1000&fit=crop&auto=format&q=75'
+from (values
+  ('Satin Slip Dress', 'photo-1765870972916-48b69771eb10'), ('Mirror-work Kurta Set', 'photo-1743229995477-a9e80d48af73'),
+  ('Chikankari Cotton Kurti', 'photo-1745313452052-0e4e341f326c'), ('Linen Co-ord Set', 'photo-1713812956728-9b4bee399d13'),
+  ('Wide-leg Linen Trousers', 'photo-1789110853687-71692f0e86be'), ('Oversized Graphic Tee', 'photo-1775817104298-522393e1d72b'),
+  ('Cropped Denim Jacket', 'photo-1743356914615-66062f1850e6'), ('Cargo Wide-leg Pants', 'photo-1789028152833-cb9c223235d2'),
+  ('Sequin Party Top', 'photo-1779406663552-41dd91389ab4'), ('Tiered Midi Dress', 'photo-1759992878772-e83a691a6d8f'),
+  ('Pima Cotton Crew Tee', 'photo-1622445275463-afa2ab738c34'), ('Oxford Button-down Shirt', 'photo-1770058428099-f2d64ab34006'),
+  ('Linen Short Kurta', 'photo-1781106785213-ee999c3edf50'), ('Relaxed Cargo Joggers', 'photo-1756452720912-cdfb8d7f7699'),
+  ('Stretch Chinos', 'photo-1473966968600-fa801b869a1a'), ('Boxy Resort Shirt', 'photo-1618769122190-ee85526fd40b'),
+  ('Matte Lip Tint', 'photo-1631214499500-2e34edcaccfe'), ('Smudge-proof Kajal', 'photo-1609360706137-c59ba75b4d26'),
+  ('Sunscreen Gel SPF 50', 'photo-1721913395444-0cd6856a864c'), ('Liquid Eyeliner', 'photo-1709477542153-5bedab2b5657'),
+  ('Vitamin C Serum', 'photo-1731599974315-91a82bb816a6'), ('Glitter Eyeshadow Stick', 'photo-1646770267004-c1f630da05b7'),
+  ('Bandhani Crop Top', 'photo-1768172572394-d38accbf1a6b'), ('Hand-block Print Cushion Cover', 'photo-1538577880403-f9998e75dd06'),
+  ('Handloom Cotton Throw', 'photo-1511401139252-f158d3209c17'), ('Sandalwood Soy Candle', 'photo-1714228499605-367154d9bdb2'),
+  ('Mogra Reed Diffuser', 'photo-1750433101188-8284e112d250'), ('Terracotta Bud Vase Set', 'photo-1631125915902-d8abe9225ff2'),
+  ('Ceramic Planter', 'photo-1604762525953-2c80447cc4a6'), ('Brass Diya Pair', 'photo-1761295908075-065ac2db0f5c'),
+  ('Macramé Wall Hanging', 'photo-1715000103283-01ed4755483e')) as x(title, photo)
+join products p on p.title = x.title;
+
+insert into coupons (code, title, kind, value, min_order, max_discount, uses_left, per_user_limit, valid_to) values
+  ('WELCOME100', 'Flat ₹100 off your first order', 'flat', 10000, 79900, null, null, 1, now() + interval '1 year'),
+  ('PUNE20', '20% off, up to ₹300', 'percent', 20, 149900, 30000, 500, 3, now() + interval '1 year');
+
+insert into offers (title, subtitle, image, colour, link, coupon_code, sort)
+select x.title, x.subtitle, 'https://images.unsplash.com/' || x.photo || '?w=1200&h=640&fit=crop&auto=format&q=75',
+       x.colour, x.link, x.coupon, x.sort
+from (values
+  ('Flat ₹100 off your first order', 'On orders above ₹799', 'photo-1483985988355-763728e1935b', '#D6246E', null, 'WELCOME100', 1),
+  ('The festive edit', 'Kurtas, sets and sequins at your door in minutes', 'photo-1610189012906-4c0aa9b9781e', '#B86E00', 'women', null, 2),
+  ('Home decor is here', 'Cushions, candles and vases from ₹449', 'photo-1618221195710-dd6b41faaea6', '#1F6B5C', 'home', null, 3),
+  ('20% off above ₹1,499', 'Up to ₹300 off with PUNE20', 'photo-1441984904996-e0b6ba687e04', '#24152B', null, 'PUNE20', 4),
+  ('Glow up in 10 minutes', 'Lip tints, kajal and SPF', 'photo-1522335789203-aabd1fc54bc9', '#9C3D6B', 'beauty', null, 5),
+  ('Shirts for Pune summers', 'Linen, oxford and resort shirts', 'photo-1556452577-546c26ca6e66', '#2E3F7F', 'men-shirts', null, 6))
+  as x(title, subtitle, photo, colour, link, coupon, sort);
 
 -- A shipment on its way to Baner so the store app's receiving screen has work.
 with sh as (

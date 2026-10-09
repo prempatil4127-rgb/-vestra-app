@@ -83,7 +83,7 @@ test('addresses are saved with their store and drone pad', async () => {
 test('browse, search and product detail show only sellable stock', async () => {
   const store = ashaAddress.store_id
   const all = await asha('browse', { p_store: store })
-  assert.equal(all.length, 22, 'live products only (one is still in review)')
+  assert.equal(all.length, 30, 'live products only (one is still in review)')
   assert.ok(all.every((p) => p.in_stock))
   assert.deepEqual((await asha('browse', { p_store: store, p_category: 'beauty' })).map((p) => p.category).sort(),
     ['beauty-eyes', 'beauty-eyes', 'beauty-eyes', 'beauty-lips', 'beauty-skin', 'beauty-skin'])

@@ -154,26 +154,38 @@ class _OrderBody extends StatelessWidget {
             },
             child: const Text('Cancel order'),
           ),
-        if (o['can_return'] == true)
-          BusyButton(
-            outlined: true,
-            onPressed: () async {
-              final done = await showModalBottomSheet<bool>(
-                context: context,
-                isScrollControlled: true,
-                builder: (_) => _ReturnSheet(order: o),
-              );
-              if (done == true) await reload();
-            },
-            child: const Text('Return items'),
-          ),
+        const SizedBox(height: 20),
+        Text('Need help with this order?', style: context.text.titleMedium),
         const SizedBox(height: 8),
-        TextButton.icon(
-          icon: const Icon(Icons.support_agent_rounded),
-          label: const Text('Get help with this order'),
-          onPressed: () => showNewTicket(context, orderId: o['id'] as String, orderNo: o['order_no'] as String),
+        Container(
+          decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(16)),
+          child: Column(children: [
+            ListTile(
+              leading: Icon(Icons.report_problem_outlined, color: c.accent),
+              title: Text('Raise a complaint', style: context.text.titleSmall),
+              subtitle: const Text('Wrong, damaged or missing item, late delivery, payment'),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: () => showComplaint(context, orderId: o['id'] as String, orderNo: o['order_no'] as String),
+            ),
+            if (o['can_return'] == true)
+              ListTile(
+                leading: Icon(Icons.assignment_return_outlined, color: c.accent),
+                title: Text('Return items for a refund', style: context.text.titleSmall),
+                subtitle: const Text('Free pickup. Refund to your original payment method.'),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () async {
+                  final done = await showModalBottomSheet<bool>(
+                    context: context,
+                    isScrollControlled: true,
+                    showDragHandle: true,
+                    builder: (_) => _ReturnSheet(order: o),
+                  );
+                  if (done == true) await reload();
+                },
+              ),
+          ]),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 16),
         Text('${o['order_no']} · placed ${dayAndTime(o['placed_at'])}',
             textAlign: TextAlign.center, style: context.text.bodySmall),
       ]),
@@ -470,6 +482,7 @@ class _ReturnSheetState extends State<_ReturnSheet> {
   @override
   Widget build(BuildContext context) {
     final items = asList(widget.order['items']).where((i) => (i['qty'] as num) > (i['returned_qty'] as num)).toList();
+    final refund = items.where((i) => _picked.containsKey(i['id'])).fold<num>(0, (n, i) => n + (i['unit_price'] as num) * _picked[i['id']]!);
     return SafeArea(
       child: Padding(
         padding: EdgeInsets.fromLTRB(16, 0, 16, 16 + MediaQuery.viewInsetsOf(context).bottom),
@@ -508,7 +521,7 @@ class _ReturnSheetState extends State<_ReturnSheet> {
                       });
                       if (context.mounted) Navigator.pop(context, true);
                     },
-              child: const Text('Book return pickup'),
+              child: Text(refund == 0 ? 'Book return pickup' : 'Book pickup · refund ${rupees(refund)}'),
             ),
           ]),
         ),

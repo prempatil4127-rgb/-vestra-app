@@ -1,6 +1,6 @@
 # Vestra
 
-Fashion and beauty from dark stores in Pune, delivered in 10–15 minutes by rider or drone, with try-at-the-door.
+Fashion, beauty and home decor from dark stores in Pune, delivered in 10–15 minutes by rider or drone, with try-at-the-door.
 
 One repository, three apps, one backend:
 
@@ -10,7 +10,7 @@ One repository, three apps, one backend:
 | `apps/partner` | Vestra Partner: rider mode and store mode (picked by the account's role) | Android, web |
 | `apps/console` | Vestra Console: ops & admin pages, and the brand portal | Web |
 | `packages/vestra_core` | Shared theme, fonts, login screen, backend calls, widgets | — |
-| `supabase/migrations` | The database: 34 tables, access rules, and every business rule as SQL functions | Supabase |
+| `supabase/migrations` | The database: 35 tables, access rules, and every business rule as SQL functions | Supabase |
 | `supabase/functions` | Edge Functions that hold secret keys (Razorpay) | Supabase |
 | `supabase/tests` | Backend tests (run against the real migrations) | Node |
 | `supabase/local` | A local stand-in for Supabase, so everything runs without an account or Docker | Node |
@@ -47,12 +47,12 @@ Start over with fresh sample data: `node supabase/local/server.mjs --reset`.
 | 9000000006 | Brand: Kesari Studio (console) |
 | 9000000007 | Store manager, Hinjewadi |
 
-The sample data has two stores (Baner, Hinjewadi), a drone pad at Megapolis Hinjewadi, six sample brands and 23 products. The customer app's address screen has test spots for Baner, Megapolis (drone) and Koregaon Park (not served). On the test backend, payments and drone flights are simulated with buttons marked "test".
+The sample data has two stores (Baner, Hinjewadi), a drone pad at Megapolis Hinjewadi, eight sample brands (one waiting for approval), 31 products with placeholder photos from Unsplash, six home banners and two coupons. The customer app's address screen has test spots for Baner, Megapolis (drone) and Koregaon Park (not served). On the test backend, payments and drone flights are simulated with buttons marked "test".
 
 ## Tests
 
 ```bash
-npm run test:db            # 32 backend checks: orders, stock, payments, refunds, returns, push, calls, access rules, setup
+npm run test:db            # 39 backend checks: orders, stock, payments, refunds, returns, complaints, offers, push, calls, access rules, setup
 cd apps/customer && flutter analyze   # same for apps/partner and apps/console
 ```
 
@@ -128,7 +128,8 @@ These have their data model or settings in place but no finished screens or inte
 
 - **Push extras**: tapping a push opens the app but not the specific order, and the web apps get no pushes (only the phone apps do).
 - **Drone partner API**: flights are simulated on the test backend. The webhook entry point (`drone_event`) is ready for the partner's API.
-- **Photo uploads**: brand product photos and rider KYC documents. Storage buckets and access rules exist; the apps show colour swatches instead of photos.
+- **Rider KYC uploads**: the storage bucket and access rules exist; the partner app doesn't upload documents yet.
+- **Photos on complaints**: customers describe the problem in text only.
 - **Hindi and Marathi app text**: the language choice is saved and the fonts are bundled; the translations aren't written.
 - **AI features** (size advice, demand forecasting, visual search, support chat) are Phase 2.
 - **Custom zone shapes**: zones are circles around a store for now.

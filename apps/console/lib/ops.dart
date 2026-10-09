@@ -6,19 +6,22 @@ import 'package:intl/intl.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:vestra_core/vestra_core.dart';
 
+import 'storefront.dart';
 import 'ui.dart';
 
 List<ConsolePage> opsPages({required bool admin}) => [
   ConsolePage('Dashboard', Icons.speed_rounded, (_) => const _Dashboard()),
   ConsolePage('Orders', Icons.receipt_long_outlined, (_) => const _Orders()),
+  ConsolePage('Complaints', Icons.report_problem_outlined, (_) => const _Support()),
+  ConsolePage('Refunds', Icons.currency_rupee_rounded, (_) => const _Refunds()),
+  ConsolePage('Offers & coupons', Icons.local_offer_outlined, (_) => const OffersPage()),
+  ConsolePage('Categories', Icons.category_outlined, (_) => const CategoriesPage()),
   ConsolePage('Listings', Icons.fact_check_outlined, (_) => const _Listings()),
   ConsolePage('Brands', Icons.storefront_outlined, (_) => const _Brands()),
   ConsolePage('Riders', Icons.two_wheeler_rounded, (_) => const _Riders()),
-  ConsolePage('Refunds', Icons.currency_rupee_rounded, (_) => const _Refunds()),
   ConsolePage('Stores', Icons.store_mall_directory_outlined, (_) => const _Stores()),
   ConsolePage('Zones', Icons.map_outlined, (_) => const _Zones()),
   ConsolePage('Payouts', Icons.account_balance_outlined, (_) => const _Payouts()),
-  ConsolePage('Support', Icons.support_agent_rounded, (_) => const _Support()),
   ConsolePage('Settings', Icons.tune_rounded, (_) => const _Settings()),
   if (admin) ConsolePage('Team', Icons.badge_outlined, (_) => const _Team()),
 ];
@@ -77,7 +80,7 @@ class _Dashboard extends StatelessWidget {
                 ('listings', 'listing to review', 'listings to review'),
                 ('brands', 'brand to approve', 'brands to approve'),
                 ('rider_kyc', 'rider KYC check', 'rider KYC checks'),
-                ('tickets', 'open support chat', 'open support chats'),
+                ('tickets', 'open complaint', 'open complaints'),
               ])
                 StatusPill(
                   '${todo[key]} ${todo[key] == 1 ? one : many}',
@@ -337,7 +340,7 @@ class _Listings extends StatelessWidget {
                   child: ProductSwatch(
                     hex: asList(p['skus']).firstOrNull?['colour_hex'] as String?,
                     category: p['category_slug'] as String?,
-                    image: asList(p['images']).isEmpty ? null : (p['images'] as List).first as String,
+                    image: (p['images'] as List).firstOrNull as String?,
                   ),
                 ),
                 const SizedBox(width: 16),
@@ -531,19 +534,42 @@ class _Riders extends StatelessWidget {
 
 // Refunds --------------------------------------------------------------------
 
-class _Refunds extends StatelessWidget {
+class _Refunds extends StatefulWidget {
   const _Refunds();
 
   @override
+  State<_Refunds> createState() => _RefundsState();
+}
+
+class _RefundsState extends State<_Refunds> {
+  String _status = 'pending_approval';
+
+  @override
   Widget build(BuildContext context) => Live<List<Json>>(
-    load: () async => asList(await api('ops_refunds')),
+    key: ValueKey(_status),
+    load: () async => asList(await api('ops_refunds', {'p_status': _status})),
     builder: (context, refunds, reload) => PageFrame(
-      title: 'Refunds to approve',
+      title: 'Refunds',
       subtitle: 'Large refunds need a second person before money goes out.',
       children: [
+        Align(
+          alignment: Alignment.centerLeft,
+          child: SegmentedButton<String>(
+            segments: const [
+              ButtonSegment(value: 'pending_approval', label: Text('To approve')),
+              ButtonSegment(value: 'processing', label: Text('Processing')),
+              ButtonSegment(value: 'processed', label: Text('Sent')),
+              ButtonSegment(value: 'failed', label: Text('Failed')),
+            ],
+            selected: {_status},
+            showSelectedIcon: false,
+            onSelectionChanged: (s) => setState(() => _status = s.first),
+          ),
+        ),
+        const SizedBox(height: 14),
         TableCard(
-          empty: 'No refunds waiting.',
-          columns: const ['Order', 'Customer', 'Reason', 'Amount', 'Requested', ''],
+          empty: 'Nothing here.',
+          columns: ['Order', 'Customer', 'Reason', 'Amount', 'Requested', if (_status == 'pending_approval') ''],
           rows: [
             for (final r in refunds)
               DataRow(
@@ -553,16 +579,17 @@ class _Refunds extends StatelessWidget {
                   DataCell(Text(r['reason'] as String)),
                   monoCell(context, rupees(r['amount'] as num)),
                   DataCell(Text(dayAndTime(r['created_at']))),
-                  DataCell(
-                    FilledButton(
-                      style: FilledButton.styleFrom(minimumSize: const Size(96, 40)),
-                      onPressed: () async {
-                        await attempt(context, () => api('ops_approve_refund', {'p_refund': r['id']}));
-                        await reload();
-                      },
-                      child: const Text('Approve'),
+                  if (_status == 'pending_approval')
+                    DataCell(
+                      FilledButton(
+                        style: FilledButton.styleFrom(minimumSize: const Size(96, 40)),
+                        onPressed: () async {
+                          await attempt(context, () => api('ops_approve_refund', {'p_refund': r['id']}));
+                          await reload();
+                        },
+                        child: const Text('Approve'),
+                      ),
                     ),
-                  ),
                 ],
               ),
           ],
@@ -1108,19 +1135,71 @@ class _PayoutsState extends State<_Payouts> {
   );
 }
 
-// Support --------------------------------------------------------------------
+// Complaints -----------------------------------------------------------------
 
-class _Support extends StatelessWidget {
+class _Support extends StatefulWidget {
   const _Support();
 
   @override
+  State<_Support> createState() => _SupportState();
+}
+
+class _SupportState extends State<_Support> {
+  String _status = 'open';
+
+  Future<void> _refund(BuildContext context, Json t, Future<void> Function() reload) async {
+    final kind = (complaintKinds[t['kind']] ?? complaintKinds['other']!).$1;
+    final amount = await askText(
+      context,
+      'Refund for ${t['order_no']}',
+      hint: 'Amount in ₹, up to ${rupees(t['refundable'] as num)}',
+    );
+    final paise = amount == null ? null : paiseFrom(amount);
+    if (paise == null || !context.mounted) return;
+    final r = await attempt(
+      context,
+      () async => asJson(
+        await api('ops_refund_order', {
+          'p_order': t['order_id'],
+          'p_amount': paise,
+          'p_reason': 'Complaint: $kind',
+          'p_ticket': t['id'],
+        }),
+      ),
+    );
+    if (r == null || !context.mounted) return;
+    showNote(
+      context,
+      r['status'] == 'pending_approval'
+          ? 'Refund created. It needs a second approval in Refunds.'
+          : 'Refund started and the customer is told.',
+    );
+    await reload();
+  }
+
+  @override
   Widget build(BuildContext context) => Live<List<Json>>(
+    key: ValueKey(_status),
     every: const Duration(seconds: 15),
-    load: () async => asList(await api('ops_tickets')),
+    load: () async => asList(await api('ops_tickets', {'p_status': _status})),
     builder: (context, tickets, reload) => PageFrame(
-      title: 'Support',
-      subtitle: 'Open conversations, oldest first.',
+      title: 'Complaints',
+      subtitle: 'Customer complaints and messages, oldest first.',
       children: [
+        Align(
+          alignment: Alignment.centerLeft,
+          child: SegmentedButton<String>(
+            segments: const [
+              ButtonSegment(value: 'open', label: Text('Waiting on us')),
+              ButtonSegment(value: 'pending', label: Text('Replied')),
+              ButtonSegment(value: 'resolved', label: Text('Resolved')),
+            ],
+            selected: {_status},
+            showSelectedIcon: false,
+            onSelectionChanged: (s) => setState(() => _status = s.first),
+          ),
+        ),
+        const SizedBox(height: 14),
         if (tickets.isEmpty) const MessagePanel(icon: Icons.support_agent_rounded, title: 'Inbox zero'),
         for (final t in tickets)
           Container(
@@ -1132,10 +1211,19 @@ class _Support extends StatelessWidget {
               children: [
                 Row(
                   children: [
+                    Icon((complaintKinds[t['kind']] ?? complaintKinds['other']!).$2, color: context.colors.accent),
+                    const SizedBox(width: 10),
                     Expanded(
-                      child: Text('${t['subject']} · ${t['name'] ?? '+${t['phone']}'}', style: context.text.titleSmall),
+                      child: Text(
+                        '${(complaintKinds[t['kind']] ?? complaintKinds['other']!).$1} · ${t['name'] ?? '+${t['phone']}'}',
+                        style: context.text.titleSmall,
+                      ),
                     ),
-                    if (t['order_no'] != null) Text(t['order_no'] as String, style: mono(context)),
+                    if (t['order_no'] != null) ...[
+                      Text(t['order_no'] as String, style: mono(context)),
+                      const SizedBox(width: 8),
+                      _pill(context, t['order_status'] as String),
+                    ],
                   ],
                 ),
                 for (final m in asList(t['messages']))
@@ -1147,7 +1235,10 @@ class _Support extends StatelessWidget {
                     ),
                   ),
                 const SizedBox(height: 10),
-                Row(
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     FilledButton(
                       style: FilledButton.styleFrom(minimumSize: const Size(90, 40)),
@@ -1159,14 +1250,20 @@ class _Support extends StatelessWidget {
                       },
                       child: const Text('Reply'),
                     ),
-                    const SizedBox(width: 8),
-                    OutlinedButton(
-                      onPressed: () async {
-                        await attempt(context, () => api('ops_resolve_ticket', {'p_ticket': t['id']}));
-                        await reload();
-                      },
-                      child: const Text('Resolve'),
-                    ),
+                    if ((t['refundable'] as num) > 0)
+                      OutlinedButton.icon(
+                        icon: const Icon(Icons.currency_rupee_rounded, size: 18),
+                        label: Text('Refund (up to ${rupees(t['refundable'] as num)})'),
+                        onPressed: () => _refund(context, t, reload),
+                      ),
+                    if (t['status'] != 'resolved')
+                      OutlinedButton(
+                        onPressed: () async {
+                          await attempt(context, () => api('ops_resolve_ticket', {'p_ticket': t['id']}));
+                          await reload();
+                        },
+                        child: const Text('Resolve'),
+                      ),
                   ],
                 ),
               ],

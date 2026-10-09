@@ -144,6 +144,7 @@ class _ProductsState extends State<_Products> {
                           child: ProductSwatch(
                             hex: asList(p['skus']).firstOrNull?['colour_hex'] as String?,
                             category: p['category_slug'] as String?,
+                            image: (p['images'] as List?)?.firstOrNull as String?,
                             radius: 6,
                           ),
                         ),
@@ -236,6 +237,9 @@ class _ProductEditorState extends State<ProductEditor> {
   late final List<_SkuRow> _skus = [for (final s in asList(p['skus'])) _SkuRow(s)];
   late String? _id = p['id'] as String?;
   late String _status = p['status'] as String? ?? 'draft';
+  late final List<String> _images = [for (final i in (p['images'] as List? ?? const [])) i as String];
+  String? _folder;
+  bool _uploading = false;
 
   bool get _editable => _status == 'draft' || _status == 'rejected';
 
@@ -292,11 +296,24 @@ class _ProductEditorState extends State<ProductEditor> {
         },
       }),
     );
+    await api('brand_set_images', {'p_product': saved['id'], 'p_images': _images});
     setState(() {
       _id = saved['id'] as String;
       _status = saved['status'] as String;
     });
     if (mounted) showNote(context, 'Saved as a draft.');
+  }
+
+  /// Uploads into the brand's own folder, which the storage rules require.
+  Future<void> _addPhoto() async {
+    setState(() => _uploading = true);
+    try {
+      _folder ??= asList(asJson(await api('me'))['brands']).first['id'] as String;
+      final path = await pickAndUploadImage(_folder!);
+      if (path != null) setState(() => _images.add(path));
+    } finally {
+      if (mounted) setState(() => _uploading = false);
+    }
   }
 
   Future<void> _savePrices() async {
@@ -358,7 +375,74 @@ class _ProductEditorState extends State<ProductEditor> {
                     enabled: _editable,
                     decoration: const InputDecoration(labelText: 'Title, e.g. Satin Slip Dress'),
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 16),
+                  Text('Photos', style: context.text.titleSmall),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 10,
+                    children: [
+                      for (final (i, img) in _images.indexed)
+                        Stack(
+                          children: [
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(10),
+                              child: SizedBox(
+                                width: 96,
+                                height: 120,
+                                child: Image.network(
+                                  imageUrl(img),
+                                  fit: BoxFit.cover,
+                                  errorBuilder: (_, _, _) => Icon(Icons.broken_image_outlined, color: c.muted),
+                                ),
+                              ),
+                            ),
+                            if (i == 0) const Positioned(left: 4, bottom: 4, child: StatusPill('Cover')),
+                            if (_editable)
+                              Positioned(
+                                top: 2,
+                                right: 2,
+                                child: IconButton.filledTonal(
+                                  visualDensity: VisualDensity.compact,
+                                  iconSize: 16,
+                                  tooltip: 'Remove',
+                                  icon: const Icon(Icons.close_rounded),
+                                  onPressed: () => setState(() => _images.removeAt(i)),
+                                ),
+                              ),
+                          ],
+                        ),
+                      if (_editable && _images.length < 8)
+                        InkWell(
+                          borderRadius: BorderRadius.circular(10),
+                          onTap: _uploading ? null : () => attempt(context, _addPhoto),
+                          child: Container(
+                            width: 96,
+                            height: 120,
+                            decoration: BoxDecoration(
+                              border: Border.all(color: c.line, width: 1.5),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: _uploading
+                                ? const Loader()
+                                : Column(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Icon(Icons.add_a_photo_outlined, color: c.accent),
+                                      const SizedBox(height: 4),
+                                      Text('Add photo', style: context.text.bodySmall),
+                                    ],
+                                  ),
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Up to 8 photos; the first is the cover. JPG, PNG or WebP under 5 MB. Saved with the draft.',
+                    style: context.text.bodySmall,
+                  ),
+                  const SizedBox(height: 16),
                   DropdownButtonFormField<String>(
                     initialValue: _category,
                     decoration: const InputDecoration(labelText: 'Category'),

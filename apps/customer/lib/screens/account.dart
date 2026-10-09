@@ -3,6 +3,7 @@ import 'package:vestra_core/vestra_core.dart';
 
 import '../state.dart';
 import 'address.dart';
+import 'order.dart';
 import 'orders.dart';
 import 'start.dart';
 
@@ -36,9 +37,10 @@ class AccountScreen extends StatelessWidget {
               Card(
                 child: Column(children: [
                   _Link(icon: Icons.receipt_long_outlined, label: 'Your orders', page: const OrdersScreen()),
+                  _Link(icon: Icons.report_problem_outlined, label: 'Complaints & help', page: const HelpScreen()),
+                  _Link(icon: Icons.currency_rupee_rounded, label: 'Refunds', page: const RefundsScreen()),
                   _Link(icon: Icons.location_on_outlined, label: 'Saved addresses', onTap: () => showAddressSheet(context)),
                   _Link(icon: Icons.notifications_none_rounded, label: 'Notifications', page: const NotificationsScreen()),
-                  _Link(icon: Icons.support_agent_rounded, label: 'Help and support', page: const HelpScreen()),
                 ]),
               ),
               const SizedBox(height: 20),
@@ -110,11 +112,11 @@ class HelpScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Help and support')),
+        appBar: AppBar(title: const Text('Complaints & help')),
         floatingActionButton: FloatingActionButton.extended(
-          icon: const Icon(Icons.edit_outlined),
-          label: const Text('New message'),
-          onPressed: () => showNewTicket(context),
+          icon: const Icon(Icons.report_problem_outlined),
+          label: const Text('Raise a complaint'),
+          onPressed: () => showComplaint(context),
         ),
         body: Live<List<Json>>(
           every: const Duration(seconds: 10),
@@ -123,7 +125,7 @@ class HelpScreen extends StatelessWidget {
               ? const MessagePanel(
                   icon: Icons.support_agent_rounded,
                   title: 'How can we help?',
-                  body: 'Message us about an order, a refund or anything else. We usually reply within 10 minutes.',
+                  body: 'Raise a complaint about an order, a refund or anything else. We usually reply within 10 minutes.',
                 )
               : ListView.separated(
                   padding: const EdgeInsets.only(bottom: 90),
@@ -132,12 +134,15 @@ class HelpScreen extends StatelessWidget {
                   itemBuilder: (context, i) {
                     final t = tickets[i];
                     final last = asList(t['messages']).lastOrNull;
+                    final kind = complaintKinds[t['kind']] ?? complaintKinds['other']!;
                     return ListTile(
-                      title: Text(t['subject'] as String, style: context.text.titleSmall),
-                      subtitle: Text(last?['text'] as String? ?? '', maxLines: 1, overflow: TextOverflow.ellipsis),
+                      leading: Icon(kind.$2, color: context.colors.accent),
+                      title: Text(kind.$1, style: context.text.titleSmall),
+                      subtitle: Text('${t['order_no'] ?? 'No order'} · ${last?['text'] ?? ''}',
+                          maxLines: 1, overflow: TextOverflow.ellipsis),
                       trailing: StatusPill(
-                        t['status'] == 'pending' ? 'Replied' : humanize(t['status'] as String),
-                        color: t['status'] == 'pending' ? context.colors.ok : context.colors.muted,
+                        switch (t['status']) { 'pending' => 'Replied', 'resolved' => 'Resolved', _ => 'Open' },
+                        color: t['status'] == 'open' ? context.colors.warn : context.colors.ok,
                       ),
                       onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => TicketScreen(ticket: t))),
                     );
@@ -181,6 +186,14 @@ class _TicketScreenState extends State<TicketScreen> {
       body: Column(children: [
         Expanded(
           child: ListView(padding: const EdgeInsets.all(16), children: [
+            if (_ticket['status'] == 'resolved')
+              Container(
+                margin: const EdgeInsets.only(bottom: 14),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(color: c.ok.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(12)),
+                child: Text('Resolved. Reply here if you still need help and we\'ll pick it up again.',
+                    style: context.text.bodyMedium),
+              ),
             for (final m in messages)
               Align(
                 alignment: m['from'] == 'customer' ? Alignment.centerRight : Alignment.centerLeft,
@@ -222,38 +235,159 @@ class _TicketScreenState extends State<TicketScreen> {
   }
 }
 
-/// New support message, optionally about one order.
-Future<void> showNewTicket(BuildContext context, {String? orderId, String? orderNo}) {
-  final message = TextEditingController();
-  return showModalBottomSheet(
-    context: context,
-    isScrollControlled: true,
-    builder: (sheet) => Padding(
-      padding: EdgeInsets.fromLTRB(16, 0, 16, 16 + MediaQuery.viewInsetsOf(sheet).bottom),
-      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text(orderNo == null ? 'Message Vestra support' : 'Help with $orderNo', style: sheet.text.titleLarge),
-        const SizedBox(height: 12),
-        TextField(
-          controller: message,
-          autofocus: true,
-          minLines: 3,
-          maxLines: 6,
-          decoration: const InputDecoration(hintText: 'Tell us what happened'),
+/// Raise a complaint: pick the order (when not opened from one), say what went wrong, add details.
+Future<void> showComplaint(BuildContext context, {String? orderId, String? orderNo}) => showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => _Complaint(orderId: orderId, orderNo: orderNo, parent: context),
+    );
+
+class _Complaint extends StatefulWidget {
+  const _Complaint({this.orderId, this.orderNo, required this.parent});
+  final String? orderId;
+  final String? orderNo;
+  final BuildContext parent;
+
+  @override
+  State<_Complaint> createState() => _ComplaintState();
+}
+
+class _ComplaintState extends State<_Complaint> {
+  late String? _order = widget.orderId;
+  late String? _orderNo = widget.orderNo;
+  String? _kind;
+  final _details = TextEditingController();
+
+  @override
+  void dispose() {
+    _details.dispose();
+    super.dispose();
+  }
+
+  Future<void> _send() async {
+    final label = complaintKinds[_kind]!.$1;
+    await api('create_ticket', {
+      'p_subject': _orderNo == null ? label : '$label · $_orderNo',
+      'p_message': _details.text,
+      'p_order': _order,
+      'p_kind': _kind,
+    });
+    if (mounted) Navigator.pop(context);
+    if (widget.parent.mounted) showNote(widget.parent, 'Complaint raised. We usually reply within 10 minutes.');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final kinds = complaintKinds.entries.where((e) => _order != null || e.key == 'payment' || e.key == 'other');
+    return Padding(
+      padding: EdgeInsets.fromLTRB(16, 0, 16, 16 + MediaQuery.viewInsetsOf(context).bottom),
+      child: SingleChildScrollView(
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text(widget.orderNo == null ? 'Raise a complaint' : 'Complaint about ${widget.orderNo}',
+              style: context.text.titleLarge),
+          if (widget.orderId == null) ...[
+            const SizedBox(height: 12),
+            Live<List<Json>>(
+              load: () async => asList(await api('my_orders', {'p_limit': 10})),
+              wrap: (w) => SizedBox(height: 56, child: w),
+              builder: (context, orders, _) => DropdownButtonFormField<String?>(
+                initialValue: _order,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Which order?'),
+                items: [
+                  const DropdownMenuItem(value: null, child: Text('Not about an order')),
+                  for (final o in orders)
+                    DropdownMenuItem(
+                      value: o['id'] as String,
+                      child: Text('${o['order_no']} · ${dayAndTime(o['placed_at'])} · ${rupees(o['total'] as num)}'),
+                    ),
+                ],
+                onChanged: (v) => setState(() {
+                  _order = v;
+                  _orderNo = orders.where((o) => o['id'] == v).firstOrNull?['order_no'] as String?;
+                  if (v == null && _kind != 'payment') _kind = null;
+                }),
+              ),
+            ),
+          ],
+          const SizedBox(height: 14),
+          const SectionLabel('What went wrong?'),
+          const SizedBox(height: 6),
+          RadioGroup<String>(
+            groupValue: _kind,
+            onChanged: (v) => setState(() => _kind = v),
+            child: Column(children: [
+              for (final e in kinds)
+                RadioListTile<String>(
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  value: e.key,
+                  title: Text(e.value.$1, style: context.text.titleSmall),
+                  secondary: Icon(e.value.$2, color: context.colors.muted),
+                ),
+            ]),
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _details,
+            minLines: 3,
+            maxLines: 6,
+            onChanged: (_) => setState(() {}),
+            decoration: const InputDecoration(hintText: 'Tell us what happened: which item, what you noticed'),
+          ),
+          const SizedBox(height: 12),
+          BusyButton(
+            onPressed: _kind == null || _details.text.trim().isEmpty ? null : _send,
+            child: const Text('Raise complaint'),
+          ),
+        ]),
+      ),
+    );
+  }
+}
+
+class RefundsScreen extends StatelessWidget {
+  const RefundsScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: const Text('Refunds')),
+        body: Live<List<Json>>(
+          load: () async => asList(await api('my_refunds')),
+          builder: (context, refunds, _) => refunds.isEmpty
+              ? const MessagePanel(
+                  icon: Icons.currency_rupee_rounded,
+                  title: 'No refunds',
+                  body: 'Refunds for returns, cancellations and complaints show up here.',
+                )
+              : ListView.separated(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  itemCount: refunds.length,
+                  separatorBuilder: (_, _) => const Divider(),
+                  itemBuilder: (context, i) {
+                    final r = refunds[i];
+                    final c = context.colors;
+                    final (label, color, note) = switch (r['status']) {
+                      'processed' => ('Sent', c.ok, 'Back in your account'),
+                      'pending_approval' => ('Being checked', c.warn, 'Usually done within a few hours'),
+                      'failed' => ('Failed', c.danger, 'We\'ll retry or contact you'),
+                      _ => ('On its way', c.accent, 'UPI refunds usually arrive within 2 hours'),
+                    };
+                    return ListTile(
+                      leading: CircleAvatar(
+                        backgroundColor: color.withValues(alpha: 0.14),
+                        child: Icon(Icons.currency_rupee_rounded, color: color),
+                      ),
+                      title: Text('${rupees(r['amount'] as num)} · ${r['order_no']}', style: context.text.titleSmall),
+                      subtitle: Text('${r['reason']}\n$note · ${dayAndTime(r['created_at'])}'),
+                      isThreeLine: true,
+                      trailing: StatusPill(label, color: color),
+                      onTap: () =>
+                          Navigator.push(context, MaterialPageRoute(builder: (_) => OrderScreen(id: r['order_id'] as String))),
+                    );
+                  },
+                ),
         ),
-        const SizedBox(height: 12),
-        BusyButton(
-          onPressed: () async {
-            await api('create_ticket', {
-              'p_subject': orderNo == null ? 'Help' : 'Help with $orderNo',
-              'p_message': message.text,
-              'p_order': orderId,
-            });
-            if (sheet.mounted) Navigator.pop(sheet);
-            if (context.mounted) showNote(context, 'Sent. We usually reply within 10 minutes.');
-          },
-          child: const Text('Send'),
-        ),
-      ]),
-    ),
-  ).whenComplete(message.dispose);
+      );
 }

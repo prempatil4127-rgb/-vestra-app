@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'push.dart';
@@ -79,8 +81,24 @@ Future<void> signOut() async {
   await _db.auth.signOut();
 }
 
-/// Public URL of a product photo in Supabase Storage.
-String imageUrl(String path) => '$supabaseUrl/storage/v1/object/public/product-images/$path';
+/// Public URL of a photo: a path in Supabase Storage, or a full https link used as is.
+String imageUrl(String path) =>
+    path.startsWith('https://') ? path : '$supabaseUrl/storage/v1/object/public/product-images/$path';
+
+/// Uploads a photo to the public product-images bucket under [folder] (a brand id, or "vestra" for ops)
+/// and returns its storage path.
+Future<String> uploadImage(String folder, Uint8List bytes, String extension) async {
+  final ext = extension.toLowerCase() == 'jpg' ? 'jpeg' : extension.toLowerCase();
+  final path = '$folder/${DateTime.now().millisecondsSinceEpoch}.$ext';
+  try {
+    await _db.storage.from('product-images').uploadBinary(path, bytes, fileOptions: FileOptions(contentType: 'image/$ext'));
+    return path;
+  } on StorageException catch (e) {
+    throw ApiException('UPLOAD', e.statusCode == '413' ? 'That photo is too big. Use one under 5 MB.' : e.message);
+  } catch (_) {
+    throw ApiException('NETWORK', 'Can\'t reach Vestra. Check your internet and try again.');
+  }
+}
 
 /// Map tiles. OpenStreetMap's public tiles are fine for development; production builds should pass
 /// --dart-define=MAP_TILES=<a paid tile URL> (Mappls, MapTiler or similar).

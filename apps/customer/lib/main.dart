@@ -38,7 +38,7 @@ class Root extends StatelessWidget {
             app.reset();
             return const PhoneLogin(
               badge: Align(alignment: Alignment.centerLeft, child: Wordmark(size: 34)),
-              title: 'Fashion and beauty in 15 minutes.',
+              title: 'Fashion, beauty and home decor in 15 minutes.',
               subtitle: 'From stores near you in Pune. Try it on at the door and pay only for what you keep.',
             );
           }

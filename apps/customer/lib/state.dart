@@ -20,6 +20,12 @@ class AppState extends ChangeNotifier {
   Json? address;
   final Map<String, BagLine> bag = {};
 
+  /// Banners, coupons and the section/category tree (see storefront()).
+  Json storefront = const {};
+
+  /// Coupon picked from an offer; the bag applies it.
+  String? coupon;
+
   Json get settings => asJson(me?['settings'] ?? const {});
   bool get isDev => settings['env'] == 'dev';
   String? get storeId => address?['store_id'] as String?;
@@ -27,10 +33,23 @@ class AppState extends ChangeNotifier {
   int get bagCount => bag.values.fold(0, (n, l) => n + l.qty);
   int get bagEstimate => bag.values.fold(0, (n, l) => n + l.price * l.qty);
   List<Json> get bagItems => [for (final l in bag.values) {'sku_id': l.skuId, 'qty': l.qty}];
+  List<Json> get offers => asList(storefront['offers']);
+  List<Json> get coupons => asList(storefront['coupons']);
+  List<Json> get sections => asList(storefront['categories']);
 
   Future<void> load() async {
     me = await loadMe();
-    await loadAddresses();
+    await Future.wait([loadAddresses(), loadStorefront()]);
+  }
+
+  Future<void> loadStorefront() async {
+    storefront = asJson(await api('storefront'));
+    notifyListeners();
+  }
+
+  void useCoupon(String? code) {
+    coupon = code;
+    notifyListeners();
   }
 
   Future<void> loadAddresses() async {
@@ -53,6 +72,7 @@ class AppState extends ChangeNotifier {
   }
 
   int qtyOf(String skuId) => bag[skuId]?.qty ?? 0;
+  int productQty(String productId) => bag.values.where((l) => l.product['id'] == productId).fold(0, (n, l) => n + l.qty);
 
   void add(Json product, Json sku) {
     final line = bag[sku['id']];
@@ -75,6 +95,7 @@ class AppState extends ChangeNotifier {
 
   void clearBag() {
     bag.clear();
+    coupon = null;
     notifyListeners();
   }
 
@@ -83,6 +104,8 @@ class AppState extends ChangeNotifier {
     addresses = [];
     address = null;
     bag.clear();
+    storefront = const {};
+    coupon = null;
   }
 }
 

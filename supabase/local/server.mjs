@@ -1,12 +1,13 @@
 // Local stand-in for Supabase so the apps run without an account or Docker:
 //   - the real database (PGlite + the migrations), stored in supabase/local/.data
 //   - phone OTP login (every code is 123456), JWT sessions, and /rest/v1/rpc/* like PostgREST
+//   - product photo uploads like Supabase Storage, kept in supabase/local/.data/storage
 //   - serves the built web apps: customer :3001, partner :3002, console :3003
 // npm run dev:api            (add --reset to start from fresh seed data)
 import { createServer } from 'node:http'
 import { createHmac, randomBytes } from 'node:crypto'
-import { readFile, rm } from 'node:fs/promises'
-import { extname, join, normalize } from 'node:path'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { dirname, extname, join, normalize, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createDb, rpc, RpcError } from './pglite.mjs'
 
@@ -98,19 +99,22 @@ async function api(req, res) {
   const url = new URL(req.url, `http://localhost:${API_PORT}`)
   const cors = {
     'access-control-allow-origin': '*',
-    'access-control-allow-headers': 'authorization, apikey, content-type, x-client-info, prefer, accept-profile, content-profile, x-supabase-api-version',
-    'access-control-allow-methods': 'GET, POST, OPTIONS',
+    'access-control-allow-headers': 'authorization, apikey, content-type, x-client-info, prefer, accept-profile, content-profile, x-supabase-api-version, x-upsert',
+    'access-control-allow-methods': 'GET, POST, PUT, OPTIONS',
   }
   const send = (status, body) => {
     res.writeHead(status, { ...cors, 'content-type': 'application/json' })
     res.end(body === null ? '' : JSON.stringify(body))
   }
   if (req.method === 'OPTIONS') return send(204, null)
-  let raw = ''
-  for await (const chunk of req) raw += chunk
+  const chunks = []
+  for await (const chunk of req) chunks.push(chunk)
+  const raw = Buffer.concat(chunks)
+  const photo = url.pathname.match(/^\/storage\/v1\/object\/(public\/)?product-images\/([\w.\/-]+)$/)
+  if (photo) return storage(req, res, cors, send, photo, raw)
   let body = {}
   try {
-    body = raw ? JSON.parse(raw) : {}
+    body = raw.length ? JSON.parse(raw) : {}
   } catch {
     return send(400, { message: 'Invalid JSON' })
   }
@@ -141,12 +145,48 @@ async function api(req, res) {
   }
 }
 
+// Public bucket "product-images": anyone reads, any signed-in user writes.
+// ponytail: no per-brand folder check here; production storage policies (migration 07) enforce it.
+async function storage(req, res, cors, send, [, isPublic, key], raw) {
+  const root = join(dataDir, 'storage')
+  const file = join(root, normalize(key))
+  if (!file.startsWith(root + sep)) return send(400, { message: 'Bad path' })
+  if (isPublic) {
+    const data = await readFile(file).catch(() => null)
+    if (!data) return send(404, { message: 'Object not found' })
+    return res.writeHead(200, { ...cors, 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' }).end(data)
+  }
+  if (!verify(req.headers.authorization?.replace(/^Bearer /i, ''))) return send(401, { message: 'Please sign in again.' })
+  const data = filePart(raw, req.headers['content-type'])
+  if (!data) return send(400, { message: 'No file' })
+  await mkdir(dirname(file), { recursive: true })
+  await writeFile(file, data)
+  return send(200, { Key: `product-images/${key}` })
+}
+
+// The Dart client uploads multipart form data with the file in a part named "" (which fetch's own
+// parser drops), so find the part that carries a file by its headers.
+function filePart(raw, contentType) {
+  const m = /boundary=(?:"([^"]+)"|([^;]+))/.exec(contentType ?? '')
+  if (!m) return null
+  const boundary = Buffer.from(`--${m[1] ?? m[2]}`)
+  for (let at = raw.indexOf(boundary); at !== -1;) {
+    const next = raw.indexOf(boundary, at + boundary.length)
+    if (next === -1) return null
+    const part = raw.subarray(at + boundary.length + 2, next - 2) // drop the CRLFs around the part
+    const split = part.indexOf('\r\n\r\n')
+    if (split !== -1 && /filename=/i.test(part.subarray(0, split).toString())) return part.subarray(split + 4)
+    at = next
+  }
+  return null
+}
+
 createServer(api).listen(API_PORT, () => console.log(`API     http://localhost:${API_PORT}  (OTP ${DEV_OTP})`))
 
 // Static web builds -----------------------------------------------------------
 const TYPES = {
   '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json',
-  '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.wasm': 'application/wasm',
+  '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.wasm': 'application/wasm',
   '.ttf': 'font/ttf', '.otf': 'font/otf', '.woff2': 'font/woff2', '.frag': 'text/plain', '.bin': 'application/octet-stream',
 }
 const apps = { 3001: 'customer', 3002: 'partner', 3003: 'console' }

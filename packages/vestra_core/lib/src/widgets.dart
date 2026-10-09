@@ -39,10 +39,11 @@ Color hexColor(String? hex, [Color fallback = const Color(0xFF888888)]) {
 bool isLight(Color c) => c.computeLuminance() > 0.55;
 
 /// The shape drawn on a product swatch, chosen from the category.
-enum ItemKind { tee, dress, pants, lips, eyes, bottle }
+enum ItemKind { tee, dress, pants, lips, eyes, bottle, vase }
 
 ItemKind kindFor(String? category) {
   final c = category ?? '';
+  if (c.startsWith('home')) return ItemKind.vase;
   if (c.contains('dress')) return ItemKind.dress;
   if (c.contains('bottom')) return ItemKind.pants;
   if (c.contains('lips')) return ItemKind.lips;
@@ -109,6 +110,14 @@ class _KindPainter extends CustomPainter {
         p
           ..addRect(const Rect.fromLTRB(28, 8, 36, 16))
           ..addRRect(RRect.fromLTRBR(23, 16, 41, 56, const Radius.circular(4)));
+      case ItemKind.vase:
+        p
+          ..moveTo(27, 8)
+          ..lineTo(37, 8)
+          ..lineTo(36, 18)
+          ..cubicTo(48, 26, 48, 48, 40, 56)
+          ..lineTo(24, 56)
+          ..cubicTo(16, 48, 16, 26, 28, 18);
     }
     p.close();
     canvas.drawPath(p, Paint()..color = color);
@@ -145,7 +154,13 @@ class ProductSwatch extends StatelessWidget {
       child: Stack(fit: StackFit.expand, children: [
         image == null
             ? swatch
-            : Image.network(imageUrl(image!), fit: BoxFit.cover, errorBuilder: (_, _, _) => swatch),
+            : Image.network(
+                imageUrl(image!),
+                fit: BoxFit.cover,
+                // The swatch stands in while the photo loads, and if it can't.
+                frameBuilder: (_, child, frame, sync) => sync || frame != null ? child : swatch,
+                errorBuilder: (_, _, _) => swatch,
+              ),
         if (tag != null)
           Positioned(
             left: 8,
@@ -419,3 +434,14 @@ class StatTile extends StatelessWidget {
         ]),
       );
 }
+
+/// What a complaint is about: the label people see and its icon. Keys match support_tickets.kind.
+const complaintKinds = <String, (String, IconData)>{
+  'wrong_item': ('Wrong item delivered', Icons.swap_horiz_rounded),
+  'damaged': ('Damaged or defective item', Icons.heart_broken_outlined),
+  'missing_item': ('Item missing from my order', Icons.inventory_2_outlined),
+  'late': ('Order arrived late', Icons.schedule_rounded),
+  'rider': ('Problem with the rider', Icons.two_wheeler_rounded),
+  'payment': ('Payment or refund issue', Icons.currency_rupee_rounded),
+  'other': ('Something else', Icons.help_outline_rounded),
+};

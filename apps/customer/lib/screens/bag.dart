@@ -7,6 +7,7 @@ import '../payment.dart';
 import '../state.dart';
 import 'address.dart';
 import 'order.dart';
+import 'shop.dart';
 
 class BagScreen extends StatefulWidget {
   const BagScreen({super.key});
@@ -19,7 +20,6 @@ class _BagScreenState extends State<BagScreen> {
   String _mode = 'rider';
   bool _tryOn = true;
   String _payment = 'pay_at_door';
-  String? _coupon;
   final _couponText = TextEditingController();
   Json? _quote;
   Object? _error;
@@ -57,7 +57,7 @@ class _BagScreenState extends State<BagScreen> {
         'p_address': app.address!['id'],
         'p_items': app.bagItems,
         'p_mode': _mode,
-        'p_coupon': _coupon,
+        'p_coupon': app.coupon,
       }));
       if (!mounted) return;
       if (_drone && q['drone_available'] != true) {
@@ -90,7 +90,7 @@ class _BagScreenState extends State<BagScreen> {
         'p_mode': _mode,
         'p_try_at_door': !_drone && _tryOn,
         'p_payment': _payment,
-        'p_coupon': _coupon,
+        'p_coupon': app.coupon,
       }));
       if (_payment == 'online' && mounted) await payOnline(context, order);
       app.clearBag();
@@ -98,7 +98,7 @@ class _BagScreenState extends State<BagScreen> {
       final nav = Navigator.of(context)..popUntil((r) => r.isFirst);
       nav.push(MaterialPageRoute(builder: (_) => OrderScreen(id: order['order_id'] as String)));
     } on ApiException catch (e) {
-      if (e.code == 'COUPON_INVALID') setState(() => _coupon = null);
+      if (e.code == 'COUPON_INVALID') app.coupon = null;
       _requote();
       rethrow;
     }
@@ -223,12 +223,12 @@ class _BagScreenState extends State<BagScreen> {
 
   Widget _couponField(BuildContext context) {
     final q = _quote;
-    if (_coupon != null && q?['coupon_code'] != null) {
+    if (app.coupon != null && q?['coupon_code'] != null) {
       return Row(children: [
         Icon(Icons.local_offer_rounded, color: context.colors.ok),
         const SizedBox(width: 8),
         Expanded(child: Text('${q!['coupon_code']} applied · you save ${rupees(q['discount'] as num)}', style: context.text.titleSmall)),
-        TextButton(onPressed: () => _set(() => _coupon = null), child: const Text('Remove')),
+        TextButton(onPressed: () => _set(() => app.coupon = null), child: const Text('Remove')),
       ]);
     }
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -238,18 +238,30 @@ class _BagScreenState extends State<BagScreen> {
             controller: _couponText,
             textCapitalization: TextCapitalization.characters,
             decoration: const InputDecoration(hintText: 'WELCOME100'),
-            onSubmitted: (v) => _set(() => _coupon = v.trim().isEmpty ? null : v.trim()),
+            onSubmitted: (v) => _set(() => app.coupon = v.trim().isEmpty ? null : v.trim()),
           ),
         ),
         const SizedBox(width: 8),
         OutlinedButton(
-          onPressed: () => _set(() => _coupon = _couponText.text.trim().isEmpty ? null : _couponText.text.trim()),
+          onPressed: () => _set(() => app.coupon = _couponText.text.trim().isEmpty ? null : _couponText.text.trim()),
           child: const Text('Apply'),
         ),
       ]),
-      if (_coupon != null && q?['coupon_error'] != null) ...[
+      if (app.coupon != null && q?['coupon_error'] != null) ...[
         const SizedBox(height: 6),
         Text(q!['coupon_error'] as String, style: context.text.bodySmall?.copyWith(color: context.colors.warn)),
+      ],
+      for (final cp in app.coupons) ...[
+        const SizedBox(height: 8),
+        Builder(builder: (context) {
+          final short = (cp['min_order'] as num) - ((q?['subtotal'] as num?) ?? app.bagEstimate);
+          return CouponTile(
+            coupon: cp,
+            action: 'Apply',
+            note: short > 0 ? 'Add ${rupees(short)} more to use this' : null,
+            onAction: short > 0 ? null : () => _set(() => app.coupon = cp['code'] as String),
+          );
+        }),
       ],
     ]);
   }
