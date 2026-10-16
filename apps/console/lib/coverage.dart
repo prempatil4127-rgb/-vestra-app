@@ -7,6 +7,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:vestra_core/vestra_core.dart';
 
 import 'geohash.dart';
+import 'hex.dart';
 import 'ui.dart';
 
 /// Coverage planner: a demand heatmap on map squares (geohash cells about 150 m wide), where ops paint the exact
@@ -27,7 +28,7 @@ class CoveragePage extends StatelessWidget {
 
 enum _Metric { customers, unserved, orders }
 
-enum _Tool { move, paint, erase }
+enum _Tool { move, paint, erase, lines, hexagons }
 
 const _metricLabels = {
   _Metric.customers: 'Customers',
@@ -38,9 +39,15 @@ const _metricLabels = {
 /// Brush widths in squares, with what that is on the ground.
 const _brushes = {1: '150 m', 5: '750 m', 11: '1.6 km'};
 
+/// Hexagon brush sizes, centre to corner in km, with their width on the ground.
+final _hexBrushes = <double, String>{0.12: '240 m', 0.45: '900 m', 1.6: '3.2 km'};
+
 /// Minutes to pack a bag before the rider leaves, and the rider's average speed in town.
 const _packMin = 4.5;
 const _riderKmh = 20.0;
+
+/// How far around each customer counts as their area.
+const _customerAreaM = 500.0;
 
 class _Planner extends StatefulWidget {
   const _Planner({required this.stores, required this.zones, required this.heat, required this.reload});
@@ -63,13 +70,25 @@ class _PlannerState extends State<_Planner> {
   _Metric _metric = _Metric.unserved;
   _Tool _tool = _Tool.move;
   int _brush = 5;
+  double _hexSize = 0.45;
+  bool _adding = true; // lines and hexagons add squares, or cut them out
+  List<LatLng> _points = []; // corners of the shape being drawn with straight lines
+  LatLng? _hover;
   int _heatPrecision = 6;
+  bool _hexagons = true;
   Set<Cell> _cells = {};
   bool _dirty = false;
 
   // Demand per precision 7 square.
   late Map<String, Json> _heat7;
   late Map<Cell, Json> _heatByCell;
+
+  // Everywhere within 500 m of a customer, and its outline.
+  late Set<Cell> _customerArea;
+  late List<List<LatLng>> _customerOutline;
+  bool _showCustomerArea = true;
+  bool _showRiderReach = true;
+  int _reachMin = 15;
 
   @override
   void initState() {
@@ -93,6 +112,39 @@ class _PlannerState extends State<_Planner> {
   void _indexHeat() {
     _heat7 = {for (final c in asList(widget.heat['cells'])) c['gh'] as String: c};
     _heatByCell = {for (final e in _heat7.entries) ghCell(e.key): e.value};
+    // Grow every square with a customer by 500 m in every direction.
+    final wM = cellW * 111320 * math.cos(18.52 * math.pi / 180), hM = cellH * 110570;
+    final di = (_customerAreaM / wM).ceil(), dj = (_customerAreaM / hM).ceil();
+    final disk = [
+      for (var x = -di; x <= di; x++)
+        for (var y = -dj; y <= dj; y++)
+          if (math.pow(x * wM, 2) + math.pow(y * hM, 2) <= _customerAreaM * _customerAreaM) (x, y),
+    ];
+    _customerArea = {
+      for (final e in _heatByCell.entries)
+        if ((e.value['customers'] as num) > 0)
+          for (final (x, y) in disk) (e.key.$1 + x, e.key.$2 + y),
+    };
+    _customerOutline = cellOutline(_customerArea);
+  }
+
+  /// How far a rider gets in [_reachMin] minutes, after the bag is packed.
+  double get _reachKm => math.max(0, (_reachMin - _packMin) / 60 * _riderKmh);
+
+  /// Adds every customer area square that a rider reaches in time from the store.
+  void _fillCustomerReach() {
+    final at = _storeAt;
+    if (at == null) return;
+    final reach = _reachKm;
+    final cells = [for (final c in _customerArea) if (km(cellCentre(c), at) <= reach) c];
+    if (cells.isEmpty) {
+      showNote(context, 'No customers within $_reachMin minutes of this store.');
+      return;
+    }
+    setState(() {
+      _cells = {..._cells, ...cells};
+      _dirty = true;
+    });
   }
 
   Json? get _store => widget.stores.where((s) => s['id'] == _storeId).firstOrNull;
@@ -128,6 +180,97 @@ class _PlannerState extends State<_Planner> {
         _dirty = true;
       });
     }
+  }
+
+  void _setCells(Iterable<Cell> cells) {
+    final next = {..._cells};
+    _adding ? next.addAll(cells) : next.removeAll(cells);
+    if (next.length != _cells.length) {
+      setState(() {
+        _cells = next;
+        _dirty = true;
+      });
+    }
+  }
+
+  void _pointerDown(Offset screen) => switch (_tool) {
+    _Tool.paint || _Tool.erase => _brushAt(screen),
+    _Tool.hexagons => _hexAt(screen),
+    _Tool.lines => _addPoint(screen),
+    _Tool.move => null,
+  };
+
+  void _pointerDrag(Offset screen) => switch (_tool) {
+    _Tool.paint || _Tool.erase => _brushAt(screen),
+    _Tool.hexagons => _hexAt(screen),
+    _ => null,
+  };
+
+  /// Fills the whole hexagon under the pointer: every square whose centre is inside it.
+  void _hexAt(Offset screen) {
+    final grid = HexGrid(_hexSize);
+    final h = grid.hexAt(_map.camera.screenOffsetToLatLng(screen));
+    final c = cellAt(grid.centre(h));
+    final di = (_hexSize / (cellW * 111.32 * math.cos(18.52 * math.pi / 180))).ceil() + 1;
+    final dj = (_hexSize / (cellH * 110.57)).ceil() + 1;
+    _setCells([
+      for (var i = c.$1 - di; i <= c.$1 + di; i++)
+        for (var j = c.$2 - dj; j <= c.$2 + dj; j++)
+          if (grid.hexAt(cellCentre((i, j))) == h) (i, j),
+    ]);
+  }
+
+  /// Adds a corner to the straight-line shape. Clicking the first corner again closes it.
+  void _addPoint(Offset screen) {
+    if (_points.length >= 3 && (_map.camera.latLngToScreenOffset(_points.first) - screen).distance < 14) {
+      _finishShape();
+      return;
+    }
+    setState(() => _points = [..._points, _map.camera.screenOffsetToLatLng(screen)]);
+  }
+
+  void _finishShape() {
+    final shape = _points;
+    if (shape.length < 3) return;
+    final lats = shape.map((p) => p.latitude), lngs = shape.map((p) => p.longitude);
+    final lo = cellAt(LatLng(lats.reduce(math.min), lngs.reduce(math.min)));
+    final hi = cellAt(LatLng(lats.reduce(math.max), lngs.reduce(math.max)));
+    setState(() => _points = []);
+    _setCells([
+      for (var i = lo.$1; i <= hi.$1; i++)
+        for (var j = lo.$2; j <= hi.$2; j++)
+          if (_inside(cellCentre((i, j)), shape)) (i, j),
+    ]);
+  }
+
+  static bool _inside(LatLng p, List<LatLng> shape) {
+    var inside = false;
+    for (var a = 0, b = shape.length - 1; a < shape.length; b = a++) {
+      final pa = shape[a], pb = shape[b];
+      if ((pa.latitude > p.latitude) != (pb.latitude > p.latitude) &&
+          p.longitude <
+              (pb.longitude - pa.longitude) * (p.latitude - pa.latitude) / (pb.latitude - pa.latitude) + pa.longitude) {
+        inside = !inside;
+      }
+    }
+    return inside;
+  }
+
+  /// Outlines of the hexagons in view, as a guide for the hexagon tool. Empty when there would be too many to see.
+  List<Polygon> _hexGuide(Color colour) {
+    final grid = HexGrid(_hexSize);
+    final b = _map.camera.visibleBounds;
+    final top = grid.hexAt(b.northWest).$2, bottom = grid.hexAt(b.southWest).$2;
+    final out = <Polygon>[];
+    for (var r = math.min(top, bottom) - 1; r <= math.max(top, bottom) + 1; r++) {
+      final lat = grid.centre((0, r)).latitude;
+      final q0 = grid.hexAt(LatLng(lat, b.west)).$1 - 1, q1 = grid.hexAt(LatLng(lat, b.east)).$1 + 1;
+      for (var q = q0; q <= q1; q++) {
+        out.add(Polygon(points: grid.corners((q, r)), color: Colors.transparent, borderColor: colour, borderStrokeWidth: 1));
+        if (out.length > 2500) return [];
+      }
+    }
+    return out;
   }
 
   void _fillCircle() {
@@ -292,10 +435,36 @@ class _PlannerState extends State<_Planner> {
       byCell[key] = (byCell[key] ?? 0) + v;
     }
     if (byCell.isEmpty) return [];
+    if (_hexagons) return _hexPolygons();
     final top = byCell.values.reduce(math.max);
     return [
       for (final e in byCell.entries)
         Polygon(points: ghSquare(e.key), color: _heatColour(math.sqrt(e.value / top)), borderStrokeWidth: 0),
+    ];
+  }
+
+  /// Hexagon sizes (centre to corner) that match each zoom level's squares.
+  static const _hexKm = {7: 0.12, 6: 0.45, 5: 1.6};
+
+  List<Polygon> _hexPolygons() {
+    // With the hexagon tool on, the heat uses the tool's hexagons so what you see is what you fill.
+    final grid = HexGrid(_tool == _Tool.hexagons ? _hexSize : _hexKm[_heatPrecision]!);
+    final byHex = <(int, int), num>{};
+    for (final e in _heatByCell.entries) {
+      final v = _value(e.value);
+      if (v <= 0) continue;
+      final h = grid.hexAt(cellCentre(e.key));
+      byHex[h] = (byHex[h] ?? 0) + v;
+    }
+    final top = byHex.values.reduce(math.max);
+    return [
+      for (final e in byHex.entries)
+        Polygon(
+          points: grid.corners(e.key),
+          color: _heatColour(math.sqrt(e.value / top)),
+          borderColor: Colors.white.withValues(alpha: 0.55),
+          borderStrokeWidth: 0.8,
+        ),
     ];
   }
 
@@ -304,7 +473,8 @@ class _PlannerState extends State<_Planner> {
 
   void _onMove(MapCamera camera) {
     final p = camera.zoom >= 14.5 ? 7 : (camera.zoom >= 11.5 ? 6 : 5);
-    if (p != _heatPrecision) setState(() => _heatPrecision = p);
+    // The hexagon guide lines follow the view, so redraw on every move while that tool is on.
+    if (p != _heatPrecision || _tool == _Tool.hexagons) setState(() => _heatPrecision = p);
   }
 
   @override
@@ -324,8 +494,11 @@ class _PlannerState extends State<_Planner> {
         child: Stack(
           children: [
             Listener(
-              onPointerDown: painting ? (e) => _brushAt(e.localPosition) : null,
-              onPointerMove: painting ? (e) => e.buttons != 0 ? _brushAt(e.localPosition) : null : null,
+              onPointerDown: painting ? (e) => _pointerDown(e.localPosition) : null,
+              onPointerMove: painting ? (e) => e.buttons != 0 ? _pointerDrag(e.localPosition) : null : null,
+              onPointerHover: _tool == _Tool.lines || _tool == _Tool.hexagons
+                  ? (e) => setState(() => _hover = _map.camera.screenOffsetToLatLng(e.localPosition))
+                  : null,
               child: MouseRegion(
                 cursor: painting ? SystemMouseCursors.precise : MouseCursor.defer,
                 child: FlutterMap(
@@ -343,6 +516,26 @@ class _PlannerState extends State<_Planner> {
                   children: [
                     _tiles,
                     PolygonLayer(polygons: _heatPolygons()),
+                    if (_showCustomerArea)
+                      PolylineLayer(
+                        polylines: [
+                          for (final run in _customerOutline)
+                            Polyline(points: run, color: c.drone.withValues(alpha: 0.85), strokeWidth: 1.5),
+                        ],
+                      ),
+                    if (_showRiderReach && at != null)
+                      CircleLayer(
+                        circles: [
+                          CircleMarker(
+                            point: at,
+                            radius: _reachKm * 1000,
+                            useRadiusInMeter: true,
+                            color: c.ok.withValues(alpha: 0.06),
+                            borderColor: c.ok,
+                            borderStrokeWidth: 2.5,
+                          ),
+                        ],
+                      ),
                     PolygonLayer(
                       polygons: [
                         for (final z in widget.zones)
@@ -368,6 +561,46 @@ class _PlannerState extends State<_Planner> {
                           Polyline(points: run, color: pieces > 1 ? c.danger : c.accent, strokeWidth: 2.5),
                       ],
                     ),
+                    if (_tool == _Tool.hexagons) ...[
+                      PolygonLayer(polygons: _hexGuide(c.ink.withValues(alpha: 0.25))),
+                      if (_hover != null)
+                        PolygonLayer(
+                          polygons: [
+                            Polygon(
+                              points: HexGrid(_hexSize).corners(HexGrid(_hexSize).hexAt(_hover!)),
+                              color: (_adding ? c.accent : c.danger).withValues(alpha: 0.2),
+                              borderColor: _adding ? c.accent : c.danger,
+                              borderStrokeWidth: 2,
+                            ),
+                          ],
+                        ),
+                    ],
+                    if (_tool == _Tool.lines && _points.isNotEmpty) ...[
+                      PolylineLayer(
+                        polylines: [
+                          Polyline(points: _points, color: _adding ? c.accent : c.danger, strokeWidth: 2.5),
+                          if (_hover != null)
+                            Polyline(
+                              points: [_points.last, _hover!, if (_points.length >= 2) _points.first],
+                              color: (_adding ? c.accent : c.danger).withValues(alpha: 0.6),
+                              strokeWidth: 2,
+                              pattern: StrokePattern.dashed(segments: const [6, 5]),
+                            ),
+                        ],
+                      ),
+                      CircleLayer(
+                        circles: [
+                          for (final (k, p) in _points.indexed)
+                            CircleMarker(
+                              point: p,
+                              radius: k == 0 ? 7 : 5,
+                              color: Colors.white,
+                              borderColor: _adding ? c.accent : c.danger,
+                              borderStrokeWidth: 2.5,
+                            ),
+                        ],
+                      ),
+                    ],
                     MarkerLayer(
                       markers: [
                         for (final s in widget.stores)
@@ -396,6 +629,16 @@ class _PlannerState extends State<_Planner> {
               ),
             ),
             Positioned(left: 12, top: 12, child: _legend(context)),
+            Positioned(
+              right: 12,
+              top: 12,
+              child: FilledButton.tonalIcon(
+                style: FilledButton.styleFrom(minimumSize: const Size(0, 40)),
+                onPressed: () => setState(() => _hexagons = !_hexagons),
+                icon: Icon(_hexagons ? Icons.grid_view_rounded : Icons.hexagon_outlined, size: 18),
+                label: Text(_hexagons ? 'Show squares' : 'Show hexagons'),
+              ),
+            ),
           ],
         ),
       ),
@@ -500,6 +743,15 @@ class _PlannerState extends State<_Planner> {
           const SizedBox(height: 18),
           const SectionLabel('Heatmap'),
           const SizedBox(height: 6),
+          SegmentedButton<bool>(
+            segments: const [
+              ButtonSegment(value: true, icon: Icon(Icons.hexagon_outlined), label: Text('Hexagons')),
+              ButtonSegment(value: false, icon: Icon(Icons.grid_view_rounded), label: Text('Squares')),
+            ],
+            selected: {_hexagons},
+            onSelectionChanged: (v) => setState(() => _hexagons = v.first),
+          ),
+          const SizedBox(height: 8),
           Wrap(
             spacing: 6,
             runSpacing: 6,
@@ -511,23 +763,79 @@ class _PlannerState extends State<_Planner> {
           const SizedBox(height: 18),
           const SectionLabel('Draw'),
           const SizedBox(height: 6),
-          SegmentedButton<_Tool>(
-            segments: const [
-              ButtonSegment(value: _Tool.move, icon: Icon(Icons.pan_tool_outlined), label: Text('Move')),
-              ButtonSegment(value: _Tool.paint, icon: Icon(Icons.brush_rounded), label: Text('Paint')),
-              ButtonSegment(value: _Tool.erase, icon: Icon(Icons.auto_fix_normal_rounded), label: Text('Erase')),
-            ],
-            selected: {_tool},
-            onSelectionChanged: (v) => setState(() => _tool = v.first),
-          ),
-          const SizedBox(height: 8),
           Wrap(
             spacing: 6,
+            runSpacing: 6,
             children: [
-              for (final b in _brushes.entries)
-                ChoiceChip(label: Text('Brush ${b.value}'), selected: _brush == b.key, onSelected: (_) => setState(() => _brush = b.key)),
+              for (final (tool, icon, label) in [
+                (_Tool.move, Icons.pan_tool_outlined, 'Move'),
+                (_Tool.paint, Icons.brush_rounded, 'Paint'),
+                (_Tool.erase, Icons.auto_fix_normal_rounded, 'Erase'),
+                (_Tool.lines, Icons.polyline_outlined, 'Straight lines'),
+                (_Tool.hexagons, Icons.hexagon_outlined, 'Hexagons'),
+              ])
+                ChoiceChip(
+                  avatar: Icon(icon, size: 18),
+                  label: Text(label),
+                  selected: _tool == tool,
+                  onSelected: (_) => setState(() {
+                    _tool = tool;
+                    _points = [];
+                    _hover = null;
+                  }),
+                ),
             ],
           ),
+          const SizedBox(height: 8),
+          if (_tool == _Tool.paint || _tool == _Tool.erase)
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final b in _brushes.entries)
+                  ChoiceChip(label: Text('Brush ${b.value}'), selected: _brush == b.key, onSelected: (_) => setState(() => _brush = b.key)),
+              ],
+            ),
+          if (_tool == _Tool.lines || _tool == _Tool.hexagons)
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                ChoiceChip(label: const Text('Add'), selected: _adding, onSelected: (_) => setState(() => _adding = true)),
+                ChoiceChip(label: const Text('Cut out'), selected: !_adding, onSelected: (_) => setState(() => _adding = false)),
+                if (_tool == _Tool.hexagons)
+                  for (final h in _hexBrushes.entries)
+                    ChoiceChip(label: Text(h.value), selected: _hexSize == h.key, onSelected: (_) => setState(() => _hexSize = h.key)),
+              ],
+            ),
+          if (_tool != _Tool.move) ...[
+            const SizedBox(height: 6),
+            Text(
+              switch (_tool) {
+                _Tool.lines => 'Click to place corners. Click the first corner, or Finish, to fill the shape.',
+                _Tool.hexagons => 'Click or drag to fill whole hexagons. Zoom in to see the grid.',
+                _ => 'Drag over the map. Scroll to zoom; switch to Move to pan.',
+              },
+              style: context.text.bodySmall?.copyWith(color: c.muted),
+            ),
+          ],
+          if (_tool == _Tool.lines && _points.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                FilledButton.tonal(
+                  onPressed: _points.length >= 3 ? _finishShape : null,
+                  child: Text('Finish (${_points.length} corners)'),
+                ),
+                const SizedBox(width: 6),
+                TextButton(
+                  onPressed: () => setState(() => _points = _points.sublist(0, _points.length - 1)),
+                  child: const Text('Undo'),
+                ),
+                TextButton(onPressed: () => setState(() => _points = []), child: const Text('Cancel')),
+              ],
+            ),
+          ],
           const SizedBox(height: 10),
           Row(
             children: [
@@ -558,6 +866,38 @@ class _PlannerState extends State<_Planner> {
                 icon: const Icon(Icons.layers_clear_outlined),
               ),
             ],
+          ),
+          const SizedBox(height: 18),
+          const SectionLabel('Rider reach and customer areas'),
+          SwitchListTile(
+            dense: true,
+            contentPadding: EdgeInsets.zero,
+            title: Text('Rider reach: ${_reachKm.toStringAsFixed(1)} km', style: TextStyle(color: c.ok)),
+            subtitle: Text('Where a rider gets in $_reachMin min, packing included'),
+            value: _showRiderReach,
+            onChanged: (v) => setState(() => _showRiderReach = v),
+          ),
+          Wrap(
+            spacing: 6,
+            children: [
+              for (final m in [10, 15, 20, 25])
+                ChoiceChip(label: Text('$m min'), selected: _reachMin == m, onSelected: (_) => setState(() => _reachMin = m)),
+            ],
+          ),
+          SwitchListTile(
+            dense: true,
+            contentPadding: EdgeInsets.zero,
+            title: Text('Customer areas: 500 m', style: TextStyle(color: c.drone)),
+            subtitle: const Text('Everywhere within 500 m of a customer'),
+            value: _showCustomerArea,
+            onChanged: (v) => setState(() => _showCustomerArea = v),
+          ),
+          const SizedBox(height: 4),
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(minimumSize: const Size(0, 44)),
+            onPressed: _fillCustomerReach,
+            icon: const Icon(Icons.format_color_fill_rounded),
+            label: const Text('Fill customers in rider reach'),
           ),
           const SizedBox(height: 18),
           const SectionLabel('Painted area'),
