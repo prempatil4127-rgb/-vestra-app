@@ -24,7 +24,9 @@ const SUPABASE_STANDINS = `
   grant usage on schema auth to anon, authenticated, service_role;
 `
 
-export async function createDb({ dev = true, seed = true, dataDir } = {}) {
+// The dev server (which keeps its data) prices with surge like a real project. In-memory test databases start without
+// it, because most tests price bags with no rider online; surge tests pass surge: true.
+export async function createDb({ dev = true, seed = true, dataDir, surge = dataDir !== undefined } = {}) {
   const db = await PGlite.create({ dataDir, extensions: { postgis, pg_trgm } })
   const fresh = !(await db.query(`select to_regclass('public.orders') as t`)).rows[0].t
   if (fresh) {
@@ -35,6 +37,7 @@ export async function createDb({ dev = true, seed = true, dataDir } = {}) {
     }
     if (seed) await db.exec(read('seed.sql'))
     if (dev) await db.exec(read('dev.sql'))
+    if (!surge) await db.exec(`update app_config set value = 'false' where key = 'surge_enabled'`)
   }
   return db
 }

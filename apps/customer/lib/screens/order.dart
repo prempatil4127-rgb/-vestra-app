@@ -410,6 +410,8 @@ class _OrderBill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final o = order;
+    final surge = (o['surge_fee'] as num?) ?? 0; // already inside delivery_fee
+    final delivery = (o['delivery_fee'] as num) - surge;
     Widget row(String l, String v, {bool strong = false}) => Padding(
           padding: const EdgeInsets.symmetric(vertical: 2),
           child: Row(children: [
@@ -423,7 +425,8 @@ class _OrderBill extends StatelessWidget {
       decoration: BoxDecoration(color: context.colors.surface, borderRadius: BorderRadius.circular(16)),
       child: Column(children: [
         row('Items', rupees(o['subtotal'] as num)),
-        row('Delivery', o['delivery_fee'] == 0 ? 'Free' : rupees(o['delivery_fee'] as num)),
+        row('Delivery', delivery == 0 ? 'Free' : rupees(delivery)),
+        if (surge > 0) row('High demand fee', rupees(surge)),
         if ((o['discount'] as num) > 0) row('Coupon ${o['coupon_code'] ?? ''}', '−${rupees(o['discount'] as num)}'),
         const Divider(height: 16),
         if (o['final_total'] != null && o['final_total'] != o['total']) ...[

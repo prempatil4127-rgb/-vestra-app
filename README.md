@@ -65,6 +65,7 @@ cd apps/customer && flutter analyze   # same for apps/partner and apps/console
 - **Stock can't be oversold**: reservations happen inside the order's database transaction, and a check constraint refuses any reservation above what's on the shelf.
 - **Payments** are confirmed only by Razorpay's signed webhook, never by the app. The webhook is safe to receive twice.
 - **Settings** (fees, rider pay, return window, refund approval limit, tax rates) live in `app_config` and are editable in Console → Settings without an app release.
+- **Surge**: when a store's free riders can't cover the orders already waiting for one, rider deliveries from it pay a high demand fee on top of delivery (`surge_fee`, ₹15 by default; switch off with `surge_enabled`). The customer app shows an "on high demand" banner, and the console dashboard shows which stores are surging. Drone orders never surge. Checkout refuses a total that changed since the customer saw it.
 - Adding a database function: end the migration with `select public._apply_grants();`. Names starting with `_` are internal and can't be called by apps.
 
 ## Going live

@@ -133,6 +133,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             ),
                           ),
                           Column(children: [
+                            const _SurgeBanner(),
                             const _ActiveOrder(),
                             if (offers.isNotEmpty) _OfferCarousel(key: ValueKey(_section), offers: offers, onTap: _openOffer),
                             if (offers.isEmpty) const SizedBox(height: 24),
@@ -701,6 +702,58 @@ class _Heading extends StatelessWidget {
           Expanded(child: Text(text, style: context.text.titleLarge)),
           if (action != null) TextButton(onPressed: onAction, child: Text(action!)),
         ]),
+      );
+}
+
+/// "On high demand" strip at the top of home while the customer's store is short of riders, so the surge fee in the bag
+/// is no surprise. Checks again every 30 seconds.
+class _SurgeBanner extends StatelessWidget {
+  const _SurgeBanner();
+
+  static const _ember = Color(0xFFC2410C);
+
+  @override
+  Widget build(BuildContext context) => Live<Json>(
+        key: ValueKey(app.storeId),
+        every: const Duration(seconds: 30),
+        load: () async => asJson(await api('store_surge', {'p_store': app.storeId})),
+        wrap: (_) => const SizedBox.shrink(),
+        builder: (context, s, _) {
+          final fee = (s['surge_fee'] as num?) ?? 0;
+          if (fee == 0) return const SizedBox.shrink();
+          const white = Colors.white;
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(12, 12, 14, 12),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(16),
+                gradient: const LinearGradient(colors: [Color(0xFF7A2E00), _ember]),
+                boxShadow: [BoxShadow(color: _ember.withValues(alpha: 0.4), blurRadius: 18, offset: const Offset(0, 6))],
+              ),
+              child: Row(children: [
+                Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(shape: BoxShape.circle, color: white.withValues(alpha: 0.14)),
+                  child: const Icon(Icons.local_fire_department_rounded, color: Color(0xFFFFD25A), shadows: [
+                    Shadow(color: Color(0xFFFFB84A), blurRadius: 12),
+                  ]),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text('${app.address?['store_name'] ?? 'Your store'} is on high demand',
+                        style: context.text.titleSmall?.copyWith(color: white)),
+                    const SizedBox(height: 2),
+                    Text('Riders are busy, so a ${rupees(fee)} surge fee is added to rider delivery right now.',
+                        style: context.text.bodySmall?.copyWith(color: white.withValues(alpha: 0.9))),
+                  ]),
+                ),
+              ]),
+            ),
+          );
+        },
       );
 }
 

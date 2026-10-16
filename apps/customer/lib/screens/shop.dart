@@ -736,7 +736,8 @@ class BagBar extends StatelessWidget {
                       child: Row(children: [
                         const Icon(Icons.shopping_bag_rounded, color: Colors.white),
                         const SizedBox(width: 10),
-                        Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        // min: as the bottom bar, the column would otherwise stretch to the whole screen.
+                        Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
                           Text('${app.bagCount} item${app.bagCount == 1 ? '' : 's'}',
                               style: context.text.labelMedium?.copyWith(color: Colors.white)),
                           Text(rupees(app.bagEstimate), style: mono(context, weight: FontWeight.w700, color: Colors.white)),

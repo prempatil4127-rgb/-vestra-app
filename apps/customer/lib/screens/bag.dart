@@ -91,6 +91,7 @@ class _BagScreenState extends State<BagScreen> {
         'p_try_at_door': !_drone && _tryOn,
         'p_payment': _payment,
         'p_coupon': app.coupon,
+        'p_expected_total': _quote?['total'], // the server refuses if a surge started since this total was shown
       }));
       if (_payment == 'online' && mounted) await payOnline(context, order);
       app.clearBag();
@@ -141,7 +142,10 @@ class _BagScreenState extends State<BagScreen> {
                     title: 'Rider · ${app.address!['eta_min']} min',
                     subtitle: q == null || _drone
                         ? 'Free above ${rupees(q?['free_delivery_above'] ?? 99900)}'
-                        : (q['delivery_fee'] == 0 ? 'Free delivery' : '${rupees(q['delivery_fee'] as num)} delivery'),
+                        : (q['delivery_fee'] == 0
+                            ? 'Free delivery'
+                            : '${rupees(q['delivery_fee'] as num)} delivery'
+                                '${((q['surge_fee'] as num?) ?? 0) > 0 ? ' · incl. ${rupees(q['surge_fee'] as num)} high demand fee' : ''}'),
                     onTap: () => _set(() => _mode = 'rider'),
                   ),
                   if (app.address!['drone_available'] == true)
@@ -436,6 +440,8 @@ class _Bill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final q = quote;
+    final surge = (q['surge_fee'] as num?) ?? 0; // already inside delivery_fee
+    final delivery = (q['delivery_fee'] as num) - surge;
     Widget row(String label, String value, {bool strong = false, Color? color}) => Padding(
           padding: const EdgeInsets.symmetric(vertical: 3),
           child: Row(children: [
@@ -449,7 +455,14 @@ class _Bill extends StatelessWidget {
       decoration: BoxDecoration(color: context.colors.surface, borderRadius: BorderRadius.circular(16)),
       child: Column(children: [
         row('Items', rupees(q['subtotal'] as num)),
-        row('Delivery', q['delivery_fee'] == 0 ? 'Free' : rupees(q['delivery_fee'] as num)),
+        row('Delivery', delivery == 0 ? 'Free' : rupees(delivery)),
+        if (surge > 0) ...[
+          row('High demand fee', rupees(surge), color: context.colors.warn),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Text('Riders are busy near you right now.', style: context.text.bodySmall),
+          ),
+        ],
         if ((q['discount'] as num) > 0) row('Coupon', '−${rupees(q['discount'] as num)}', color: context.colors.ok),
         const Divider(height: 18),
         row('To pay', rupees(q['total'] as num), strong: true),

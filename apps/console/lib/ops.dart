@@ -98,7 +98,7 @@ class _Dashboard extends StatelessWidget {
           const SectionLabel('Stores'),
           const SizedBox(height: 8),
           TableCard(
-            columns: const ['Store', 'Open', 'In queue', 'On the way', 'Late', 'Riders online'],
+            columns: const ['Store', 'Open', 'In queue', 'On the way', 'Late', 'Riders online', 'Riders free', 'Demand'],
             rows: [
               for (final s in asList(d['stores']))
                 DataRow(
@@ -109,6 +109,11 @@ class _Dashboard extends StatelessWidget {
                     monoCell(context, '${s['on_the_way']}'),
                     monoCell(context, '${s['late']}', color: (s['late'] as num) > 0 ? c.danger : null),
                     monoCell(context, '${s['riders_online']}'),
+                    monoCell(context, '${s['riders_free'] ?? '–'}'),
+                    // Surge: not enough free riders for the orders waiting, so new rider orders pay the surge fee.
+                    DataCell(((s['surge_fee'] as num?) ?? 0) > 0
+                        ? StatusPill('High demand · +${rupees(s['surge_fee'] as num)}', color: c.warn)
+                        : StatusPill('Normal', color: c.ok)),
                   ],
                 ),
             ],
@@ -289,6 +294,11 @@ Future<void> showOrder(BuildContext context, String id) => showDialog<void>(
                 'Total ${rupees(o['total'] as num)}${o['final_total'] != null ? ' · after try-on ${rupees(o['final_total'] as num)}' : ''}',
                 style: context.text.titleSmall,
               ),
+              if (((o['surge_fee'] as num?) ?? 0) > 0)
+                Text(
+                  'Delivery ${rupees(o['delivery_fee'] as num)} includes a ${rupees(o['surge_fee'] as num)} high demand fee',
+                  style: context.text.bodySmall?.copyWith(color: context.colors.warn),
+                ),
               for (final r in asList(o['refunds']))
                 Text('Refund ${rupees(r['amount'] as num)} · ${humanize(r['status'] as String)} · ${r['reason']}'),
               const SizedBox(height: 16),
@@ -1438,6 +1448,8 @@ class _SupportState extends State<_Support> {
 const _settingHelp = {
   'search_hints': 'Example words the customer app\'s search box cycles through ("Search "kurta"")',
   'popular_searches': '"Popular in Pune" words shown on the customer app\'s search screen',
+  'surge_enabled': 'Charge a high demand fee when a store hasn\'t enough free riders for its waiting orders (true / false)',
+  'surge_fee': 'High demand fee added to rider delivery during a surge, in paise (1500 = ₹15)',
   'drone_enabled': 'Turn drone delivery on or off everywhere',
   'drone_fee': 'Drone delivery fee in paise',
   'try_at_door_wait_min': 'Minutes a rider waits for try-on',
