@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:vestra_core/vestra_core.dart';
 
 import '../state.dart';
@@ -11,6 +13,22 @@ import 'orders.dart';
 import 'shop.dart';
 
 const _occasions = {'party': 'Party tonight', 'festive': 'Festive', 'work': 'Work', 'college': 'College', 'brunch': 'Brunch'};
+
+const _headerH = 100.0; // ETA, address and buttons; scrolls away
+const _barH = 126.0; // search field and section tabs; stays pinned
+
+/// The header's colours for a section: a deep plum base washed with the section colour, and two glows.
+typedef _Palette = ({Color top, Color bottom, Color glow, Color warm});
+
+_Palette _palette(Color hue) {
+  const night = Color(0xFF14081A);
+  return (
+    top: Color.alphaBlend(hue.withValues(alpha: 0.35), night),
+    bottom: Color.alphaBlend(hue.withValues(alpha: 0.88), night),
+    glow: Color.lerp(hue, Colors.white, 0.35)!,
+    warm: Color.lerp(hue, const Color(0xFFFFB84A), 0.65)!,
+  );
+}
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -48,176 +66,391 @@ class _HomeScreenState extends State<HomeScreen> {
         listenable: app,
         builder: (context, _) {
           final c = context.colors;
-          final bg = Color.alphaBlend(sectionHue(context, _section).withValues(alpha: 0.12), c.bg);
+          final hue = sectionHue(context, _section);
           final offers = [
             for (final o in app.offers)
               if (_section == null || o['link'] == _section || (o['link'] as String? ?? '').startsWith('$_section-')) o,
           ];
           final fashion = _section == null || _section == 'women' || _section == 'men';
           return Scaffold(
+            backgroundColor: Color.alphaBlend(hue.withValues(alpha: 0.07), c.bg),
             bottomNavigationBar: const BagBar(),
             body: RefreshIndicator(
               onRefresh: _refresh,
-              child: CustomScrollView(slivers: [
-                SliverToBoxAdapter(child: ColoredBox(color: bg, child: SafeArea(bottom: false, child: _Header(drone: _section == null)))),
-                PinnedHeaderSliver(
-                  child: ColoredBox(
-                    color: bg,
-                    child: Column(mainAxisSize: MainAxisSize.min, children: [
-                      _SearchField(onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SearchScreen()))),
-                      _SectionTabs(
-                        selected: _section,
-                        onSelected: (s) => setState(() {
-                          _section = s;
-                          _occasion = null;
-                        }),
-                      ),
-                      Divider(height: 1, color: c.line),
-                    ]),
-                  ),
-                ),
-                if (!app.serviceable)
-                  SliverFillRemaining(
-                    hasScrollBody: false,
-                    child: MessagePanel(
-                      icon: Icons.location_off_rounded,
-                      title: 'We\'re not in this area yet',
-                      body: 'Vestra delivers in Baner, Balewadi, Hinjewadi and Wakad for now. Pick another address.',
-                      action: 'Change address',
-                      onAction: () => showAddressSheet(context),
-                    ),
-                  )
-                else ...[
-                  const SliverToBoxAdapter(child: _ActiveOrder()),
-                  if (offers.isNotEmpty)
-                    SliverToBoxAdapter(child: _OfferCarousel(key: ValueKey(_section), offers: offers, onTap: _openOffer)),
-                  if (_section == null && app.coupons.isNotEmpty) const SliverToBoxAdapter(child: _CouponStrip()),
-                  SliverToBoxAdapter(child: _CategoryGrid(section: _current)),
-                  if (fashion)
-                    SliverToBoxAdapter(
-                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        const _Heading('Shop by occasion'),
-                        _ChipRow(children: [
-                          for (final e in _occasions.entries)
-                            FilterChip(
-                              label: Text(e.value),
-                              selected: _occasion == e.key,
-                              onSelected: (on) => setState(() => _occasion = on ? e.key : null),
-                            ),
+              edgeOffset: MediaQuery.paddingOf(context).top + _barH,
+              // Switching sections fades the header from one colour to the next.
+              child: TweenAnimationBuilder<Color?>(
+                tween: ColorTween(end: hue),
+                duration: const Duration(milliseconds: 450),
+                curve: Curves.easeOutCubic,
+                builder: (context, hue, _) {
+                  final p = _palette(hue!);
+                  return CustomScrollView(slivers: [
+                    SliverAppBar(
+                      pinned: true,
+                      automaticallyImplyLeading: false,
+                      toolbarHeight: 0,
+                      expandedHeight: _headerH + _barH,
+                      backgroundColor: p.bottom,
+                      surfaceTintColor: Colors.transparent,
+                      systemOverlayStyle: SystemUiOverlayStyle.light,
+                      flexibleSpace: _HeroBackdrop(palette: p, child: _Header(drone: _section == null, palette: p)),
+                      bottom: PreferredSize(
+                        preferredSize: const Size.fromHeight(_barH),
+                        child: Column(children: [
+                          _SearchField(onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SearchScreen()))),
+                          _SectionTabs(
+                            selected: _section,
+                            onSelected: (s) => setState(() {
+                              _section = s;
+                              _occasion = null;
+                            }),
+                          ),
                         ]),
-                      ]),
+                      ),
                     ),
-                  SliverToBoxAdapter(
-                    child: _Heading(_occasion != null
-                        ? _occasions[_occasion]!
-                        : _current == null
-                            ? 'Trending near you'
-                            : 'All in ${_current!['name']}'),
-                  ),
-                  Live<List<Json>>(
-                    key: ValueKey('${app.storeId}|$_section|$_occasion|$_version'),
-                    load: _load,
-                    wrap: (w) => SliverToBoxAdapter(child: SizedBox(height: 320, child: w)),
-                    builder: (context, products, _) => products.isEmpty
-                        ? const SliverToBoxAdapter(
-                            child: MessagePanel(icon: Icons.checkroom_rounded, title: 'Nothing here yet',
-                                body: 'New pieces arrive every week. Try another filter.'),
-                          )
-                        : SliverPadding(
-                            padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-                            sliver: SliverGrid.builder(
-                              gridDelegate: productGridDelegate,
-                              itemCount: products.length,
-                              itemBuilder: (context, i) => ProductCard(product: products[i]),
+                    if (!app.serviceable)
+                      SliverFillRemaining(
+                        hasScrollBody: false,
+                        child: MessagePanel(
+                          icon: Icons.location_off_rounded,
+                          title: 'We\'re not in this area yet',
+                          body: 'Vestra delivers in Baner, Balewadi, Hinjewadi and Wakad for now. Pick another address.',
+                          action: 'Change address',
+                          onAction: () => showAddressSheet(context),
+                        ),
+                      )
+                    else ...[
+                      // The header's colour bleeds into the top of the page, behind the live order and the banners.
+                      SliverToBoxAdapter(
+                        child: Stack(children: [
+                          Positioned(
+                            top: 0,
+                            left: 0,
+                            right: 0,
+                            height: 120,
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  begin: Alignment.topCenter,
+                                  end: Alignment.bottomCenter,
+                                  colors: [p.bottom, p.bottom.withValues(alpha: 0)],
+                                ),
+                              ),
                             ),
                           ),
-                  ),
-                ],
-              ]),
+                          Column(children: [
+                            const _ActiveOrder(),
+                            if (offers.isNotEmpty) _OfferCarousel(key: ValueKey(_section), offers: offers, onTap: _openOffer),
+                            if (offers.isEmpty) const SizedBox(height: 24),
+                          ]),
+                        ]),
+                      ),
+                      if (_section == null && app.coupons.isNotEmpty) const SliverToBoxAdapter(child: _CouponStrip()),
+                      SliverToBoxAdapter(child: _CategoryGrid(section: _current)),
+                      if (fashion)
+                        SliverToBoxAdapter(
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            const _Heading('Shop by occasion'),
+                            _ChipRow(children: [
+                              for (final e in _occasions.entries)
+                                FilterChip(
+                                  label: Text(e.value),
+                                  selected: _occasion == e.key,
+                                  onSelected: (on) => setState(() => _occasion = on ? e.key : null),
+                                ),
+                            ]),
+                          ]),
+                        ),
+                      SliverToBoxAdapter(
+                        child: _Heading(_occasion != null
+                            ? _occasions[_occasion]!
+                            : _current == null
+                                ? 'Trending near you'
+                                : 'All in ${_current!['name']}'),
+                      ),
+                      Live<List<Json>>(
+                        key: ValueKey('${app.storeId}|$_section|$_occasion|$_version'),
+                        load: _load,
+                        wrap: (w) => SliverToBoxAdapter(child: SizedBox(height: 320, child: w)),
+                        builder: (context, products, _) => products.isEmpty
+                            ? const SliverToBoxAdapter(
+                                child: MessagePanel(icon: Icons.checkroom_rounded, title: 'Nothing here yet',
+                                    body: 'New pieces arrive every week. Try another filter.'),
+                              )
+                            : SliverPadding(
+                                padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+                                sliver: SliverGrid.builder(
+                                  gridDelegate: productGridDelegate,
+                                  itemCount: products.length,
+                                  itemBuilder: (context, i) => ProductCard(product: products[i]),
+                                ),
+                              ),
+                      ),
+                    ],
+                  ]);
+                },
+              ),
             ),
           );
         },
       );
 }
 
+/// The header's backdrop: the section colour over deep plum, with two soft glows drifting behind it. It fills the
+/// whole app bar, so the glow carries on behind the pinned search and tabs; the header itself fades as it scrolls away.
+class _HeroBackdrop extends StatefulWidget {
+  const _HeroBackdrop({required this.palette, required this.child});
+  final _Palette palette;
+  final Widget child;
+
+  @override
+  State<_HeroBackdrop> createState() => _HeroBackdropState();
+}
+
+class _HeroBackdropState extends State<_HeroBackdrop> with SingleTickerProviderStateMixin {
+  late final _drift = AnimationController(vsync: this, duration: const Duration(seconds: 7));
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // "Remove animations" in system settings keeps the glow but stops the drift.
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _drift.stop();
+    } else if (!_drift.isAnimating) {
+      _drift.repeat(reverse: true);
+    }
+  }
+
+  @override
+  void dispose() {
+    _drift.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final top = MediaQuery.paddingOf(context).top;
+    return LayoutBuilder(builder: (context, box) {
+      final room = math.max(0.0, box.maxHeight - top - _barH);
+      return Stack(fit: StackFit.expand, children: [
+        RepaintBoundary(child: CustomPaint(painter: _GlowPainter(widget.palette, _drift))),
+        Positioned(
+          top: top,
+          left: 0,
+          right: 0,
+          height: room,
+          child: ClipRect(
+            child: OverflowBox(
+              alignment: Alignment.bottomCenter,
+              minHeight: _headerH,
+              maxHeight: _headerH,
+              child: Opacity(opacity: Curves.easeIn.transform((room / _headerH).clamp(0.0, 1.0)), child: widget.child),
+            ),
+          ),
+        ),
+      ]);
+    });
+  }
+}
+
+class _GlowPainter extends CustomPainter {
+  _GlowPainter(this.p, this.drift) : super(repaint: drift);
+  final _Palette p;
+  final Animation<double> drift;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    canvas.clipRect(rect); // the glows are bigger than the bar; don't tint the page scrolling under it
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..shader = LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [p.top, p.bottom])
+            .createShader(rect),
+    );
+    final t = Curves.easeInOut.transform(drift.value);
+    final w = size.width;
+    _glow(canvas, Offset(w * (0.12 + 0.22 * t), 70 + 30 * t), w * 0.6, p.glow.withValues(alpha: 0.38));
+    _glow(canvas, Offset(w * (0.98 - 0.18 * t), 40 + 60 * (1 - t)), w * 0.5, p.warm.withValues(alpha: 0.32));
+  }
+
+  void _glow(Canvas canvas, Offset centre, double radius, Color color) => canvas.drawCircle(
+        centre,
+        radius,
+        Paint()
+          ..shader = RadialGradient(colors: [color, color.withValues(alpha: 0)])
+              .createShader(Rect.fromCircle(center: centre, radius: radius)),
+      );
+
+  @override
+  bool shouldRepaint(_GlowPainter old) => old.p != p;
+}
+
 class _Header extends StatelessWidget {
-  const _Header({required this.drone});
+  const _Header({required this.drone, required this.palette});
   final bool drone;
+  final _Palette palette;
 
   @override
   Widget build(BuildContext context) {
     final a = app.address;
     final c = context.colors;
+    const white = Colors.white;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 10, 8, 6),
+      padding: const EdgeInsets.fromLTRB(16, 6, 8, 10),
       child: Row(children: [
         Expanded(
           child: InkWell(
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(12),
             onTap: () => showAddressSheet(context),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-              Text('VESTRA IN', style: context.text.labelSmall?.copyWith(letterSpacing: 1.2)),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
+              Text('VESTRA IN', style: context.text.labelSmall?.copyWith(color: white.withValues(alpha: 0.8), letterSpacing: 1.6)),
               Row(children: [
-                Text(app.serviceable ? '${a?['eta_min']} minutes' : 'Not delivering here',
-                    style: context.text.headlineMedium?.copyWith(fontSize: 26)),
+                if (app.serviceable)
+                  const Icon(Icons.bolt_rounded, size: 28, color: Color(0xFFFFD25A), shadows: [
+                    Shadow(color: Color(0xFFFFB84A), blurRadius: 16),
+                  ]),
+                Flexible(
+                  child: Text(
+                    app.serviceable ? '${a?['eta_min']} minutes' : 'Not delivering here',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: context.text.headlineMedium
+                        ?.copyWith(color: white, fontSize: 28, shadows: [Shadow(color: palette.glow, blurRadius: 20)]),
+                  ),
+                ),
                 if (drone && a?['drone_available'] == true) ...[
                   const SizedBox(width: 8),
                   StatusPill('Drone ${a!['drone_eta_min']} min', color: c.drone),
                 ],
               ]),
+              const SizedBox(height: 2),
               Row(children: [
+                Icon(Icons.location_on_rounded, size: 14, color: white.withValues(alpha: 0.85)),
+                const SizedBox(width: 2),
                 Flexible(
                   child: Text(
                     a == null ? '' : '${a['label']} · ${addressLine(a)}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: context.text.bodySmall?.copyWith(color: c.ink),
+                    style: context.text.bodySmall?.copyWith(color: white.withValues(alpha: 0.92), fontWeight: FontWeight.w600),
                   ),
                 ),
-                const Icon(Icons.arrow_drop_down_rounded),
+                const Icon(Icons.keyboard_arrow_down_rounded, size: 18, color: white),
               ]),
             ]),
           ),
         ),
-        IconButton(
+        _GlassButton(
+          icon: Icons.receipt_long_outlined,
           tooltip: 'Your orders',
-          icon: const Icon(Icons.receipt_long_outlined),
           onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const OrdersScreen())),
         ),
-        IconButton.filledTonal(
+        const SizedBox(width: 8),
+        _GlassButton(
+          icon: Icons.person_rounded,
           tooltip: 'Account',
-          icon: const Icon(Icons.person_rounded),
           onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AccountScreen())),
         ),
+        const SizedBox(width: 8),
       ]),
     );
   }
 }
 
-class _SearchField extends StatelessWidget {
+/// A round, see-through button for the coloured header.
+class _GlassButton extends StatelessWidget {
+  const _GlassButton({required this.icon, required this.tooltip, required this.onPressed});
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => Material(
+        color: Colors.white.withValues(alpha: 0.14),
+        shape: CircleBorder(side: BorderSide(color: Colors.white.withValues(alpha: 0.28))),
+        child: IconButton(tooltip: tooltip, onPressed: onPressed, icon: Icon(icon, color: Colors.white)),
+      );
+}
+
+/// The search box, with its example word changing every few seconds like a shop window.
+class _SearchField extends StatefulWidget {
   const _SearchField({required this.onTap});
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+  State<_SearchField> createState() => _SearchFieldState();
+}
+
+class _SearchFieldState extends State<_SearchField> {
+  static const _terms = ['kurta', 'candle', 'kajal', 'linen shirt', 'lip tint', 'cushion'];
+  late final Timer _timer;
+  int _i = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(milliseconds: 2600), (_) => setState(() => _i = (_i + 1) % _terms.length));
+  }
+
+  @override
+  void dispose() {
+    _timer.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final hint = context.text.bodyMedium?.copyWith(color: c.muted);
+    final radius = BorderRadius.circular(16);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: radius,
+          boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.18), blurRadius: 18, offset: const Offset(0, 6))],
+        ),
         child: Material(
-          color: context.colors.surface,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: context.colors.line)),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(14),
-            onTap: onTap,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-              child: Row(children: [
-                Icon(Icons.search_rounded, color: context.colors.muted),
-                const SizedBox(width: 10),
-                Text('Search "kurta", "candle", "kajal"', style: context.text.bodyMedium?.copyWith(color: context.colors.muted)),
-              ]),
+          color: c.surface,
+          borderRadius: radius,
+          child: Semantics(
+            button: true,
+            label: 'Search Vestra',
+            excludeSemantics: true,
+            child: InkWell(
+              borderRadius: radius,
+              onTap: widget.onTap,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+                child: Row(children: [
+                  Icon(Icons.search_rounded, color: c.ink),
+                  const SizedBox(width: 10),
+                  Text('Search ', style: hint),
+                  Expanded(
+                    child: ClipRect(
+                      child: AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 350),
+                        // The new word rises from below while the old one leaves upwards.
+                        transitionBuilder: (child, a) => SlideTransition(
+                          position: Tween(begin: Offset(0, child.key == ValueKey(_i) ? 0.8 : -0.8), end: Offset.zero).animate(a),
+                          child: FadeTransition(opacity: a, child: child),
+                        ),
+                        layoutBuilder: (current, previous) =>
+                            Stack(alignment: Alignment.centerLeft, children: [...previous, ?current]),
+                        child: Text('"${_terms[_i]}"', key: ValueKey(_i), style: hint),
+                      ),
+                    ),
+                  ),
+                ]),
+              ),
             ),
           ),
         ),
-      );
+      ),
+    );
+  }
 }
 
 /// All / Women / Men / Beauty / Home decor, from the category tree (ops can add sections in the console).
@@ -228,35 +461,60 @@ class _SectionTabs extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.colors;
     final tabs = <(String?, String)>[(null, 'All'), for (final s in app.sections) (s['slug'] as String, s['name'] as String)];
     return SizedBox(
-      height: 62,
+      height: 64,
       child: ListView(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 8),
         children: [
           for (final (slug, name) in tabs)
-            InkWell(
-              onTap: () => onSelected(slug),
-              child: Container(
-                constraints: const BoxConstraints(minWidth: 72),
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                decoration: BoxDecoration(
-                  border: Border(
-                      bottom: BorderSide(color: slug == selected ? sectionHue(context, slug) : Colors.transparent, width: 3)),
-                ),
-                child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                  Icon(sectionIcon(slug), color: slug == selected ? c.ink : c.muted),
-                  const SizedBox(height: 2),
-                  Text(name,
-                      style: context.text.labelMedium?.copyWith(
-                          color: slug == selected ? c.ink : c.muted,
-                          fontWeight: slug == selected ? FontWeight.w800 : FontWeight.w500)),
-                ]),
+            _Tab(icon: sectionIcon(slug), label: name, selected: slug == selected, onTap: () => onSelected(slug)),
+        ],
+      ),
+    );
+  }
+}
+
+class _Tab extends StatelessWidget {
+  const _Tab({required this.icon, required this.label, required this.selected, required this.onTap});
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colour = Colors.white.withValues(alpha: selected ? 1 : 0.82);
+    return Semantics(
+      selected: selected,
+      button: true,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: onTap,
+        child: Container(
+          constraints: const BoxConstraints(minWidth: 72),
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          child: Column(mainAxisAlignment: MainAxisAlignment.end, children: [
+            Icon(icon, color: colour, shadows: selected ? const [Shadow(color: Colors.white, blurRadius: 12)] : null),
+            const SizedBox(height: 3),
+            Text(label,
+                style: context.text.labelMedium
+                    ?.copyWith(color: colour, fontWeight: selected ? FontWeight.w800 : FontWeight.w500)),
+            const SizedBox(height: 7),
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 250),
+              curve: Curves.easeOutCubic,
+              width: selected ? 30 : 0,
+              height: 3,
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(2),
+                boxShadow: [if (selected) BoxShadow(color: Colors.white.withValues(alpha: 0.9), blurRadius: 10, spreadRadius: 1)],
               ),
             ),
-        ],
+          ]),
+        ),
       ),
     );
   }
@@ -303,31 +561,29 @@ class _OfferCarouselState extends State<_OfferCarousel> {
       padding: const EdgeInsets.only(top: 12),
       child: Column(children: [
         SizedBox(
-          height: 164,
+          height: 186,
           child: PageView.builder(
             controller: _pages,
             itemCount: widget.offers.length,
             onPageChanged: (i) => setState(() => _page = i),
+            // Room below each banner for its glow.
             itemBuilder: (context, i) => Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4),
+              padding: const EdgeInsets.fromLTRB(4, 4, 4, 22),
               child: _Banner(offer: widget.offers[i], onTap: () => widget.onTap(widget.offers[i])),
             ),
           ),
         ),
         if (widget.offers.length > 1)
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-              for (var i = 0; i < widget.offers.length; i++)
-                AnimatedContainer(
-                  duration: const Duration(milliseconds: 250),
-                  width: i == _page ? 18 : 6,
-                  height: 6,
-                  margin: const EdgeInsets.symmetric(horizontal: 2),
-                  decoration: BoxDecoration(color: i == _page ? c.ink : c.line, borderRadius: BorderRadius.circular(3)),
-                ),
-            ]),
-          ),
+          Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            for (var i = 0; i < widget.offers.length; i++)
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 250),
+                width: i == _page ? 18 : 6,
+                height: 6,
+                margin: const EdgeInsets.symmetric(horizontal: 2),
+                decoration: BoxDecoration(color: i == _page ? c.ink : c.line, borderRadius: BorderRadius.circular(3)),
+              ),
+          ]),
       ]),
     );
   }
@@ -343,47 +599,76 @@ class _Banner extends StatelessWidget {
     final o = offer;
     final colour = hexColor(o['colour'] as String?);
     final image = o['image'] as String?;
-    return Material(
-      color: colour,
-      borderRadius: BorderRadius.circular(18),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Stack(fit: StackFit.expand, children: [
-          if (image != null)
-            Image.network(imageUrl(image), fit: BoxFit.cover, alignment: Alignment.centerRight,
-                errorBuilder: (_, _, _) => const SizedBox.shrink()),
-          DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: [colour, colour.withValues(alpha: 0.85), colour.withValues(alpha: 0)],
-                stops: const [0, 0.45, 0.85],
-              ),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(18, 16, 120, 16),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(o['title'] as String,
-                  maxLines: 2,
-                  style: context.text.titleLarge?.copyWith(color: Colors.white, fontWeight: FontWeight.w800, height: 1.1)),
-              if (o['subtitle'] != null) ...[
-                const SizedBox(height: 4),
-                Text(o['subtitle'] as String,
-                    maxLines: 2, style: context.text.bodySmall?.copyWith(color: Colors.white.withValues(alpha: 0.9))),
-              ],
-              const Spacer(),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(99)),
-                child: Text(
-                  o['coupon_code'] != null ? 'Use ${o['coupon_code']}' : 'Shop now',
-                  style: context.text.labelMedium?.copyWith(color: colour, fontWeight: FontWeight.w800),
+    final radius = BorderRadius.circular(20);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: radius,
+        boxShadow: [BoxShadow(color: colour.withValues(alpha: 0.45), blurRadius: 20, spreadRadius: -6, offset: const Offset(0, 10))],
+      ),
+      child: Material(
+        color: colour,
+        borderRadius: radius,
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Stack(fit: StackFit.expand, children: [
+            if (image != null)
+              Image.network(imageUrl(image), fit: BoxFit.cover, alignment: Alignment.centerRight,
+                  errorBuilder: (_, _, _) => const SizedBox.shrink()),
+            DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [colour, colour.withValues(alpha: 0.85), colour.withValues(alpha: 0)],
+                  stops: const [0, 0.45, 0.85],
                 ),
               ),
-            ]),
-          ),
-        ]),
+            ),
+            // A soft sheen across the top-left corner.
+            const DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment(0.2, 0.5),
+                  colors: [Color(0x38FFFFFF), Color(0x00FFFFFF)],
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 16, 120, 16),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(o['title'] as String,
+                    maxLines: 2,
+                    style: context.text.titleLarge?.copyWith(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w800,
+                        height: 1.1,
+                        shadows: [Shadow(color: Colors.black.withValues(alpha: 0.25), blurRadius: 8)])),
+                if (o['subtitle'] != null) ...[
+                  const SizedBox(height: 4),
+                  Text(o['subtitle'] as String,
+                      maxLines: 2, style: context.text.bodySmall?.copyWith(color: Colors.white.withValues(alpha: 0.92))),
+                ],
+                const Spacer(),
+                Container(
+                  padding: const EdgeInsets.fromLTRB(12, 6, 8, 6),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(99),
+                    boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.15), blurRadius: 8, offset: const Offset(0, 3))],
+                  ),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    Text(
+                      o['coupon_code'] != null ? 'Use ${o['coupon_code']}' : 'Shop now',
+                      style: context.text.labelMedium?.copyWith(color: colour, fontWeight: FontWeight.w800),
+                    ),
+                    const SizedBox(width: 2),
+                    Icon(Icons.arrow_forward_rounded, size: 15, color: colour),
+                  ]),
+                ),
+              ]),
+            ),
+          ]),
+        ),
       ),
     );
   }
@@ -396,7 +681,8 @@ class _CouponStrip extends StatelessWidget {
   Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         const _Heading('Offers for you'),
         SizedBox(
-          height: 78,
+          // Three lines of text plus padding, growing with the phone's text size.
+          height: MediaQuery.textScalerOf(context).scale(58) + 26,
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -445,7 +731,8 @@ class _CategoryGrid extends StatelessWidget {
                     child: Padding(
                       padding: const EdgeInsets.fromLTRB(4, 0, 4, 10),
                       child: Column(children: [
-                        CategoryThumb(category: k, size: width - 8),
+                        // The first frame on Android can be 0 px wide.
+                        CategoryThumb(category: k, size: math.max(0, width - 8)),
                         const SizedBox(height: 6),
                         Text(k['name'] as String,
                             textAlign: TextAlign.center,

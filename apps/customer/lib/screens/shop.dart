@@ -67,60 +67,71 @@ class ProductCard extends StatelessWidget {
     final price = p['price'] as num;
     final mrp = p['mrp'] as num?;
     final off = mrp == null ? 0 : percentOff(price, mrp);
-    return Material(
-      color: c.surface,
-      borderRadius: BorderRadius.circular(16),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: () => openProduct(context, p['id'] as String),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          // The photo takes whatever height the grid gives; the text block below is fixed.
-          Expanded(
-            child: Stack(fit: StackFit.expand, children: [
-              Hero(
-                tag: 'product-${p['id']}',
-                child: ProductSwatch(
-                    hex: p['colour_hex'] as String?, category: p['category'] as String?, image: p['image'] as String?, radius: 0),
-              ),
-              if (!inStock)
-                ColoredBox(
-                  color: c.surface.withValues(alpha: 0.6),
-                  child: Center(child: StatusPill('Sold out', color: c.ink)),
-                )
-              else ...[
-                if (off > 0)
-                  Positioned(left: 0, top: 10, child: _Ribbon('$off% OFF', color: sectionHue(context, null)))
-                else if (p['is_new'] == true)
-                  Positioned(left: 0, top: 10, child: _Ribbon('NEW', color: c.ink)),
-                Positioned(right: 8, bottom: 8, child: _AddButton(product: p)),
-              ],
-            ]),
-          ),
-          SizedBox(
-            height: 112,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                if (app.address != null)
-                  Row(children: [
-                    Icon(Icons.bolt_rounded, size: 14, color: c.ok),
-                    Text('${app.address!['eta_min']} MINS',
-                        style: context.text.labelSmall?.copyWith(color: c.ok, fontSize: 10, letterSpacing: 0.4)),
-                  ]),
-                const SizedBox(height: 2),
-                Text(p['title'] as String,
-                    maxLines: 2, overflow: TextOverflow.ellipsis, style: context.text.titleSmall?.copyWith(height: 1.2)),
-                Text(p['brand'] as String, maxLines: 1, overflow: TextOverflow.ellipsis, style: context.text.bodySmall),
-                const Spacer(),
-                Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 6, children: [
-                  Text(rupees(price), style: mono(context, size: 14, weight: FontWeight.w700)),
+    final radius = BorderRadius.circular(18);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: radius,
+        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.06), blurRadius: 16, offset: const Offset(0, 6))],
+      ),
+      child: Material(
+        color: c.surface,
+        shape: RoundedRectangleBorder(borderRadius: radius, side: BorderSide(color: c.line.withValues(alpha: 0.7))),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => openProduct(context, p['id'] as String),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            // The photo takes whatever height the grid gives; the text block below is fixed.
+            Expanded(
+              child: Stack(fit: StackFit.expand, children: [
+                Hero(
+                  tag: 'product-${p['id']}',
+                  child: ProductSwatch(
+                      hex: p['colour_hex'] as String?, category: p['category'] as String?, image: p['image'] as String?, radius: 0),
+                ),
+                if (!inStock)
+                  ColoredBox(
+                    color: c.surface.withValues(alpha: 0.6),
+                    child: Center(child: StatusPill('Sold out', color: c.ink)),
+                  )
+                else ...[
                   if (off > 0)
-                    Text(rupees(mrp), style: mono(context, size: 12, color: c.muted).copyWith(decoration: TextDecoration.lineThrough)),
-                ]),
+                    Positioned(left: 0, top: 10, child: _Ribbon('$off% OFF', color: sectionHue(context, null)))
+                  else if (p['is_new'] == true)
+                    Positioned(left: 0, top: 10, child: _Ribbon('NEW', color: c.ink)),
+                  Positioned(right: 8, bottom: 8, child: _AddButton(product: p)),
+                ],
               ]),
             ),
-          ),
-        ]),
+            SizedBox(
+              height: 112,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  if (app.address != null)
+                    Container(
+                      padding: const EdgeInsets.fromLTRB(3, 1, 6, 1),
+                      decoration: BoxDecoration(color: c.ok.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(6)),
+                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                        Icon(Icons.bolt_rounded, size: 13, color: c.ok),
+                        Text('${app.address!['eta_min']} MINS',
+                            style: context.text.labelSmall?.copyWith(color: c.ok, fontSize: 10, letterSpacing: 0.4)),
+                      ]),
+                    ),
+                  const SizedBox(height: 2),
+                  Text(p['title'] as String,
+                      maxLines: 2, overflow: TextOverflow.ellipsis, style: context.text.titleSmall?.copyWith(height: 1.2)),
+                  Text(p['brand'] as String, maxLines: 1, overflow: TextOverflow.ellipsis, style: context.text.bodySmall),
+                  const Spacer(),
+                  Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 6, children: [
+                    Text(rupees(price), style: mono(context, size: 14, weight: FontWeight.w700)),
+                    if (off > 0)
+                      Text(rupees(mrp), style: mono(context, size: 12, color: c.muted).copyWith(decoration: TextDecoration.lineThrough)),
+                  ]),
+                ]),
+              ),
+            ),
+          ]),
+        ),
       ),
     );
   }
@@ -183,19 +194,25 @@ class _AddButtonState extends State<_AddButton> {
           isLabelVisible: inBag > 0,
           backgroundColor: c.ink,
           label: Text('$inBag'),
-          child: Material(
-            color: c.surface,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10), side: BorderSide(color: c.accent, width: 1.5)),
-            child: InkWell(
+          child: DecoratedBox(
+            decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(10),
-              onTap: _busy ? null : _tap,
-              child: SizedBox(
-                width: 62,
-                height: 32,
-                child: Center(
-                  child: _busy
-                      ? SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: c.accent))
-                      : Text('ADD', style: context.text.labelLarge?.copyWith(color: c.accent, fontWeight: FontWeight.w800)),
+              boxShadow: [BoxShadow(color: c.accent.withValues(alpha: 0.25), blurRadius: 10, offset: const Offset(0, 4))],
+            ),
+            child: Material(
+              color: c.surface,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10), side: BorderSide(color: c.accent, width: 1.5)),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(10),
+                onTap: _busy ? null : _tap,
+                child: SizedBox(
+                  width: 62,
+                  height: 32,
+                  child: Center(
+                    child: _busy
+                        ? SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: c.accent))
+                        : Text('ADD', style: context.text.labelLarge?.copyWith(color: c.accent, fontWeight: FontWeight.w800)),
+                  ),
                 ),
               ),
             ),
@@ -703,26 +720,32 @@ class BagBar extends StatelessWidget {
           return SafeArea(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-              child: Material(
-                color: c.ok,
-                borderRadius: BorderRadius.circular(16),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(16),
-                  onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BagScreen())),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                    child: Row(children: [
-                      const Icon(Icons.shopping_bag_rounded, color: Colors.white),
-                      const SizedBox(width: 10),
-                      Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text('${app.bagCount} item${app.bagCount == 1 ? '' : 's'}',
-                            style: context.text.labelMedium?.copyWith(color: Colors.white)),
-                        Text(rupees(app.bagEstimate), style: mono(context, weight: FontWeight.w700, color: Colors.white)),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(18),
+                  gradient: LinearGradient(colors: [c.ok, Color.lerp(c.ok, Colors.black, 0.22)!]),
+                  boxShadow: [BoxShadow(color: c.ok.withValues(alpha: 0.4), blurRadius: 18, offset: const Offset(0, 8))],
+                ),
+                child: Material(
+                  type: MaterialType.transparency,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(18),
+                    onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BagScreen())),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                      child: Row(children: [
+                        const Icon(Icons.shopping_bag_rounded, color: Colors.white),
+                        const SizedBox(width: 10),
+                        Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Text('${app.bagCount} item${app.bagCount == 1 ? '' : 's'}',
+                              style: context.text.labelMedium?.copyWith(color: Colors.white)),
+                          Text(rupees(app.bagEstimate), style: mono(context, weight: FontWeight.w700, color: Colors.white)),
+                        ]),
+                        const Spacer(),
+                        Text('View bag', style: context.text.titleSmall?.copyWith(color: Colors.white)),
+                        const Icon(Icons.chevron_right_rounded, color: Colors.white),
                       ]),
-                      const Spacer(),
-                      Text('View bag', style: context.text.titleSmall?.copyWith(color: Colors.white)),
-                      const Icon(Icons.chevron_right_rounded, color: Colors.white),
-                    ]),
+                    ),
                   ),
                 ),
               ),
