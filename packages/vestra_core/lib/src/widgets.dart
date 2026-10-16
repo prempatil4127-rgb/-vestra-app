@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 
 import 'api.dart';
 import 'format.dart';
@@ -445,3 +446,111 @@ const complaintKinds = <String, (String, IconData)>{
   'payment': ('Payment or refund issue', Icons.currency_rupee_rounded),
   'other': ('Something else', Icons.help_outline_rounded),
 };
+
+/// Documents a rider uploads before their first order: label, what the photo should show, icon.
+/// Keys match kyc_documents.doc_type.
+const kycDocs = <String, (String, String, IconData)>{
+  'aadhaar': ('Aadhaar card', 'Front of the card. Cover the first 8 digits with paper; we only need the last 4.', Icons.badge_outlined),
+  'driving_licence': ('Driving licence', 'Front side, with every word readable.', Icons.credit_card_rounded),
+  'vehicle_rc': ('Vehicle RC', 'Registration certificate of the bike you ride.', Icons.two_wheeler_rounded),
+  'bank': ('Bank proof', 'Cancelled cheque or passbook page with your name and account number. Your pay goes here.', Icons.account_balance_outlined),
+  'selfie': ('Selfie', 'Your face, clearly lit. No helmet, cap or sunglasses.', Icons.face_rounded),
+};
+
+/// Takes or picks a photo, shrinks it, and uploads it privately into [bucket]. Returns its path, or null if
+/// the person cancels.
+Future<String?> pickPrivatePhoto(BuildContext context, String bucket, {bool selfie = false}) async {
+  final source = await showModalBottomSheet<ImageSource>(
+    context: context,
+    showDragHandle: true,
+    builder: (context) => SafeArea(
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        ListTile(
+          leading: const Icon(Icons.photo_camera_outlined),
+          title: Text(selfie ? 'Take a selfie' : 'Take a photo'),
+          onTap: () => Navigator.pop(context, ImageSource.camera),
+        ),
+        ListTile(
+          leading: const Icon(Icons.photo_library_outlined),
+          title: const Text('Choose from gallery'),
+          onTap: () => Navigator.pop(context, ImageSource.gallery),
+        ),
+      ]),
+    ),
+  );
+  if (source == null) return null;
+  final file = await ImagePicker().pickImage(
+    source: source,
+    maxWidth: 1600,
+    maxHeight: 1600,
+    imageQuality: 80,
+    preferredCameraDevice: selfie ? CameraDevice.front : CameraDevice.rear,
+  );
+  if (file == null) return null;
+  final name = file.name.toLowerCase();
+  final ext = name.endsWith('.png') ? 'png' : (name.endsWith('.webp') ? 'webp' : 'jpeg');
+  return uploadPrivate(bucket, await file.readAsBytes(), ext);
+}
+
+/// A photo from a private bucket, opened with the signed-in person's access.
+class PrivateImage extends StatelessWidget {
+  const PrivateImage({super.key, required this.bucket, required this.path, this.fit = BoxFit.cover});
+  final String bucket;
+  final String path;
+  final BoxFit fit;
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder(
+        future: privateFile(bucket, path),
+        builder: (context, s) => s.hasData
+            ? Image.memory(s.data!, fit: fit, gaplessPlayback: true)
+            : ColoredBox(
+                color: context.colors.tint,
+                child: Center(
+                  child: s.hasError
+                      ? Icon(Icons.broken_image_outlined, color: context.colors.muted)
+                      : const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
+                ),
+              ),
+      );
+}
+
+/// Tappable thumbnails of private photos; a tap opens one full size with pinch-to-zoom.
+class PhotoThumbs extends StatelessWidget {
+  const PhotoThumbs({super.key, required this.bucket, required this.paths, this.size = 72});
+  final String bucket;
+  final List<String> paths;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => Wrap(spacing: 8, runSpacing: 8, children: [
+        for (final p in paths)
+          InkWell(
+            borderRadius: BorderRadius.circular(10),
+            onTap: () => showPhoto(context, PrivateImage(bucket: bucket, path: p, fit: BoxFit.contain)),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(10),
+              child: SizedBox.square(dimension: size, child: PrivateImage(bucket: bucket, path: p)),
+            ),
+          ),
+      ]);
+}
+
+void showPhoto(BuildContext context, Widget photo) => showDialog<void>(
+      context: context,
+      builder: (context) => Dialog(
+        clipBehavior: Clip.antiAlias,
+        child: Stack(children: [
+          InteractiveViewer(maxScale: 5, child: photo),
+          Positioned(
+            top: 6,
+            right: 6,
+            child: IconButton.filledTonal(
+              tooltip: 'Close',
+              icon: const Icon(Icons.close_rounded),
+              onPressed: () => Navigator.pop(context),
+            ),
+          ),
+        ]),
+      ),
+    );

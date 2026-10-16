@@ -2,7 +2,7 @@
 -- Staff test logins (configure these as test numbers with OTP 123456 in Supabase Auth):
 --   9000000001 admin            9000000002 Baner store manager   9000000003 Baner store staff
 --   9000000004 Baner rider      9000000005 Hinjewadi rider       9000000006 Kesari Studio (brand)
---   9000000007 Hinjewadi store manager
+--   9000000007 Hinjewadi store manager   9000000008 new Baner rider, documents not uploaded yet
 
 set search_path = public, extensions;
 
@@ -32,7 +32,8 @@ insert into app_config (key, value, is_public) values
      "919000000004": {"role": "rider", "store": "PNQ-BAN-01", "name": "Sameer Shaikh", "kyc": "approved", "vehicle_no": "MH12AB1234"},
      "919000000005": {"role": "rider", "store": "PNQ-HJW-01", "name": "Aditya Jadhav", "kyc": "approved", "vehicle_no": "MH14CD5678"},
      "919000000006": {"role": "brand_user", "brand": "Kesari Studio", "name": "Meera Joshi"},
-     "919000000007": {"role": "store_manager", "store": "PNQ-HJW-01", "name": "Kunal More"}
+     "919000000007": {"role": "store_manager", "store": "PNQ-HJW-01", "name": "Kunal More"},
+     "919000000008": {"role": "rider", "store": "PNQ-BAN-01", "name": "Imran Sayyed"}
    }', false)
 on conflict (key) do update set value = excluded.value;
 
@@ -226,3 +227,14 @@ select sh.id, s.id, 4 from sh, skus s join products p on p.id = s.product_id
 where p.title = 'Satin Slip Dress';
 
 drop table seed_products;
+
+-- Express shelf: fast movers every store keeps, delivered in 10–15 minutes in the inner ring.
+update products set is_express = true
+where title in ('Oversized Graphic Tee', 'Pima Cotton Crew Tee', 'Chikankari Cotton Kurti', 'Matte Lip Tint',
+                'Smudge-proof Kajal', 'Sunscreen Gel SPF 50', 'Liquid Eyeliner', 'Brass Diya Pair');
+
+-- Outer ring (3–5 km) around each store: Express in 20–25 minutes. The inner 3 km zone wins where they overlap.
+insert into zones (store_id, name, area, delivery_fee, free_delivery_above, rider_eta_min, catalog_eta_min)
+select id, case code when 'PNQ-BAN-01' then 'Baner outer ring' else 'Hinjewadi outer ring' end,
+       st_buffer(location, 5000)::geography, 3900, 99900, case code when 'PNQ-BAN-01' then 22 else 24 end, 50
+from stores;

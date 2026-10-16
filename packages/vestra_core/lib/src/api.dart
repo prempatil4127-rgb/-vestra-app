@@ -87,17 +87,37 @@ String imageUrl(String path) =>
 
 /// Uploads a photo to the public product-images bucket under [folder] (a brand id, or "vestra" for ops)
 /// and returns its storage path.
-Future<String> uploadImage(String folder, Uint8List bytes, String extension) async {
+Future<String> uploadImage(String folder, Uint8List bytes, String extension) =>
+    _upload('product-images', folder, bytes, extension);
+
+/// Uploads a private photo (a KYC document or a complaint photo) into the signed-in person's own folder of
+/// [bucket]. Only they and Vestra ops can open it.
+Future<String> uploadPrivate(String bucket, Uint8List bytes, String extension) =>
+    _upload(bucket, _db.auth.currentUser!.id, bytes, extension);
+
+Future<String> _upload(String bucket, String folder, Uint8List bytes, String extension) async {
   final ext = extension.toLowerCase() == 'jpg' ? 'jpeg' : extension.toLowerCase();
   final path = '$folder/${DateTime.now().millisecondsSinceEpoch}.$ext';
   try {
-    await _db.storage.from('product-images').uploadBinary(path, bytes, fileOptions: FileOptions(contentType: 'image/$ext'));
+    await _db.storage.from(bucket).uploadBinary(path, bytes, fileOptions: FileOptions(contentType: 'image/$ext'));
     return path;
   } on StorageException catch (e) {
     throw ApiException('UPLOAD', e.statusCode == '413' ? 'That photo is too big. Use one under 5 MB.' : e.message);
   } catch (_) {
     throw ApiException('NETWORK', 'Can\'t reach Vestra. Check your internet and try again.');
   }
+}
+
+final _privateFiles = <String, Future<Uint8List>>{};
+
+/// Downloads a private photo with the signed-in person's access. Kept for the session so screens that
+/// refresh don't download it again; a failed download is retried next time.
+Future<Uint8List> privateFile(String bucket, String path) {
+  final key = '$bucket/$path';
+  return _privateFiles[key] ??= _db.storage.from(bucket).download(path).catchError((Object e) {
+    _privateFiles.remove(key);
+    throw e;
+  });
 }
 
 /// Map tiles. OpenStreetMap's public tiles are fine for development; production builds should pass

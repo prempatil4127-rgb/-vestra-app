@@ -1,7 +1,8 @@
 // Local stand-in for Supabase so the apps run without an account or Docker:
 //   - the real database (PGlite + the migrations), stored in supabase/local/.data
 //   - phone OTP login (every code is 123456), JWT sessions, and /rest/v1/rpc/* like PostgREST
-//   - product photo uploads like Supabase Storage, kept in supabase/local/.data/storage
+//   - photo uploads like Supabase Storage (public product photos, private KYC and complaint photos),
+//     kept in supabase/local/.data/storage
 //   - serves the built web apps: customer :3001, partner :3002, console :3003
 // npm run dev:api            (add --reset to start from fresh seed data)
 import { createServer } from 'node:http'
@@ -110,8 +111,13 @@ async function api(req, res) {
   const chunks = []
   for await (const chunk of req) chunks.push(chunk)
   const raw = Buffer.concat(chunks)
-  const photo = url.pathname.match(/^\/storage\/v1\/object\/(public\/)?product-images\/([\w.\/-]+)$/)
-  if (photo) return storage(req, res, cors, send, photo, raw)
+  const photo = url.pathname.match(/^\/storage\/v1\/object\/(public\/)?(product-images|kyc|complaints)\/([\w.\/-]+)$/)
+  if (photo) {
+    return storage(req, res, cors, send, photo, raw).catch((e) => {
+      console.error(e)
+      send(500, { message: 'Server error' })
+    })
+  }
   let body = {}
   try {
     body = raw.length ? JSON.parse(raw) : {}
@@ -145,23 +151,33 @@ async function api(req, res) {
   }
 }
 
-// Public bucket "product-images": anyone reads, any signed-in user writes.
-// ponytail: no per-brand folder check here; production storage policies (migration 07) enforce it.
-async function storage(req, res, cors, send, [, isPublic, key], raw) {
-  const root = join(dataDir, 'storage')
+// Storage like Supabase's. "product-images" is public. "kyc" and "complaints" are private: each person uploads into
+// a folder named after their user id, and only they or ops can open it.
+// ponytail: product-images skips the per-brand folder check; production storage policies (migration 07) enforce it.
+async function storage(req, res, cors, send, [, isPublic, bucket, key], raw) {
+  const root = join(dataDir, 'storage', bucket)
   const file = join(root, normalize(key))
   if (!file.startsWith(root + sep)) return send(400, { message: 'Bad path' })
-  if (isPublic) {
+  const isPrivate = bucket !== 'product-images'
+  const serve = async () => {
     const data = await readFile(file).catch(() => null)
     if (!data) return send(404, { message: 'Object not found' })
     return res.writeHead(200, { ...cors, 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' }).end(data)
   }
-  if (!verify(req.headers.authorization?.replace(/^Bearer /i, ''))) return send(401, { message: 'Please sign in again.' })
+  if (isPublic) return isPrivate ? send(404, { message: 'Object not found' }) : serve()
+  const claims = verify(req.headers.authorization?.replace(/^Bearer /i, ''))
+  if (!claims) return send(401, { message: 'Please sign in again.' })
+  const own = key.split('/')[0] === claims.sub
+  if (req.method === 'GET') {
+    const ops = isPrivate && !own && await rpc(db, { role: 'authenticated', sub: claims.sub }, 'is_ops', {})
+    return !isPrivate || own || ops ? serve() : send(403, { message: 'Not allowed' })
+  }
+  if (isPrivate && !own) return send(403, { message: 'Upload into your own folder.' })
   const data = filePart(raw, req.headers['content-type'])
   if (!data) return send(400, { message: 'No file' })
   await mkdir(dirname(file), { recursive: true })
   await writeFile(file, data)
-  return send(200, { Key: `product-images/${key}` })
+  return send(200, { Key: `${bucket}/${key}` })
 }
 
 // The Dart client uploads multipart form data with the file in a part named "" (which fetch's own
@@ -182,6 +198,19 @@ function filePart(raw, contentType) {
 }
 
 createServer(api).listen(API_PORT, () => console.log(`API     http://localhost:${API_PORT}  (OTP ${DEV_OTP})`))
+
+// Stand-in for the pg_cron jobs on Supabase: re-offer expired rider offers and record SLA breaches.
+// Data saved before a migration was added doesn't have it yet: start over with --reset to pick it up.
+const hasSla = (await db.query(`select to_regproc('public.sla_check') as f`)).rows[0].f
+if (!hasSla) console.log('SLA alerts are off: this saved data predates them. Restart with --reset to turn them on.')
+setInterval(async () => {
+  try {
+    await rpc(db, { role: 'service_role' }, 'redispatch_all')
+    if (hasSla) await rpc(db, { role: 'service_role' }, 'sla_check')
+  } catch (e) {
+    console.error(`scheduled jobs: ${e.message}`)
+  }
+}, 10_000)
 
 // Static web builds -----------------------------------------------------------
 const TYPES = {

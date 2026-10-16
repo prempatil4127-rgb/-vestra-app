@@ -12,6 +12,7 @@ dependencies:
   firebase_messaging: ^16.7.0
   flutter:
     sdk: flutter
+  image_picker: ^1.2.4
   intl: ^0.20.3
   supabase_flutter: ^2.18.0
 

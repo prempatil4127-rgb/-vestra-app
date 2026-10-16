@@ -46,13 +46,14 @@ Start over with fresh sample data: `node supabase/local/server.mjs --reset`.
 | 9000000005 | Rider, Hinjewadi |
 | 9000000006 | Brand: Kesari Studio (console) |
 | 9000000007 | Store manager, Hinjewadi |
+| 9000000008 | New rider, Baner: documents not uploaded yet (try the KYC flow) |
 
 The sample data has two stores (Baner, Hinjewadi), a drone pad at Megapolis Hinjewadi, eight sample brands (one waiting for approval), 31 products with placeholder photos from Unsplash, six home banners and two coupons. The customer app's address screen has test spots for Baner, Megapolis (drone) and Koregaon Park (not served). On the test backend, payments and drone flights are simulated with buttons marked "test".
 
 ## Tests
 
 ```bash
-npm run test:db            # 39 backend checks: orders, stock, payments, refunds, returns, complaints, offers, push, calls, access rules, setup
+npm run test:db            # 43 backend checks: orders, stock, payments, refunds, returns, complaints, offers, rider KYC, push, calls, access rules, setup
 cd apps/customer && flutter analyze   # same for apps/partner and apps/console
 ```
 
@@ -128,8 +129,6 @@ These have their data model or settings in place but no finished screens or inte
 
 - **Push extras**: tapping a push opens the app but not the specific order, and the web apps get no pushes (only the phone apps do).
 - **Drone partner API**: flights are simulated on the test backend. The webhook entry point (`drone_event`) is ready for the partner's API.
-- **Rider KYC uploads**: the storage bucket and access rules exist; the partner app doesn't upload documents yet.
-- **Photos on complaints**: customers describe the problem in text only.
 - **Hindi and Marathi app text**: the language choice is saved and the fonts are bundled; the translations aren't written.
 - **AI features** (size advice, demand forecasting, visual search, support chat) are Phase 2.
 - **Custom zone shapes**: zones are circles around a store for now.

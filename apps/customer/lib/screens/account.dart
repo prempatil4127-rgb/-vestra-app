@@ -170,11 +170,24 @@ class _TicketScreenState extends State<TicketScreen> {
     super.dispose();
   }
 
-  Future<void> _send() async {
-    if (_reply.text.trim().isEmpty) return;
-    final t = asJson(await api('reply_ticket', {'p_ticket': _ticket['id'], 'p_message': _reply.text}));
+  bool _uploading = false;
+
+  Future<void> _send({List<String> photos = const []}) async {
+    if (_reply.text.trim().isEmpty && photos.isEmpty) return;
+    final t = asJson(await api('reply_ticket', {'p_ticket': _ticket['id'], 'p_message': _reply.text, 'p_photos': photos}));
     _reply.clear();
     setState(() => _ticket = t);
+  }
+
+  /// Sends a photo straight away, with whatever is typed as its caption.
+  Future<void> _sendPhoto() async {
+    setState(() => _uploading = true);
+    try {
+      final path = await pickPrivatePhoto(context, 'complaints');
+      if (path != null) await _send(photos: [path]);
+    } finally {
+      if (mounted) setState(() => _uploading = false);
+    }
   }
 
   @override
@@ -206,7 +219,12 @@ class _TicketScreenState extends State<TicketScreen> {
                     borderRadius: BorderRadius.circular(14),
                   ),
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(m['text'] as String, style: context.text.bodyMedium),
+                    if ((m['photos'] as List? ?? const []).isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 6),
+                        child: PhotoThumbs(bucket: 'complaints', paths: [for (final x in m['photos'] as List) x as String], size: 96),
+                      ),
+                    if ((m['text'] as String).isNotEmpty) Text(m['text'] as String, style: context.text.bodyMedium),
                     const SizedBox(height: 4),
                     Text('${m['from'] == 'customer' ? 'You' : 'Vestra support'} · ${clock(m['at'])}', style: context.text.bodySmall),
                   ]),
@@ -216,8 +234,15 @@ class _TicketScreenState extends State<TicketScreen> {
         ),
         SafeArea(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 8, 12),
+            padding: const EdgeInsets.fromLTRB(8, 4, 8, 12),
             child: Row(children: [
+              IconButton(
+                tooltip: 'Send a photo',
+                icon: _uploading
+                    ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(Icons.add_a_photo_outlined),
+                onPressed: _uploading ? null : () => attempt(context, _sendPhoto),
+              ),
               Expanded(
                 child: TextField(
                   controller: _reply,
@@ -258,6 +283,18 @@ class _ComplaintState extends State<_Complaint> {
   late String? _orderNo = widget.orderNo;
   String? _kind;
   final _details = TextEditingController();
+  final List<String> _photos = [];
+  bool _uploading = false;
+
+  Future<void> _addPhoto() async {
+    setState(() => _uploading = true);
+    try {
+      final path = await pickPrivatePhoto(context, 'complaints');
+      if (path != null) setState(() => _photos.add(path));
+    } finally {
+      if (mounted) setState(() => _uploading = false);
+    }
+  }
 
   @override
   void dispose() {
@@ -272,6 +309,7 @@ class _ComplaintState extends State<_Complaint> {
       'p_message': _details.text,
       'p_order': _order,
       'p_kind': _kind,
+      'p_photos': _photos,
     });
     if (mounted) Navigator.pop(context);
     if (widget.parent.mounted) showNote(widget.parent, 'Complaint raised. We usually reply within 10 minutes.');
@@ -337,8 +375,47 @@ class _ComplaintState extends State<_Complaint> {
             decoration: const InputDecoration(hintText: 'Tell us what happened: which item, what you noticed'),
           ),
           const SizedBox(height: 12),
+          Text('Photos help us sort it out faster (up to 3)', style: context.text.bodySmall),
+          const SizedBox(height: 8),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            for (final (i, path) in _photos.indexed)
+              Stack(children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(10),
+                  child: SizedBox.square(dimension: 72, child: PrivateImage(bucket: 'complaints', path: path)),
+                ),
+                Positioned(
+                  top: 0,
+                  right: 0,
+                  child: IconButton.filledTonal(
+                    visualDensity: VisualDensity.compact,
+                    iconSize: 14,
+                    tooltip: 'Remove photo',
+                    icon: const Icon(Icons.close_rounded),
+                    onPressed: () => setState(() => _photos.removeAt(i)),
+                  ),
+                ),
+              ]),
+            if (_photos.length < 3)
+              InkWell(
+                borderRadius: BorderRadius.circular(10),
+                onTap: _uploading ? null : () => attempt(context, _addPhoto),
+                child: Container(
+                  width: 72,
+                  height: 72,
+                  decoration: BoxDecoration(
+                    border: Border.all(color: context.colors.line, width: 1.5),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: _uploading
+                      ? const Center(child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)))
+                      : Icon(Icons.add_a_photo_outlined, color: context.colors.accent),
+                ),
+              ),
+          ]),
+          const SizedBox(height: 14),
           BusyButton(
-            onPressed: _kind == null || _details.text.trim().isEmpty ? null : _send,
+            onPressed: _kind == null || _details.text.trim().isEmpty || _uploading ? null : _send,
             child: const Text('Raise complaint'),
           ),
         ]),

@@ -2,6 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>NSCameraUsageDescription</key>
+	<string>Take photos of an item to show support what went wrong.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Attach photos of an item to a complaint.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Vestra uses your location to find the nearest store and put the delivery pin at your door.</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>

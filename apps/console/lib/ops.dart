@@ -480,9 +480,10 @@ class _Riders extends StatelessWidget {
     load: () async => asList(await api('ops_riders')),
     builder: (context, riders, reload) => PageFrame(
       title: 'Riders',
+      subtitle: 'New riders upload their documents in the Partner app. Review them here before their first order.',
       children: [
         TableCard(
-          columns: const ['Rider', 'Store', 'Vehicle', 'KYC', 'Online', 'Active order', ''],
+          columns: const ['Rider', 'Store', 'Vehicle', 'KYC', 'Documents', 'Online', 'Active order', ''],
           rows: [
             for (final r in riders)
               DataRow(
@@ -491,36 +492,18 @@ class _Riders extends StatelessWidget {
                   DataCell(Text(r['store'] as String? ?? '—')),
                   monoCell(context, r['vehicle_no'] as String? ?? '—'),
                   DataCell(_pill(context, r['kyc_status'] as String)),
+                  monoCell(context, '${r['docs_done']} of ${kycDocs.length}'),
                   DataCell(
                     Icon(Icons.circle, size: 12, color: r['online'] == true ? context.colors.ok : context.colors.line),
                   ),
                   monoCell(context, r['active_order'] as String? ?? '—'),
                   DataCell(
-                    Row(
-                      children: [
-                        if (r['kyc_status'] != 'approved')
-                          TextButton(
-                            onPressed: () async {
-                              await attempt(
-                                context,
-                                () => api('ops_set_rider_kyc', {'p_user': r['user_id'], 'p_status': 'approved'}),
-                              );
-                              await reload();
-                            },
-                            child: const Text('Approve'),
-                          ),
-                        if (r['kyc_status'] != 'rejected')
-                          TextButton(
-                            onPressed: () async {
-                              await attempt(
-                                context,
-                                () => api('ops_set_rider_kyc', {'p_user': r['user_id'], 'p_status': 'rejected'}),
-                              );
-                              await reload();
-                            },
-                            child: Text(r['kyc_status'] == 'approved' ? 'Block' : 'Reject'),
-                          ),
-                      ],
+                    TextButton(
+                      onPressed: () async {
+                        await showDialog<void>(context: context, builder: (_) => _KycReview(userId: r['user_id'] as String));
+                        await reload();
+                      },
+                      child: Text(r['kyc_status'] == 'approved' ? 'Documents' : 'Review'),
                     ),
                   ),
                 ],
@@ -528,6 +511,156 @@ class _Riders extends StatelessWidget {
           ],
         ),
       ],
+    ),
+  );
+}
+
+/// One rider's documents, each with its photo and Approve / Reject, and the decision for the rider.
+class _KycReview extends StatelessWidget {
+  const _KycReview({required this.userId});
+  final String userId;
+
+  @override
+  Widget build(BuildContext context) => Dialog(
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 900, maxHeight: 760),
+      child: Live<Json>(
+        load: () async => asList(await api('ops_riders')).firstWhere((r) => r['user_id'] == userId),
+        wrap: (w) => SizedBox(height: 240, child: w),
+        builder: (context, r, reload) {
+          final c = context.colors;
+          final docs = asJson(r['documents']);
+          final status = r['kyc_status'] as String;
+          Future<void> review(Json doc, String to) async {
+            String? note;
+            if (to == 'rejected') {
+              note = await askText(context, 'What should the rider fix?', hint: 'e.g. The photo is blurry, take it again');
+              if (note == null || note.trim().isEmpty) return;
+            }
+            if (!context.mounted) return;
+            await attempt(context, () => api('ops_review_kyc_doc', {'p_doc': doc['id'], 'p_status': to, 'p_note': note}));
+            await reload();
+          }
+
+          Future<void> decide(String to) async {
+            await attempt(context, () => api('ops_set_rider_kyc', {'p_user': userId, 'p_status': to}));
+            await reload();
+          }
+
+          return ListView(
+            shrinkWrap: true,
+            padding: const EdgeInsets.all(24),
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(r['name'] as String? ?? 'No name', style: context.text.headlineSmall),
+                        Text(
+                          '+${r['phone']} · ${r['store'] ?? 'No store'} · Bike ${r['vehicle_no'] ?? 'not added'}',
+                          style: context.text.bodySmall,
+                        ),
+                      ],
+                    ),
+                  ),
+                  _pill(context, status),
+                  const SizedBox(width: 8),
+                  IconButton(
+                    tooltip: 'Close',
+                    icon: const Icon(Icons.close_rounded),
+                    onPressed: () => Navigator.pop(context),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 18),
+              Wrap(
+                spacing: 14,
+                runSpacing: 14,
+                children: [
+                  for (final MapEntry(key: type, value: (label, _, icon)) in kycDocs.entries)
+                    Container(
+                      width: 260,
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: c.surface,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: docs[type]?['status'] == 'rejected' ? c.danger : c.line),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(10),
+                            child: SizedBox(
+                              height: 160,
+                              width: double.infinity,
+                              child: docs[type] == null
+                                  ? ColoredBox(color: c.tint, child: Icon(icon, color: c.muted, size: 36))
+                                  : InkWell(
+                                      onTap: () => showPhoto(
+                                        context,
+                                        PrivateImage(bucket: 'kyc', path: docs[type]['file_path'] as String, fit: BoxFit.contain),
+                                      ),
+                                      child: PrivateImage(bucket: 'kyc', path: docs[type]['file_path'] as String),
+                                    ),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Row(
+                            children: [
+                              Expanded(child: Text(label, style: context.text.titleSmall)),
+                              if (docs[type] != null) _pill(context, docs[type]['status'] as String),
+                            ],
+                          ),
+                          Text(
+                            docs[type] == null
+                                ? 'Not uploaded yet'
+                                : docs[type]['status'] == 'rejected'
+                                ? 'Sent back: ${docs[type]['note']}'
+                                : 'Uploaded ${dayAndTime(docs[type]['uploaded_at'])}',
+                            style: context.text.bodySmall,
+                          ),
+                          if (docs[type] != null && docs[type]['status'] == 'pending')
+                            Row(
+                              children: [
+                                TextButton(onPressed: () => review(asJson(docs[type]), 'approved'), child: const Text('Looks good')),
+                                TextButton(
+                                  style: TextButton.styleFrom(foregroundColor: c.danger),
+                                  onPressed: () => review(asJson(docs[type]), 'rejected'),
+                                  child: const Text('Send back'),
+                                ),
+                              ],
+                            ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 20),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Check each photo matches the rider\'s name and is readable. Sending one back tells the rider what to fix.',
+                      style: context.text.bodySmall,
+                    ),
+                  ),
+                  if (status == 'approved')
+                    OutlinedButton(onPressed: () => decide('rejected'), child: const Text('Pause rider'))
+                  else
+                    FilledButton(
+                      style: FilledButton.styleFrom(minimumSize: const Size(150, 44)),
+                      onPressed: r['docs_done'] == kycDocs.length ? () => decide('approved') : null,
+                      child: const Text('Approve rider'),
+                    ),
+                ],
+              ),
+            ],
+          );
+        },
+      ),
     ),
   );
 }
@@ -1229,9 +1362,23 @@ class _SupportState extends State<_Support> {
                 for (final m in asList(t['messages']))
                   Padding(
                     padding: const EdgeInsets.only(top: 6),
-                    child: Text(
-                      '${m['from'] == 'customer' ? 'Customer' : 'Vestra'} · ${clock(m['at'])}: ${m['text']}',
-                      style: context.text.bodyMedium,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '${m['from'] == 'customer' ? 'Customer' : 'Vestra'} · ${clock(m['at'])}: ${m['text']}',
+                          style: context.text.bodyMedium,
+                        ),
+                        if ((m['photos'] as List? ?? const []).isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 6),
+                            child: PhotoThumbs(
+                              bucket: 'complaints',
+                              paths: [for (final x in m['photos'] as List) x as String],
+                              size: 88,
+                            ),
+                          ),
+                      ],
                     ),
                   ),
                 const SizedBox(height: 10),

@@ -6,6 +6,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:vestra_core/vestra_core.dart';
 
+import 'kyc.dart';
 import 'main.dart';
 import 'scan.dart';
 
@@ -113,13 +114,7 @@ class _RiderHomeState extends State<RiderHome> {
             _latest = jobs;
             _home = jobs['home'] == null ? null : asJson(jobs['home']);
             final c = context.colors;
-            if (jobs['kyc_status'] != 'approved') {
-              return const MessagePanel(
-                icon: Icons.verified_user_outlined,
-                title: 'Your documents are being checked',
-                body: 'This usually takes a day. We\'ll send you a notification when you can start.',
-              );
-            }
+            if (jobs['kyc_status'] != 'approved') return const KycScreen();
             final online = jobs['online'] == true;
             final active = asList(jobs['active']);
             final today = asJson(jobs['today']);
