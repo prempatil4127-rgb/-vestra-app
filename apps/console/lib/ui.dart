@@ -81,7 +81,8 @@ class _ShellState extends State<Shell> {
   }
 }
 
-/// Page frame: title, optional actions, scrollable content.
+/// Page frame: a glowing title banner (the same look as the customer app's home header), the page's actions
+/// right-aligned under it, then scrollable content.
 class PageFrame extends StatelessWidget {
   const PageFrame({super.key, required this.title, required this.children, this.actions = const [], this.subtitle});
   final String title;
@@ -90,29 +91,52 @@ class PageFrame extends StatelessWidget {
   final List<Widget> children;
 
   @override
-  Widget build(BuildContext context) => ListView(
-    padding: const EdgeInsets.fromLTRB(28, 24, 28, 40),
-    children: [
-      Row(
-        crossAxisAlignment: CrossAxisAlignment.end,
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(title, style: context.text.headlineMedium),
-                if (subtitle != null)
-                  Text(subtitle!, style: context.text.bodyMedium?.copyWith(color: context.colors.muted)),
-              ],
+  Widget build(BuildContext context) {
+    final p = glowPalette(context.colors.accent);
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(28, 24, 28, 40),
+      children: [
+        ClipRRect(
+          borderRadius: BorderRadius.circular(20),
+          child: GlowBackdrop(
+            palette: p,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(24, 22, 24, 22),
+              child: SizedBox(
+                width: double.infinity,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: context.text.headlineMedium
+                          ?.copyWith(color: Colors.white, shadows: [Shadow(color: p.glow, blurRadius: 20)]),
+                    ),
+                    if (subtitle != null) ...[
+                      const SizedBox(height: 4),
+                      Text(subtitle!, style: context.text.bodyMedium?.copyWith(color: Colors.white.withValues(alpha: 0.88))),
+                    ],
+                  ],
+                ),
+              ),
             ),
           ),
-          ...actions.map((a) => Padding(padding: const EdgeInsets.only(left: 8), child: a)),
+        ),
+        if (actions.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          Wrap(
+            alignment: WrapAlignment.end,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            runSpacing: 8,
+            children: actions,
+          ),
         ],
-      ),
-      const SizedBox(height: 20),
-      ...children,
-    ],
-  );
+        const SizedBox(height: 20),
+        ...children,
+      ],
+    );
+  }
 }
 
 /// A data table that scrolls sideways on narrow screens instead of squashing.

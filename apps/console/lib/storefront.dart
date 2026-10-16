@@ -148,58 +148,91 @@ class BannerPreview extends StatelessWidget {
     final o = offer;
     final colour = hexColor(o['colour'] as String?, context.colors.accent);
     final image = o['image'] as String?;
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(18),
-      child: SizedBox(
-        height: 160,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            ColoredBox(color: colour),
-            if (image != null)
-              Image.network(
-                imageUrl(image),
-                fit: BoxFit.cover,
-                alignment: Alignment.centerRight,
-                errorBuilder: (_, _, _) => const SizedBox.shrink(),
-              ),
-            DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  colors: [colour, colour.withValues(alpha: 0.85), colour.withValues(alpha: 0)],
-                  stops: const [0, 0.45, 0.85],
+    final radius = BorderRadius.circular(20);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: radius,
+        boxShadow: [BoxShadow(color: colour.withValues(alpha: 0.45), blurRadius: 20, spreadRadius: -6, offset: const Offset(0, 10))],
+      ),
+      child: ClipRRect(
+        borderRadius: radius,
+        child: SizedBox(
+          height: 160,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              ColoredBox(color: colour),
+              if (image != null)
+                Image.network(
+                  imageUrl(image),
+                  fit: BoxFit.cover,
+                  alignment: Alignment.centerRight,
+                  errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                ),
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [colour, colour.withValues(alpha: 0.85), colour.withValues(alpha: 0)],
+                    stops: const [0, 0.45, 0.85],
+                  ),
                 ),
               ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(18, 16, 110, 16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    (o['title'] as String?)?.isNotEmpty == true ? o['title'] as String : 'Banner title',
-                    maxLines: 2,
-                    style: context.text.titleLarge?.copyWith(color: Colors.white, fontWeight: FontWeight.w800, height: 1.1),
+              // A soft sheen across the top-left corner.
+              const DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment(0.2, 0.5),
+                    colors: [Color(0x38FFFFFF), Color(0x00FFFFFF)],
                   ),
-                  if ((o['subtitle'] as String?)?.isNotEmpty == true)
-                    Text(
-                      o['subtitle'] as String,
-                      maxLines: 2,
-                      style: context.text.bodySmall?.copyWith(color: Colors.white.withValues(alpha: 0.9)),
-                    ),
-                  const Spacer(),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                    decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(99)),
-                    child: Text(
-                      o['coupon_code'] != null ? 'Use ${o['coupon_code']}' : 'Shop now',
-                      style: context.text.labelMedium?.copyWith(color: colour, fontWeight: FontWeight.w800),
-                    ),
-                  ),
-                ],
+                ),
               ),
-            ),
-          ],
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 16, 110, 16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      (o['title'] as String?)?.isNotEmpty == true ? o['title'] as String : 'Banner title',
+                      maxLines: 2,
+                      style: context.text.titleLarge?.copyWith(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w800,
+                        height: 1.1,
+                        shadows: [Shadow(color: Colors.black.withValues(alpha: 0.25), blurRadius: 8)],
+                      ),
+                    ),
+                    if ((o['subtitle'] as String?)?.isNotEmpty == true)
+                      Text(
+                        o['subtitle'] as String,
+                        maxLines: 2,
+                        style: context.text.bodySmall?.copyWith(color: Colors.white.withValues(alpha: 0.92)),
+                      ),
+                    const Spacer(),
+                    Container(
+                      padding: const EdgeInsets.fromLTRB(12, 6, 8, 6),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(99),
+                        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.15), blurRadius: 8, offset: const Offset(0, 3))],
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            o['coupon_code'] != null ? 'Use ${o['coupon_code']}' : 'Shop now',
+                            style: context.text.labelMedium?.copyWith(color: colour, fontWeight: FontWeight.w800),
+                          ),
+                          const SizedBox(width: 2),
+                          Icon(Icons.arrow_forward_rounded, size: 15, color: colour),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

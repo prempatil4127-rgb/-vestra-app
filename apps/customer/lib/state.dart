@@ -37,6 +37,12 @@ class AppState extends ChangeNotifier {
   List<Json> get coupons => asList(storefront['coupons']);
   List<Json> get sections => asList(storefront['categories']);
 
+  /// A word list ops edit in Console → Settings (search_hints, popular_searches); [fallback] until the backend has it.
+  List<String> words(String key, List<String> fallback) {
+    final v = settings[key];
+    return v is List && v.isNotEmpty ? [for (final w in v) '$w'] : fallback;
+  }
+
   Future<void> load() async {
     me = await loadMe();
     await Future.wait([loadAddresses(), loadStorefront()]);

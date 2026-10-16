@@ -17,19 +17,6 @@ const _occasions = {'party': 'Party tonight', 'festive': 'Festive', 'work': 'Wor
 const _headerH = 100.0; // ETA, address and buttons; scrolls away
 const _barH = 126.0; // search field and section tabs; stays pinned
 
-/// The header's colours for a section: a deep plum base washed with the section colour, and two glows.
-typedef _Palette = ({Color top, Color bottom, Color glow, Color warm});
-
-_Palette _palette(Color hue) {
-  const night = Color(0xFF14081A);
-  return (
-    top: Color.alphaBlend(hue.withValues(alpha: 0.35), night),
-    bottom: Color.alphaBlend(hue.withValues(alpha: 0.88), night),
-    glow: Color.lerp(hue, Colors.white, 0.35)!,
-    warm: Color.lerp(hue, const Color(0xFFFFB84A), 0.65)!,
-  );
-}
-
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
@@ -90,7 +77,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 duration: const Duration(milliseconds: 450),
                 curve: Curves.easeOutCubic,
                 builder: (context, hue, _) {
-                  final p = _palette(hue!);
+                  final p = glowPalette(hue!);
                   return CustomScrollView(slivers: [
                     SliverAppBar(
                       pinned: true,
@@ -203,100 +190,45 @@ class _HomeScreenState extends State<HomeScreen> {
       );
 }
 
-/// The header's backdrop: the section colour over deep plum, with two soft glows drifting behind it. It fills the
-/// whole app bar, so the glow carries on behind the pinned search and tabs; the header itself fades as it scrolls away.
-class _HeroBackdrop extends StatefulWidget {
+/// The header's backdrop. It fills the whole app bar, so the glow carries on behind the pinned search and tabs; the
+/// header itself fades as it scrolls away.
+class _HeroBackdrop extends StatelessWidget {
   const _HeroBackdrop({required this.palette, required this.child});
-  final _Palette palette;
+  final GlowPalette palette;
   final Widget child;
-
-  @override
-  State<_HeroBackdrop> createState() => _HeroBackdropState();
-}
-
-class _HeroBackdropState extends State<_HeroBackdrop> with SingleTickerProviderStateMixin {
-  late final _drift = AnimationController(vsync: this, duration: const Duration(seconds: 7));
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    // "Remove animations" in system settings keeps the glow but stops the drift.
-    if (MediaQuery.disableAnimationsOf(context)) {
-      _drift.stop();
-    } else if (!_drift.isAnimating) {
-      _drift.repeat(reverse: true);
-    }
-  }
-
-  @override
-  void dispose() {
-    _drift.dispose();
-    super.dispose();
-  }
 
   @override
   Widget build(BuildContext context) {
     final top = MediaQuery.paddingOf(context).top;
-    return LayoutBuilder(builder: (context, box) {
-      final room = math.max(0.0, box.maxHeight - top - _barH);
-      return Stack(fit: StackFit.expand, children: [
-        RepaintBoundary(child: CustomPaint(painter: _GlowPainter(widget.palette, _drift))),
-        Positioned(
-          top: top,
-          left: 0,
-          right: 0,
-          height: room,
-          child: ClipRect(
-            child: OverflowBox(
-              alignment: Alignment.bottomCenter,
-              minHeight: _headerH,
-              maxHeight: _headerH,
-              child: Opacity(opacity: Curves.easeIn.transform((room / _headerH).clamp(0.0, 1.0)), child: widget.child),
+    return GlowBackdrop(
+      palette: palette,
+      child: LayoutBuilder(builder: (context, box) {
+        final room = math.max(0.0, box.maxHeight - top - _barH);
+        return Stack(fit: StackFit.expand, children: [
+          Positioned(
+            top: top,
+            left: 0,
+            right: 0,
+            height: room,
+            child: ClipRect(
+              child: OverflowBox(
+                alignment: Alignment.bottomCenter,
+                minHeight: _headerH,
+                maxHeight: _headerH,
+                child: Opacity(opacity: Curves.easeIn.transform((room / _headerH).clamp(0.0, 1.0)), child: child),
+              ),
             ),
           ),
-        ),
-      ]);
-    });
-  }
-}
-
-class _GlowPainter extends CustomPainter {
-  _GlowPainter(this.p, this.drift) : super(repaint: drift);
-  final _Palette p;
-  final Animation<double> drift;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final rect = Offset.zero & size;
-    canvas.clipRect(rect); // the glows are bigger than the bar; don't tint the page scrolling under it
-    canvas.drawRect(
-      rect,
-      Paint()
-        ..shader = LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [p.top, p.bottom])
-            .createShader(rect),
+        ]);
+      }),
     );
-    final t = Curves.easeInOut.transform(drift.value);
-    final w = size.width;
-    _glow(canvas, Offset(w * (0.12 + 0.22 * t), 70 + 30 * t), w * 0.6, p.glow.withValues(alpha: 0.38));
-    _glow(canvas, Offset(w * (0.98 - 0.18 * t), 40 + 60 * (1 - t)), w * 0.5, p.warm.withValues(alpha: 0.32));
   }
-
-  void _glow(Canvas canvas, Offset centre, double radius, Color color) => canvas.drawCircle(
-        centre,
-        radius,
-        Paint()
-          ..shader = RadialGradient(colors: [color, color.withValues(alpha: 0)])
-              .createShader(Rect.fromCircle(center: centre, radius: radius)),
-      );
-
-  @override
-  bool shouldRepaint(_GlowPainter old) => old.p != p;
 }
 
 class _Header extends StatelessWidget {
   const _Header({required this.drone, required this.palette});
   final bool drone;
-  final _Palette palette;
+  final GlowPalette palette;
 
   @override
   Widget build(BuildContext context) {
@@ -390,14 +322,13 @@ class _SearchField extends StatefulWidget {
 }
 
 class _SearchFieldState extends State<_SearchField> {
-  static const _terms = ['kurta', 'candle', 'kajal', 'linen shirt', 'lip tint', 'cushion'];
   late final Timer _timer;
   int _i = 0;
 
   @override
   void initState() {
     super.initState();
-    _timer = Timer.periodic(const Duration(milliseconds: 2600), (_) => setState(() => _i = (_i + 1) % _terms.length));
+    _timer = Timer.periodic(const Duration(milliseconds: 2600), (_) => setState(() => _i++));
   }
 
   @override
@@ -411,6 +342,7 @@ class _SearchFieldState extends State<_SearchField> {
     final c = context.colors;
     final hint = context.text.bodyMedium?.copyWith(color: c.muted);
     final radius = BorderRadius.circular(16);
+    final terms = app.words('search_hints', const ['kurta', 'candle', 'kajal', 'linen shirt', 'lip tint', 'cushion']);
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
       child: DecoratedBox(
@@ -445,7 +377,7 @@ class _SearchFieldState extends State<_SearchField> {
                         ),
                         layoutBuilder: (current, previous) =>
                             Stack(alignment: Alignment.centerLeft, children: [...previous, ?current]),
-                        child: Text('"${_terms[_i]}"', key: ValueKey(_i), style: hint),
+                        child: Text('"${terms[_i % terms.length]}"', key: ValueKey(_i), style: hint),
                       ),
                     ),
                   ),
@@ -900,7 +832,8 @@ class _SearchScreenState extends State<SearchScreen> {
                 const SectionLabel('Popular in Pune'),
                 const SizedBox(height: 10),
                 Wrap(spacing: 8, runSpacing: 8, children: [
-                  for (final t in ['kurta', 'party top', 'linen', 'lip tint', 'sunscreen', 'candle', 'cushion', 'kajal', 'shirt'])
+                  for (final t in app.words('popular_searches',
+                      const ['kurta', 'party top', 'linen', 'lip tint', 'sunscreen', 'candle', 'cushion', 'kajal', 'shirt']))
                     ActionChip(label: Text(t), onPressed: () => _use(t)),
                 ]),
               ])

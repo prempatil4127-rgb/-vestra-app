@@ -22,6 +22,17 @@ const [cushion] = await sql(`select s.id from skus s join products p on p.id = s
                              where p.title = 'Hand-block Print Cushion Cover' and s.colour = 'Indigo'`)
 let order
 
+test('ops edit the search words customers see; a bad list is refused', async () => {
+  assert.equal((await asha('me')).settings.search_hints[0], 'kurta')
+  await admin('ops_set_config', { p_key: 'search_hints', p_value: ['saree', 'linen shirt'] })
+  assert.deepEqual((await asha('me')).settings.search_hints, ['saree', 'linen shirt'])
+  await fails(admin('ops_set_config', { p_key: 'popular_searches', p_value: 42 }), 'BAD_WORDS')
+  await fails(admin('ops_set_config', { p_key: 'popular_searches', p_value: [] }), 'BAD_WORDS')
+  await fails(admin('ops_set_config', { p_key: 'popular_searches', p_value: ['kurta', ' '] }), 'BAD_WORDS')
+  await fails(asha('ops_set_config', { p_key: 'search_hints', p_value: ['hacked'] }), 'NOT_ALLOWED')
+  assert.equal((await asha('me')).settings.popular_searches.length, 9, 'refused lists leave the old one in place')
+})
+
 test('home has banners, sections with pictures, and the coupons this customer can use', async () => {
   const front = await asha('storefront')
   assert.equal(front.offers.length, 6)

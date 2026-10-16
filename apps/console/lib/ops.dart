@@ -1436,6 +1436,8 @@ class _SupportState extends State<_Support> {
 // Settings -------------------------------------------------------------------
 
 const _settingHelp = {
+  'search_hints': 'Example words the customer app\'s search box cycles through ("Search "kurta"")',
+  'popular_searches': '"Popular in Pune" words shown on the customer app\'s search screen',
   'drone_enabled': 'Turn drone delivery on or off everywhere',
   'drone_fee': 'Drone delivery fee in paise',
   'try_at_door_wait_min': 'Minutes a rider waits for try-on',
@@ -1474,22 +1476,36 @@ class _Settings extends StatelessWidget {
                     SizedBox(width: 340, child: Text(_settingHelp[r['key']] ?? '', style: context.text.bodySmall)),
                   ),
                   DataCell(
-                    Text(jsonEncode(r['value']), style: mono(context)),
+                    // Word lists read and edit as plain words; everything else as JSON.
+                    SizedBox(
+                      width: 320,
+                      child: Text(
+                        r['value'] is List ? (r['value'] as List).join(', ') : jsonEncode(r['value']),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: mono(context),
+                      ),
+                    ),
                     showEditIcon: true,
                     onTap: () async {
+                      final list = r['value'] is List;
                       final v = await askText(
                         context,
                         r['key'] as String,
-                        initial: jsonEncode(r['value']),
-                        hint: 'JSON value, e.g. 25, true or "text"',
+                        initial: list ? (r['value'] as List).join(', ') : jsonEncode(r['value']),
+                        hint: list ? 'Words separated by commas, e.g. kurta, linen shirt, candle' : 'JSON value, e.g. 25, true or "text"',
                       );
                       if (v == null || !context.mounted) return;
                       final dynamic parsed;
-                      try {
-                        parsed = jsonDecode(v);
-                      } catch (_) {
-                        showNote(context, 'That isn\'t valid. Numbers stay as 25, words need quotes like "manual".');
-                        return;
+                      if (list) {
+                        parsed = [for (final w in v.split(',')) if (w.trim().isNotEmpty) w.trim()];
+                      } else {
+                        try {
+                          parsed = jsonDecode(v);
+                        } catch (_) {
+                          showNote(context, 'That isn\'t valid. Numbers stay as 25, words need quotes like "manual".');
+                          return;
+                        }
                       }
                       await attempt(context, () => api('ops_set_config', {'p_key': r['key'], 'p_value': parsed}));
                       await reload();
