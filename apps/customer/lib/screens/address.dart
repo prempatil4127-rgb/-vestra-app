@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
@@ -275,6 +276,143 @@ class _ServiceBanner extends StatelessWidget {
       ),
     );
   }
+}
+
+bool _askedForLocation = false;
+
+/// Once per app launch: if the phone's location is off, or Vestra may not use it, explain why it helps and offer to
+/// turn it on, or to pick a saved address instead.
+Future<void> checkLocationAccess(BuildContext context) async {
+  if (kIsWeb || _askedForLocation) return; // shortcut: browsers ask for location themselves when the map needs it
+  _askedForLocation = true;
+  final bool serviceOn;
+  final LocationPermission permission;
+  try {
+    serviceOn = await Geolocator.isLocationServiceEnabled();
+    permission = await Geolocator.checkPermission();
+  } catch (_) {
+    return; // no location support on this device
+  }
+  final allowed = permission == LocationPermission.always || permission == LocationPermission.whileInUse;
+  if ((serviceOn && allowed) || !context.mounted) return;
+  await showDialog<void>(
+    context: context,
+    builder: (_) => _LocationDialog(serviceOn: serviceOn, permission: permission, onManual: () => showAddressSheet(context)),
+  );
+}
+
+class _LocationDialog extends StatelessWidget {
+  const _LocationDialog({required this.serviceOn, required this.permission, required this.onManual});
+  final bool serviceOn;
+  final LocationPermission permission;
+  final VoidCallback onManual;
+
+  Future<void> _enable(BuildContext context) async {
+    Navigator.pop(context);
+    if (!serviceOn) {
+      await Geolocator.openLocationSettings();
+    } else if (permission == LocationPermission.deniedForever) {
+      await Geolocator.openAppSettings(); // Android won't ask again; the switch is in the app's settings
+    } else {
+      await Geolocator.requestPermission();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Dialog(
+      backgroundColor: c.surface,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      clipBehavior: Clip.antiAlias,
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(24, 28, 24, 22),
+          child: Column(children: [
+            const _LocationOffIcon(),
+            const SizedBox(height: 18),
+            Text(serviceOn ? 'Location permission not enabled' : 'Device location is off',
+                textAlign: TextAlign.center, style: context.text.titleLarge),
+            const SizedBox(height: 8),
+            Text(
+              serviceOn
+                  ? 'Please enable location permission for a better delivery experience'
+                  : 'Please turn on device location for a better delivery experience',
+              textAlign: TextAlign.center,
+              style: context.text.bodyMedium?.copyWith(color: c.muted),
+            ),
+          ]),
+        ),
+        Divider(height: 1, color: c.line),
+        _DialogAction(label: 'Enable device location', colour: c.ok, onTap: () => _enable(context)),
+        Divider(height: 1, color: c.line),
+        _DialogAction(
+          label: 'Select location manually',
+          colour: c.ink,
+          onTap: () {
+            Navigator.pop(context);
+            onManual();
+          },
+        ),
+      ]),
+    );
+  }
+}
+
+/// A location pin struck through in red, popping in when the dialog opens.
+class _LocationOffIcon extends StatelessWidget {
+  const _LocationOffIcon();
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0.6, end: 1),
+      duration: const Duration(milliseconds: 600),
+      curve: Curves.elasticOut,
+      builder: (_, scale, child) => Transform.scale(scale: scale, child: child),
+      child: Container(
+        width: 104,
+        height: 104,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: c.danger.withValues(alpha: 0.08),
+          boxShadow: [BoxShadow(color: c.danger.withValues(alpha: 0.18), blurRadius: 24)],
+        ),
+        child: Stack(alignment: Alignment.center, children: [
+          Icon(Icons.location_on_outlined, size: 64, color: c.ink),
+          Transform.rotate(
+            angle: -0.785, // 45° from top right to bottom left
+            child: Container(
+              width: 11,
+              height: 86,
+              decoration: BoxDecoration(
+                color: c.danger,
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(color: c.surface, width: 2.5), // cuts the pin cleanly where they cross
+              ),
+            ),
+          ),
+        ]),
+      ),
+    );
+  }
+}
+
+class _DialogAction extends StatelessWidget {
+  const _DialogAction({required this.label, required this.colour, required this.onTap});
+  final String label;
+  final Color colour;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+          child: Center(child: Text(label, style: context.text.titleSmall?.copyWith(color: colour))),
+        ),
+      );
 }
 
 /// Saved addresses, to switch where the order goes.

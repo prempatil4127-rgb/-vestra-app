@@ -44,6 +44,12 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Json? get _current => app.sections.where((s) => s['slug'] == _section).firstOrNull;
 
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => checkLocationAccess(context));
+  }
+
   Future<List<Json>> _load() async => asList(await api('browse', {
         'p_store': app.storeId,
         'p_category': _section,
@@ -900,6 +906,7 @@ class _SearchScreenState extends State<SearchScreen> {
               ])
             : Live<List<Json>>(
                 key: ValueKey(_term),
+                loadingLabel: 'Searching for "$_term"…',
                 load: () async => asList(await api('browse', {'p_store': app.storeId, 'p_query': _term, 'p_limit': 60})),
                 builder: (context, products, _) => products.isEmpty
                     ? MessagePanel(

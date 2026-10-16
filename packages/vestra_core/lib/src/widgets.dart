@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
@@ -221,10 +222,197 @@ class PriceTag extends StatelessWidget {
   }
 }
 
-class Loader extends StatelessWidget {
-  const Loader({super.key});
+/// Three glowing dots that rise in turn, with an optional line under them ("Searching for kurta…").
+class Loader extends StatefulWidget {
+  const Loader({super.key, this.label});
+  final String? label;
+
   @override
-  Widget build(BuildContext context) => const Center(child: CircularProgressIndicator(strokeWidth: 3));
+  State<Loader> createState() => _LoaderState();
+}
+
+class _LoaderState extends State<Loader> with SingleTickerProviderStateMixin {
+  late final _t = AnimationController(vsync: this, duration: const Duration(milliseconds: 1100))..repeat();
+
+  @override
+  void dispose() {
+    _t.dispose();
+    super.dispose();
+  }
+
+  Widget _dot(Color colour, int i) {
+    // Each dot rises and brightens during its half of the cycle, a beat after the one before it.
+    final phase = (_t.value - i * 0.16) % 1.0;
+    final lift = math.sin(math.pi * (phase / 0.5).clamp(0.0, 1.0));
+    return Transform.translate(
+      offset: Offset(0, -8 * lift),
+      child: Container(
+        width: 12,
+        height: 12,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: colour.withValues(alpha: 0.45 + 0.55 * lift),
+          boxShadow: [BoxShadow(color: colour.withValues(alpha: 0.45 * lift), blurRadius: 10)],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Center(
+      child: Semantics(
+        label: widget.label ?? 'Loading',
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          SizedBox(
+            width: 60,
+            height: 24,
+            child: AnimatedBuilder(
+              animation: _t,
+              builder: (_, _) => Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [for (var i = 0; i < 3; i++) _dot(c.accent, i)],
+              ),
+            ),
+          ),
+          if (widget.label != null) ...[
+            const SizedBox(height: 14),
+            ExcludeSemantics(child: Text(widget.label!, textAlign: TextAlign.center, style: context.text.bodySmall)),
+          ],
+        ]),
+      ),
+    );
+  }
+}
+
+/// What a screen shows when it couldn't load. Offline, it shows a pulsing "no signal" and tries again by itself every
+/// few seconds, so the screen comes back on its own when the internet does.
+class RetryPanel extends StatefulWidget {
+  const RetryPanel({super.key, required this.error, required this.onRetry});
+  final Object error;
+  final Future<void> Function() onRetry;
+
+  @override
+  State<RetryPanel> createState() => _RetryPanelState();
+}
+
+class _RetryPanelState extends State<RetryPanel> with TickerProviderStateMixin {
+  static const _every = 5;
+  late final _spin = AnimationController(vsync: this, duration: const Duration(milliseconds: 800));
+  late final _pulse = AnimationController(vsync: this, duration: const Duration(milliseconds: 1600));
+  Timer? _tick;
+  int _wait = _every;
+  bool _busy = false;
+
+  bool get _offline => widget.error is ApiException && (widget.error as ApiException).code == 'NETWORK';
+
+  @override
+  void initState() {
+    super.initState();
+    _tick = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!_offline || _busy) return;
+      _wait <= 1 ? _retry() : setState(() => _wait--);
+    });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _pulse.stop();
+    } else if (!_pulse.isAnimating) {
+      _pulse.repeat();
+    }
+  }
+
+  @override
+  void dispose() {
+    _tick?.cancel();
+    _spin.dispose();
+    _pulse.dispose();
+    super.dispose();
+  }
+
+  Future<void> _retry() async {
+    setState(() => _busy = true);
+    _spin.repeat();
+    await widget.onRetry(); // On success the screen replaces this panel.
+    if (!mounted) return;
+    _spin.stop();
+    setState(() {
+      _busy = false;
+      _wait = _every;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final colour = _offline ? c.accent : c.warn;
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 12), // fits the 320 px slots on home
+
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 360),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            SizedBox(
+              width: 120,
+              height: 120,
+              child: AnimatedBuilder(
+                animation: _pulse,
+                builder: (_, _) => Stack(alignment: Alignment.center, children: [
+                  // Two rings spread out from the icon, half a beat apart.
+                  for (final shift in [0.0, 0.5])
+                    Builder(builder: (_) {
+                      final t = (_pulse.value + shift) % 1.0;
+                      return Container(
+                        width: 56 + 64 * t,
+                        height: 56 + 64 * t,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          border: Border.all(color: colour.withValues(alpha: 0.5 * (1 - t)), width: 2),
+                        ),
+                      );
+                    }),
+                  Container(
+                    width: 64,
+                    height: 64,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: colour.withValues(alpha: 0.12),
+                      boxShadow: [BoxShadow(color: colour.withValues(alpha: 0.25), blurRadius: 18)],
+                    ),
+                    child: Icon(_offline ? Icons.wifi_off_rounded : Icons.cloud_off_rounded, size: 30, color: colour),
+                  ),
+                ]),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Text(_offline ? 'You\'re offline' : 'Couldn\'t load this', textAlign: TextAlign.center, style: context.text.titleLarge),
+            const SizedBox(height: 6),
+            Text(
+              _offline
+                  ? (_busy ? 'Trying to reconnect…' : 'Check your internet. Trying again in $_wait s.')
+                  : widget.error is ApiException
+                      ? (widget.error as ApiException).message
+                      : 'Something went wrong. Please try again.',
+              textAlign: TextAlign.center,
+              style: context.text.bodyMedium?.copyWith(color: c.muted),
+            ),
+            const SizedBox(height: 18),
+            OutlinedButton.icon(
+              onPressed: _busy ? null : _retry,
+              icon: RotationTransition(turns: _spin, child: const Icon(Icons.refresh_rounded)),
+              label: Text(_busy ? 'Retrying' : 'Try again'),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
 }
 
 class MessagePanel extends StatelessWidget {
@@ -262,10 +450,13 @@ class MessagePanel extends StatelessWidget {
 /// Loads data and rebuilds with it. With [every], it reloads on a timer (live screens like tracking).
 /// Keeps showing the last good data while reloading; shows a retry panel only if the first load fails.
 class Live<T> extends StatefulWidget {
-  const Live({super.key, required this.load, required this.builder, this.every, this.wrap});
+  const Live({super.key, required this.load, required this.builder, this.every, this.wrap, this.loadingLabel});
   final Future<T> Function() load;
   final Widget Function(BuildContext context, T data, Future<void> Function() reload) builder;
   final Duration? every;
+
+  /// A line under the loading animation, e.g. 'Searching for "kurta"…'.
+  final String? loadingLabel;
 
   /// Wraps the loading and error states, e.g. in a SliverToBoxAdapter when Live sits in a scroll view.
   final Widget Function(Widget child)? wrap;
@@ -311,19 +502,8 @@ class _LiveState<T> extends State<Live<T>> {
   Widget build(BuildContext context) {
     if (_loaded) return widget.builder(context, _data as T, reload);
     final wrap = widget.wrap ?? (Widget w) => w;
-    if (_error != null) {
-      return wrap(MessagePanel(
-        icon: Icons.wifi_off_rounded,
-        title: 'Couldn\'t load this',
-        body: _error is ApiException ? (_error as ApiException).message : null,
-        action: 'Try again',
-        onAction: () {
-          setState(() => _error = null);
-          reload();
-        },
-      ));
-    }
-    return wrap(const Loader());
+    if (_error != null) return wrap(RetryPanel(error: _error!, onRetry: reload));
+    return wrap(Loader(label: widget.loadingLabel));
   }
 }
 
