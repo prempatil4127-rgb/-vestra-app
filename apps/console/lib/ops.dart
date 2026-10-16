@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:vestra_core/vestra_core.dart';
 
+import 'coverage.dart';
 import 'express.dart';
 import 'sla.dart';
 import 'storefront.dart';
@@ -25,6 +26,7 @@ List<ConsolePage> opsPages({required bool admin}) => [
   ConsolePage('Riders', Icons.two_wheeler_rounded, (_) => const _Riders()),
   ConsolePage('Stores', Icons.store_mall_directory_outlined, (_) => const _Stores()),
   ConsolePage('Zones', Icons.map_outlined, (_) => const _Zones()),
+  ConsolePage('Coverage planner', Icons.grid_on_rounded, (_) => const CoveragePage()),
   ConsolePage('Payouts', Icons.account_balance_outlined, (_) => const _Payouts()),
   ConsolePage('Settings', Icons.tune_rounded, (_) => const _Settings()),
   if (admin) ConsolePage('Team', Icons.badge_outlined, (_) => const _Team()),
@@ -944,7 +946,9 @@ class _ZonesState extends State<_Zones> {
       final all = [for (final z in zones) ...ring(z)];
       return PageFrame(
         title: 'Delivery zones',
-        subtitle: 'Each zone is a circle around its store, with its own fee and promised time.',
+        subtitle:
+            'Each zone is the area a store delivers to, with its own fee and promised time. '
+            'Draw areas street by street in the Coverage planner.',
         actions: [
           FilledButton.icon(
             style: FilledButton.styleFrom(minimumSize: const Size(120, 44)),

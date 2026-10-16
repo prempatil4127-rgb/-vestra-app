@@ -238,3 +238,21 @@ insert into zones (store_id, name, area, delivery_fee, free_delivery_above, ride
 select id, case code when 'PNQ-BAN-01' then 'Baner outer ring' else 'Hinjewadi outer ring' end,
        st_buffer(location, 5000)::geography, 3900, 99900, case code when 'PNQ-BAN-01' then 22 else 24 end, 50
 from stores;
+
+-- Sample demand for the coverage planner's heatmap: 1,200 made-up customers with a saved address each,
+-- clustered around Pune neighbourhoods (some beyond today's zones). Numbers 917000000001… are not real people.
+select setseed(0.42);
+with hubs (lat, lng, km, n) as (values
+  (18.5590, 73.7868, 1.2, 220), (18.5770, 73.7740, 0.9, 130), (18.5580, 73.8075, 1.0, 140), (18.5990, 73.7620, 1.1, 160),
+  (18.5915, 73.7390, 0.9, 120), (18.5980, 73.8000, 0.9, 110), (18.5380, 73.7920, 0.7, 60), (18.5074, 73.8077, 1.2, 120),
+  (18.5679, 73.9143, 0.9, 80), (18.5515, 73.9348, 0.8, 60)),
+people as (
+  select row_number() over () as i, h.lat, h.lng, h.km
+  from hubs h cross join lateral generate_series(1, h.n)),
+users as (
+  insert into auth.users (phone) select '9170' || lpad(i::text, 8, '0') from people returning id, phone)
+insert into addresses (user_id, label, flat, location, is_default)
+select u.id, 'Home', 'Sample', st_setsrid(st_makepoint(
+         p.lng + p.km / 105.0 * sqrt(-2 * ln(1 - random())) * cos(2 * pi() * random()),
+         p.lat + p.km / 111.0 * sqrt(-2 * ln(1 - random())) * sin(2 * pi() * random())), 4326)::geography, true
+from users u join people p on '9170' || lpad(p.i::text, 8, '0') = u.phone;
