@@ -36,6 +36,10 @@ class _ShellState extends State<Shell> {
             backgroundColor: c.surface,
             selectedIndex: _index,
             onDestinationSelected: (i) => setState(() => _index = i),
+            // 20+ pages don't fit a laptop screen: the pages scroll, the wordmark and sign-out stay put.
+            scrollable: true,
+            leadingAtTop: true,
+            trailingAtBottom: true,
             leading: Padding(
               padding: const EdgeInsets.fromLTRB(8, 12, 8, 20),
               child: wide
@@ -52,20 +56,15 @@ class _ShellState extends State<Shell> {
                     )
                   : const Wordmark(size: 20),
             ),
-            trailing: Expanded(
-              child: Align(
-                alignment: Alignment.bottomCenter,
-                child: Padding(
-                  padding: const EdgeInsets.only(bottom: 16),
-                  child: wide
-                      ? TextButton.icon(
-                          onPressed: signOut,
-                          icon: const Icon(Icons.logout_rounded),
-                          label: Text(widget.me['full_name'] as String? ?? 'Sign out'),
-                        )
-                      : IconButton(tooltip: 'Sign out', onPressed: signOut, icon: const Icon(Icons.logout_rounded)),
-                ),
-              ),
+            trailing: Padding(
+              padding: const EdgeInsets.only(bottom: 16),
+              child: wide
+                  ? TextButton.icon(
+                      onPressed: signOut,
+                      icon: const Icon(Icons.logout_rounded),
+                      label: Text(widget.me['full_name'] as String? ?? 'Sign out'),
+                    )
+                  : IconButton(tooltip: 'Sign out', onPressed: signOut, icon: const Icon(Icons.logout_rounded)),
             ),
             destinations: [
               for (final p in widget.pages) NavigationRailDestination(icon: Icon(p.icon), label: Text(p.label)),
