@@ -37,13 +37,20 @@ bool isApparel(String? categorySlug) => RegExp(r'^(women|men)-').hasMatch(catego
 void openProduct(BuildContext context, String id) =>
     Navigator.push(context, MaterialPageRoute(builder: (_) => ProductScreen(id: id)));
 
-/// Opens the category page for a section ("women") or one of its categories ("women-dresses").
+/// Opens the category page for a section ("women"), one of its categories ("women-dresses") or a sub-category
+/// ("women-dresses-maxi").
 void openCategory(BuildContext context, String slug) {
   for (final s in app.sections) {
-    if (s['slug'] == slug || asList(s['children']).any((k) => k['slug'] == slug)) {
-      Navigator.push(context,
-          MaterialPageRoute(builder: (_) => CategoryScreen(section: s, initial: s['slug'] == slug ? null : slug)));
-      return;
+    for (final k in [s, ...asList(s['children'])]) {
+      final inside = k == s ? null : asList(k['children']).where((g) => g['slug'] == slug).firstOrNull;
+      if (k['slug'] == slug || inside != null) {
+        Navigator.push(
+            context,
+            MaterialPageRoute(
+                builder: (_) =>
+                    CategoryScreen(section: s, initial: k == s ? null : k['slug'] as String, sub: inside?['slug'] as String?)));
+        return;
+      }
     }
   }
 }
@@ -530,9 +537,11 @@ class ProductRail extends StatelessWidget {
 
 /// Blinkit-style category page: the section's categories down the left, products on the right.
 class CategoryScreen extends StatefulWidget {
-  const CategoryScreen({super.key, required this.section, this.initial});
+  const CategoryScreen({super.key, required this.section, this.initial, this.sub});
   final Json section;
   final String? initial;
+  /// A sub-category of [initial] to open on.
+  final String? sub;
 
   @override
   State<CategoryScreen> createState() => _CategoryScreenState();
@@ -540,6 +549,7 @@ class CategoryScreen extends StatefulWidget {
 
 class _CategoryScreenState extends State<CategoryScreen> {
   late String _slug = widget.initial ?? widget.section['slug'] as String;
+  late String? _sub = widget.sub;
 
   @override
   Widget build(BuildContext context) {
@@ -549,6 +559,7 @@ class _CategoryScreenState extends State<CategoryScreen> {
       {...s, 'name': 'All'},
       ...asList(s['children']),
     ];
+    final subs = asList(asList(s['children']).where((k) => k['slug'] == _slug).firstOrNull?['children']);
     return Scaffold(
       appBar: AppBar(
         title: Text(s['name'] as String),
@@ -569,24 +580,49 @@ class _CategoryScreenState extends State<CategoryScreen> {
               _RailItem(
                 category: e,
                 selected: e['slug'] == _slug,
-                onTap: () => setState(() => _slug = e['slug'] as String),
+                onTap: () => setState(() {
+                  _slug = e['slug'] as String;
+                  _sub = null;
+                }),
               ),
           ]),
         ),
         VerticalDivider(width: 1, color: c.line),
         Expanded(
-          child: Live<List<Json>>(
-            key: ValueKey(_slug),
-            load: () async => asList(await api('browse', {'p_store': app.storeId, 'p_category': _slug, 'p_limit': 60})),
-            builder: (context, products, _) => products.isEmpty
-                ? const MessagePanel(icon: Icons.checkroom_rounded, title: 'Nothing here yet', body: 'New pieces arrive every week.')
-                : GridView.builder(
-                    padding: const EdgeInsets.fromLTRB(10, 10, 10, 24),
-                    gridDelegate: productGridDelegate,
-                    itemCount: products.length,
-                    itemBuilder: (context, i) => ProductCard(product: products[i]),
-                  ),
-          ),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            // Sub-categories of the picked category, e.g. Maxi / Midi / Mini under Dresses.
+            if (subs.isNotEmpty)
+              SizedBox(
+                height: 52,
+                child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.fromLTRB(10, 10, 10, 4), children: [
+                  for (final g in [null, ...subs])
+                    Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: ChoiceChip(
+                        label: Text(g == null ? 'All' : g['name'] as String),
+                        selected: _sub == g?['slug'],
+                        onSelected: (_) => setState(() => _sub = g?['slug'] as String?),
+                      ),
+                    ),
+                ]),
+              ),
+            Expanded(
+              child: Live<List<Json>>(
+                key: ValueKey(_sub ?? _slug),
+                load: () async =>
+                    asList(await api('browse', {'p_store': app.storeId, 'p_category': _sub ?? _slug, 'p_limit': 60})),
+                builder: (context, products, _) => products.isEmpty
+                    ? const MessagePanel(
+                        icon: Icons.checkroom_rounded, title: 'Nothing here yet', body: 'New pieces arrive every week.')
+                    : GridView.builder(
+                        padding: const EdgeInsets.fromLTRB(10, 10, 10, 24),
+                        gridDelegate: productGridDelegate,
+                        itemCount: products.length,
+                        itemBuilder: (context, i) => ProductCard(product: products[i]),
+                      ),
+              ),
+            ),
+          ]),
         ),
       ]),
     );

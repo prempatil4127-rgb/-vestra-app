@@ -36,7 +36,7 @@ test('ops edit the search words customers see; a bad list is refused', async () 
 test('home has banners, sections with pictures, and the coupons this customer can use', async () => {
   const front = await asha('storefront')
   assert.equal(front.offers.length, 6)
-  assert.deepEqual(front.categories.map((c) => c.slug), ['women', 'men', 'beauty', 'home'])
+  assert.deepEqual(front.categories.map((c) => c.slug), ['women', 'men', 'beauty', 'home'], 'only groups with live products')
   assert.ok(front.categories.every((c) => c.image && c.children.every((k) => k.image)), 'every category has a picture')
   assert.deepEqual(front.coupons.map((c) => c.code), ['WELCOME100', 'PUNE20'])
   const decor = await asha('browse', { p_store: address.store_id, p_category: 'home' })
@@ -94,9 +94,9 @@ test('ops manage coupons, banners and categories', async () => {
   await admin('ops_save_offer', { p: { ...diwali, is_active: false } })
   assert.ok(!(await ravi('storefront')).offers.some((o) => o.title === 'Diwali decor'))
 
-  const tree = await admin('ops_save_category', { p: { name: 'Wall Art', parent_slug: 'home' } })
-  assert.ok(tree.find((c) => c.slug === 'home').children.some((k) => k.slug === 'home-wall-art'))
-  await fails(admin('ops_save_category', { p: { name: 'Wall art', parent_slug: 'home' } }), 'DUPLICATE_CATEGORY')
+  const tree = await admin('ops_save_category', { p: { name: 'Festive Torans', parent_slug: 'home' } })
+  assert.ok(tree.find((c) => c.slug === 'home').children.some((k) => k.slug === 'home-festive-torans'))
+  await fails(admin('ops_save_category', { p: { name: 'Festive torans', parent_slug: 'home' } }), 'DUPLICATE_CATEGORY')
   await fails(brand('ops_save_category', { p: { name: 'Toys' } }), 'NOT_ALLOWED')
 })
 

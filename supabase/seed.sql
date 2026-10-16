@@ -278,3 +278,22 @@ from generate_series((now() at time zone 'Asia/Kolkata')::date, (now() at time z
 insert into rider_incentives (name, kind, starts_at, ends_at, target_orders, amount)
 values ('40 deliveries this week', 'target', date_trunc('week', now() at time zone 'Asia/Kolkata') at time zone 'Asia/Kolkata',
         (date_trunc('week', now() at time zone 'Asia/Kolkata') + interval '7 days') at time zone 'Asia/Kolkata', 40, 60000);
+
+-- Sample products sit in sub-categories where one fits, so the catalog's third level has something in it.
+update products p set category_id = c.id
+from (values ('Satin Slip Dress', 'women-dresses-midi'), ('Tiered Midi Dress', 'women-dresses-midi'),
+             ('Chikankari Cotton Kurti', 'women-kurtas-kurtis'), ('Mirror-work Kurta Set', 'women-kurtas-sets'),
+             ('Sequin Party Top', 'women-tops-blouses'), ('Wide-leg Linen Trousers', 'women-bottoms-trousers'),
+             ('Cargo Wide-leg Pants', 'women-bottoms-cargos'), ('Oversized Graphic Tee', 'men-tees-oversized'),
+             ('Pima Cotton Crew Tee', 'men-tees-round'), ('Oxford Button-down Shirt', 'men-shirts-casual'),
+             ('Boxy Resort Shirt', 'men-shirts-printed'), ('Linen Short Kurta', 'men-kurtas-kurtas'),
+             ('Relaxed Cargo Joggers', 'men-bottoms-joggers'), ('Stretch Chinos', 'men-bottoms-chinos'),
+             ('Matte Lip Tint', 'beauty-lips-tint'), ('Smudge-proof Kajal', 'beauty-eyes-liner'),
+             ('Liquid Eyeliner', 'beauty-eyes-liner'), ('Glitter Eyeshadow Stick', 'beauty-eyes-shadow'),
+             ('Sunscreen Gel SPF 50', 'beauty-skin-sunscreen'), ('Vitamin C Serum', 'beauty-skin-serum'),
+             ('Hand-block Print Cushion Cover', 'home-furnishing-cushions'), ('Handloom Cotton Throw', 'home-furnishing-throws'),
+             ('Sandalwood Soy Candle', 'home-fragrance-candles'), ('Mogra Reed Diffuser', 'home-fragrance-diffusers'),
+             ('Terracotta Bud Vase Set', 'home-accents-vases'), ('Brass Diya Pair', 'home-lighting-diyas'),
+             ('Ceramic Planter', 'home-plants'), ('Macramé Wall Hanging', 'home-wall-art')) as m(title, slug)
+join categories c on c.slug = m.slug
+where p.title = m.title;

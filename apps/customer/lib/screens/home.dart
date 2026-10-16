@@ -890,22 +890,52 @@ class _SearchScreenState extends State<SearchScreen> {
                     ActionChip(label: Text(t), onPressed: () => _use(t)),
                 ]),
               ])
-            : Live<List<Json>>(
+            : Live<(List<Json>, List<Json>)>(
                 key: ValueKey(_term),
                 loadingLabel: 'Searching for "$_term"…',
-                load: () async => asList(await api('browse', {'p_store': app.storeId, 'p_query': _term, 'p_limit': 60})),
-                builder: (context, products, _) => products.isEmpty
-                    ? MessagePanel(
-                        icon: Icons.search_off_rounded,
-                        title: 'No matches for "$_term"',
-                        body: 'Try a simpler word like "dress" or "candle".',
-                      )
-                    : GridView.builder(
-                        padding: const EdgeInsets.all(16),
-                        gridDelegate: productGridDelegate,
-                        itemCount: products.length,
-                        itemBuilder: (context, i) => ProductCard(product: products[i]),
+                load: () async => (
+                  asList(await api('search_categories', {'p_query': _term})),
+                  asList(await api('browse', {'p_store': app.storeId, 'p_query': _term, 'p_limit': 60})),
+                ),
+                builder: (context, found, _) {
+                  final (categories, products) = found;
+                  return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    // Categories that match, e.g. "kurta" offers Women › Kurtas & suits and Men › Kurtas & ethnic.
+                    if (categories.isNotEmpty)
+                      SizedBox(
+                        height: 60,
+                        child: ListView(
+                            scrollDirection: Axis.horizontal,
+                            padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                            children: [
+                              for (final k in categories)
+                                Padding(
+                                  padding: const EdgeInsets.only(right: 8),
+                                  child: ActionChip(
+                                    avatar: const Icon(Icons.category_outlined, size: 16),
+                                    label: Text('${k['name']} · ${(k['path'] as String).split(' › ').first}'),
+                                    tooltip: '${k['path']} › ${k['name']}',
+                                    onPressed: () => openCategory(context, k['slug'] as String),
+                                  ),
+                                ),
+                            ]),
                       ),
+                    Expanded(
+                      child: products.isEmpty
+                          ? MessagePanel(
+                              icon: Icons.search_off_rounded,
+                              title: 'No matches for "$_term"',
+                              body: 'Try a simpler word like "dress" or "candle".',
+                            )
+                          : GridView.builder(
+                              padding: const EdgeInsets.all(16),
+                              gridDelegate: productGridDelegate,
+                              itemCount: products.length,
+                              itemBuilder: (context, i) => ProductCard(product: products[i]),
+                            ),
+                    ),
+                  ]);
+                },
               ),
       );
 }

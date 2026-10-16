@@ -86,7 +86,8 @@ test('browse, search and product detail show only sellable stock', async () => {
   assert.equal(all.length, 30, 'live products only (one is still in review)')
   assert.ok(all.every((p) => p.in_stock))
   assert.deepEqual((await asha('browse', { p_store: store, p_category: 'beauty' })).map((p) => p.category).sort(),
-    ['beauty-eyes', 'beauty-eyes', 'beauty-eyes', 'beauty-lips', 'beauty-skin', 'beauty-skin'])
+    ['beauty-eyes-liner', 'beauty-eyes-liner', 'beauty-eyes-shadow', 'beauty-lips-tint', 'beauty-skin-serum',
+     'beauty-skin-sunscreen'], 'sub-categories count under their catalog')
   const typo = await asha('browse', { p_store: store, p_query: 'kajall' })
   assert.equal(typo[0].title, 'Smudge-proof Kajal')
   assert.ok((await asha('browse', { p_store: store, p_query: 'party' })).length >= 5)
@@ -325,7 +326,7 @@ test('access rules keep each person to their own data', async () => {
 test('brand portal: bulk upload, review, approval and stock shipment', async () => {
   const bad = await brand('brand_bulk_import', { p_rows: [
     { title: 'Ok', category_slug: 'women-tops', size: 'M', colour: 'Red', mrp: '999', price: '799' },
-    { title: 'Ikat Wrap Skirt', category_slug: 'women-skirts', size: 'M', colour: 'Rust', mrp: '1299', price: '1499' },
+    { title: 'Ikat Wrap Skirt', category_slug: 'women-capes', size: 'M', colour: 'Rust', mrp: '1299', price: '1499' },
   ] })
   assert.equal(bad.ok, false)
   assert.deepEqual(bad.errors.map((e) => `${e.row}:${e.field}`), ['1:title', '2:category_slug', '2:price'])

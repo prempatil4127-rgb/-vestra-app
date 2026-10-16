@@ -18,7 +18,7 @@ test('production starts in production mode with safe defaults', async () => {
   const settings = (await customer('me')).settings
   assert.equal(settings.env, 'production')
   assert.equal(settings.drone_enabled, false, 'drones stay off until a partner is signed')
-  assert.deepEqual((await customer('categories_tree')).map((c) => c.slug), ['women', 'men', 'beauty', 'home'])
+  assert.deepEqual((await customer('categories_tree')).map((c) => c.slug), ['women', 'men', 'kids', 'beauty', 'home', 'footwear', 'accessories', 'jewellery'])
   assert.equal((await sql('select count(*)::int as n from products'))[0].n, 0, 'no sample products')
   await assert.rejects(customer('dev_pay', { p_order: '00000000-0000-0000-0000-000000000000' }), (e) => e.status === 404,
     'test-payment helpers are not installed')

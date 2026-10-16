@@ -12,6 +12,7 @@ import 'riders.dart';
 import 'sla.dart';
 import 'storefront.dart';
 import 'brand_account.dart';
+import 'catalog.dart';
 import 'ui.dart';
 
 List<ConsolePage> opsPages({required bool admin}) => [
@@ -22,6 +23,7 @@ List<ConsolePage> opsPages({required bool admin}) => [
   ConsolePage('Refunds', Icons.currency_rupee_rounded, (_) => const _Refunds()),
   ConsolePage('Offers & coupons', Icons.local_offer_outlined, (_) => const OffersPage()),
   ConsolePage('Categories', Icons.category_outlined, (_) => const CategoriesPage()),
+  ConsolePage('Catalogs', Icons.account_tree_outlined, (_) => const CatalogPage()),
   ConsolePage('Listings', Icons.fact_check_outlined, (_) => const _Listings()),
   ConsolePage('Express shelf', Icons.bolt_rounded, (_) => const ExpressPage()),
   ConsolePage('Brands', Icons.storefront_outlined, (_) => const _Brands()),
