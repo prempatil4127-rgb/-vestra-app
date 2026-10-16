@@ -8,8 +8,10 @@ import 'package:vestra_core/vestra_core.dart';
 
 import 'coverage.dart';
 import 'express.dart';
+import 'riders.dart';
 import 'sla.dart';
 import 'storefront.dart';
+import 'brand_account.dart';
 import 'ui.dart';
 
 List<ConsolePage> opsPages({required bool admin}) => [
@@ -24,6 +26,10 @@ List<ConsolePage> opsPages({required bool admin}) => [
   ConsolePage('Express shelf', Icons.bolt_rounded, (_) => const ExpressPage()),
   ConsolePage('Brands', Icons.storefront_outlined, (_) => const _Brands()),
   ConsolePage('Riders', Icons.two_wheeler_rounded, (_) => const _Riders()),
+  ConsolePage('Fleet map', Icons.share_location_rounded, (_) => const FleetPage()),
+  ConsolePage('Rider shifts', Icons.event_available_rounded, (_) => const ShiftsPage()),
+  ConsolePage('Rider incentives', Icons.local_fire_department_outlined, (_) => const IncentivesPage()),
+  ConsolePage('SOS desk', Icons.sos_rounded, (_) => const SosDeskPage()),
   ConsolePage('Stores', Icons.store_mall_directory_outlined, (_) => const _Stores()),
   ConsolePage('Zones', Icons.map_outlined, (_) => const _Zones()),
   ConsolePage('Coverage planner', Icons.grid_on_rounded, (_) => const CoveragePage()),
@@ -431,7 +437,7 @@ class _Brands extends StatelessWidget {
       title: 'Brands',
       children: [
         TableCard(
-          columns: const ['Brand', 'GSTIN', 'Commission', 'Live', 'In review', 'Status', ''],
+          columns: const ['Brand', 'GSTIN', 'Commission', 'Live', 'In review', 'Documents', 'Status', ''],
           rows: [
             for (final b in brands)
               DataRow(
@@ -458,6 +464,20 @@ class _Brands extends StatelessWidget {
                   ),
                   monoCell(context, '${b['live']}'),
                   monoCell(context, '${b['in_review']}'),
+                  DataCell(
+                    TextButton(
+                      style: TextButton.styleFrom(padding: EdgeInsets.zero, minimumSize: const Size(48, 36)),
+                      onPressed: () async {
+                        await showDialog<void>(context: context, builder: (_) => BrandReview(brandId: b['id'] as String));
+                        await reload();
+                      },
+                      child: Text(
+                        (b['docs_to_review'] as num) > 0
+                            ? 'Check ${b['docs_to_review']}'
+                            : '${b['docs_approved']}/${b['docs_required']}',
+                      ),
+                    ),
+                  ),
                   DataCell(_pill(context, b['status'] as String)),
                   DataCell(
                     PopupMenuButton<String>(
@@ -483,47 +503,126 @@ class _Brands extends StatelessWidget {
 
 // Riders ---------------------------------------------------------------------
 
-class _Riders extends StatelessWidget {
+class _Riders extends StatefulWidget {
   const _Riders();
 
   @override
-  Widget build(BuildContext context) => Live<List<Json>>(
+  State<_Riders> createState() => _RidersState();
+}
+
+/// Our own riders and 3PL partner riders, on separate tabs.
+class _RidersState extends State<_Riders> {
+  String _fleet = 'own';
+
+  @override
+  Widget build(BuildContext context) => Live<(List<Json>, List<Json>)>(
     every: const Duration(seconds: 20),
-    load: () async => asList(await api('ops_riders')),
-    builder: (context, riders, reload) => PageFrame(
-      title: 'Riders',
-      subtitle: 'New riders upload their documents in the Partner app. Review them here before their first order.',
-      children: [
-        TableCard(
-          columns: const ['Rider', 'Store', 'Vehicle', 'KYC', 'Documents', 'Online', 'Active order', ''],
-          rows: [
-            for (final r in riders)
-              DataRow(
-                cells: [
-                  DataCell(Text('${r['name'] ?? 'No name'}\n+${r['phone']}', style: context.text.bodySmall)),
-                  DataCell(Text(r['store'] as String? ?? '—')),
-                  monoCell(context, r['vehicle_no'] as String? ?? '—'),
-                  DataCell(_pill(context, r['kyc_status'] as String)),
-                  monoCell(context, '${r['docs_done']} of ${kycDocs.length}'),
-                  DataCell(
-                    Icon(Icons.circle, size: 12, color: r['online'] == true ? context.colors.ok : context.colors.line),
-                  ),
-                  monoCell(context, r['active_order'] as String? ?? '—'),
-                  DataCell(
-                    TextButton(
-                      onPressed: () async {
-                        await showDialog<void>(context: context, builder: (_) => _KycReview(userId: r['user_id'] as String));
-                        await reload();
-                      },
-                      child: Text(r['kyc_status'] == 'approved' ? 'Documents' : 'Review'),
+    load: () async => (asList(await api('ops_riders')), asList(await api('ops_rider_partners'))),
+    builder: (context, data, reload) {
+      final (all, partners) = data;
+      final own = _fleet == 'own';
+      final riders = all.where((r) => (r['fleet'] ?? 'own') == _fleet).toList();
+      final partnerNames = [for (final p in partners) p['partner'] as String];
+      return PageFrame(
+        title: 'Riders',
+        subtitle: own
+            ? 'Riders Vestra hires. They book shifts, get the hourly minimum and earn incentives. '
+                  'Review their documents here before their first order.'
+            : 'Riders from delivery partners. They get orders when none of our riders is free, '
+                  'and go through the same document check.',
+        actions: [
+          FilledButton.icon(
+            icon: const Icon(Icons.person_add_alt_1_rounded),
+            label: Text(own ? 'Add our rider' : 'Add 3PL rider'),
+            onPressed: () async {
+              if (await addRider(context, fleet: _fleet, partners: partnerNames)) await reload();
+            },
+          ),
+        ],
+        children: [
+          FleetTabs(
+            value: _fleet,
+            counts: {for (final f in riderFleets.keys) f: all.where((r) => (r['fleet'] ?? 'own') == f).length},
+            onChanged: (v) => setState(() => _fleet = v ?? 'own'),
+          ),
+          const SizedBox(height: 16),
+          if (!own && partners.isNotEmpty) ...[PartnerSummary(partners: partners), const SizedBox(height: 16)],
+          TableCard(
+            empty: own ? 'No riders of our own yet.' : 'No 3PL riders yet. Add one with the button above.',
+            columns: [
+              'Rider',
+              if (!own) 'Partner',
+              'Store',
+              'Vehicle',
+              'KYC',
+              'Online',
+              'This week',
+              'Active order',
+              '',
+            ],
+            rows: [
+              for (final r in riders)
+                DataRow(
+                  cells: [
+                    DataCell(Text('${r['name'] ?? 'No name'}\n+${r['phone']}', style: context.text.bodySmall)),
+                    if (!own) DataCell(Text(r['partner'] as String? ?? '—')),
+                    DataCell(Text(r['store'] as String? ?? '—')),
+                    monoCell(context, r['vehicle_no'] as String? ?? '—'),
+                    DataCell(
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _pill(context, r['kyc_status'] as String),
+                          if (r['kyc_status'] != 'approved')
+                            Text('  ${r['docs_done']} of ${kycDocs.length} docs', style: context.text.bodySmall),
+                        ],
+                      ),
                     ),
-                  ),
-                ],
-              ),
-          ],
-        ),
-      ],
-    ),
+                    DataCell(
+                      Icon(
+                        Icons.circle,
+                        size: 12,
+                        color: r['online'] == true ? context.colors.ok : context.colors.line,
+                      ),
+                    ),
+                    monoCell(context, '${r['week_deliveries'] ?? 0} · ${rupees(r['week_pay'] as num? ?? 0)}'),
+                    monoCell(context, r['active_order'] as String? ?? '—'),
+                    DataCell(
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            tooltip: r['kyc_status'] == 'approved' ? 'Documents' : 'Review documents',
+                            icon: Icon(
+                              Icons.fact_check_outlined,
+                              size: 20,
+                              color: r['kyc_status'] == 'approved' ? null : context.colors.accent,
+                            ),
+                            onPressed: () async {
+                              await showDialog<void>(
+                                context: context,
+                                builder: (_) => _KycReview(userId: r['user_id'] as String),
+                              );
+                              await reload();
+                            },
+                          ),
+                          IconButton(
+                            tooltip: own ? 'Move to a 3PL partner' : 'Make one of our riders',
+                            icon: Icon(own ? Icons.handshake_outlined : Icons.badge_outlined, size: 20),
+                            onPressed: () async {
+                              if (await moveRider(context, r, partners: partnerNames)) await reload();
+                            },
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+            ],
+          ),
+        ],
+      );
+    },
   );
 }
 

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:vestra_core/vestra_core.dart';
 
 import 'brand.dart';
+import 'brand_account.dart';
 import 'ops.dart';
 import 'ui.dart';
 
@@ -45,12 +46,14 @@ class Root extends StatelessWidget {
       return Live<Json>(
         key: ValueKey(Supabase.instance.client.auth.currentUser?.id),
         load: loadMe,
-        builder: (context, me, _) => switch (me['role']) {
+        builder: (context, me, reload) => switch (me['role']) {
           'ops' || 'admin' => Shell(
             me: me,
             pages: opsPages(admin: me['role'] == 'admin'),
           ),
           'brand_user' => Shell(me: me, pages: brandPages),
+          // A number that isn't on any Vestra team yet can apply to sell on Vestra.
+          'customer' => BrandSignUp(me: me, onDone: reload),
           _ => Scaffold(
             body: MessagePanel(
               icon: Icons.lock_outline_rounded,

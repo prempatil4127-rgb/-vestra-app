@@ -202,7 +202,7 @@ test('returned-at-door pieces go back on the shelf', async () => {
   assert.equal((await stock('PNQ-BAN-01', lipTint.id)).on_hand, before.on_hand + 1)
 })
 
-test('brand payouts: kept items minus commission, TCS and TDS', async () => {
+test('brand payouts: kept items minus commission, GST on commission, TCS and TDS', async () => {
   const today = (await sql(`select (now() at time zone 'Asia/Kolkata')::date::text as d`))[0].d
   const payouts = await admin('run_payouts', { p_start: today, p_end: today })
   const kesari = payouts.find((p) => p.brand === 'Kesari Studio')
@@ -210,7 +210,8 @@ test('brand payouts: kept items minus commission, TCS and TDS', async () => {
   assert.equal(kesari.commission, 28578)
   assert.equal(kesari.tcs, 650)
   assert.equal(kesari.tds, 130)
-  assert.equal(kesari.net, 129900 - 28578 - 650 - 130)
+  assert.equal(kesari.commission_gst, 5144)
+  assert.equal(kesari.net, 129900 - 28578 - 5144 - 650 - 130)
   assert.ok(!payouts.find((p) => p.brand === 'Glow Ritual'), 'the returned lip tint earns nothing')
   await fails(brand('run_payouts', { p_start: today, p_end: today }), 'NOT_ALLOWED')
 })

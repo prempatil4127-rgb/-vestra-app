@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:vestra_core/vestra_core.dart';
 
+import 'brand_account.dart';
 import 'ui.dart';
 
 final brandPages = [
@@ -17,6 +18,8 @@ final brandPages = [
   ConsolePage('Inventory', Icons.inventory_2_outlined, (_) => const _Inventory()),
   ConsolePage('Sales', Icons.insights_rounded, (_) => const _Sales()),
   ConsolePage('Payouts', Icons.account_balance_outlined, (_) => const _Payouts()),
+  ConsolePage('Team', Icons.group_outlined, (_) => const BrandTeam()),
+  ConsolePage('Business details', Icons.storefront_outlined, (_) => const BrandBusiness()),
 ];
 
 Color _statusColor(BuildContext context, String s) => switch (s) {
@@ -45,6 +48,25 @@ class _Dashboard extends StatelessWidget {
             ? 'Selling on Vestra · ${b['commission_pct']}% commission'
             : 'Your brand is ${humanize(b['status'] as String).toLowerCase()}. Vestra will approve it after checking your documents.',
         children: [
+          if (b['status'] == 'pending')
+            Container(
+              margin: const EdgeInsets.only(bottom: 16),
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(color: c.tint, borderRadius: BorderRadius.circular(16)),
+              child: Row(
+                children: [
+                  Icon(Icons.fact_check_outlined, color: c.accent),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      'Finish setting up: add your bank details and upload five documents in Business details. '
+                      'You can add products in the meantime; they go live after Vestra approves your brand.',
+                      style: context.text.bodyMedium,
+                    ),
+                  ),
+                ],
+              ),
+            ),
           Wrap(
             spacing: 12,
             runSpacing: 12,
@@ -1047,6 +1069,36 @@ class _Sales extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 20),
+        const SectionLabel('Returns by product'),
+        const SizedBox(height: 8),
+        TableCard(
+          empty: 'No deliveries yet.',
+          columns: const ['Product', 'Sold', 'Returned', 'Return rate', 'Main reason', 'Sizes sent back'],
+          rows: [
+            for (final p in asList(s['by_product']))
+              DataRow(
+                cells: [
+                  DataCell(Text(p['title'] as String)),
+                  monoCell(context, '${p['sold']}'),
+                  monoCell(context, '${p['returned']}'),
+                  monoCell(
+                    context,
+                    '${p['return_rate'] ?? 0}%',
+                    color: ((p['return_rate'] as num?) ?? 0) > 25 ? context.colors.warn : null,
+                  ),
+                  DataCell(Text(p['top_reason'] as String? ?? '—')),
+                  DataCell(
+                    Text(
+                      asJson(p['sizes_returned']).entries.map((e) => '${e.key} × ${e.value}').join(', ').ifEmpty('—'),
+                    ),
+                  ),
+                ],
+              ),
+          ],
+        ),
+        const SizedBox(height: 20),
+        const SectionLabel('Delivered items'),
+        const SizedBox(height: 8),
         TableCard(
           empty: 'No deliveries yet.',
           columns: const ['Order', 'Delivered', 'Product', 'Size', 'Kept', 'Returned', 'Price'],
@@ -1078,25 +1130,35 @@ class _Payouts extends StatelessWidget {
     load: () async => asList(await api('brand_payouts')),
     builder: (context, rows, _) => PageFrame(
       title: 'Payouts',
-      subtitle: 'Paid weekly to your registered bank account.',
+      subtitle: 'Paid weekly to your registered bank account. Owners can open each statement and Vestra\'s commission invoice.',
       children: [
         TableCard(
           empty: 'Your first payout appears after your first full week of sales.',
-          columns: const ['Period', 'Sales', 'Commission', 'TCS', 'TDS', 'You receive', 'Status', 'Bank ref'],
+          columns: const ['Week (open statement)', 'Sales', 'Commission', 'GST on commission', 'TCS', 'TDS', 'You receive', 'Status'],
           rows: [
             for (final p in rows)
               DataRow(
                 cells: [
-                  DataCell(Text('${p['period_start']} → ${p['period_end']}')),
+                  DataCell(
+                    TextButton.icon(
+                      style: TextButton.styleFrom(padding: EdgeInsets.zero, alignment: Alignment.centerLeft),
+                      icon: const Icon(Icons.receipt_long_outlined, size: 18),
+                      label: Text(_week(p)),
+                      onPressed: () => showDialog<void>(
+                        context: context,
+                        builder: (_) => PayoutStatement(payoutId: p['id'] as String),
+                      ),
+                    ),
+                  ),
                   monoCell(context, rupees(p['gross_sales'] as num)),
                   monoCell(context, rupees(p['commission'] as num)),
+                  monoCell(context, rupees(p['commission_gst'] as num)),
                   monoCell(context, rupees(p['tcs'] as num)),
                   monoCell(context, rupees(p['tds'] as num)),
                   monoCell(context, rupees(p['net'] as num)),
                   DataCell(
                     StatusPill(humanize(p['status'] as String), color: _statusColor(context, p['status'] as String)),
                   ),
-                  monoCell(context, p['bank_ref'] as String? ?? '—'),
                 ],
               ),
           ],
@@ -1104,4 +1166,17 @@ class _Payouts extends StatelessWidget {
       ],
     ),
   );
+}
+
+extension on String {
+  String ifEmpty(String fallback) => isEmpty ? fallback : this;
+}
+
+/// "6–12 Oct 2026", or "28 Sep – 4 Oct 2026" across months.
+String _week(Json p) {
+  final a = DateTime.parse(p['period_start'] as String);
+  final b = DateTime.parse(p['period_end'] as String);
+  return a.month == b.month && a.year == b.year
+      ? '${a.day}–${DateFormat('d MMM yyyy').format(b)}'
+      : '${DateFormat('d MMM').format(a)} – ${DateFormat('d MMM yyyy').format(b)}';
 }

@@ -203,10 +203,16 @@ createServer(api).listen(API_PORT, () => console.log(`API     http://localhost:$
 // Data saved before a migration was added doesn't have it yet: start over with --reset to pick it up.
 const hasSla = (await db.query(`select to_regproc('public.sla_check') as f`)).rows[0].f
 if (!hasSla) console.log('SLA alerts are off: this saved data predates them. Restart with --reset to turn them on.')
+const hasRiderOps = (await db.query(`select to_regproc('public.rider_settle') as f`)).rows[0].f
+if (!hasRiderOps) console.log('Rider shifts and SOS are off: this saved data predates them. Restart with --reset to turn them on.')
+const hasLoad = (await db.query(`select to_regproc('public.store_load_check') as f`)).rows[0].f
+if (!hasLoad) console.log('Store auto pause is off: this saved data predates it. Restart with --reset to turn it on.')
 setInterval(async () => {
   try {
     await rpc(db, { role: 'service_role' }, 'redispatch_all')
     if (hasSla) await rpc(db, { role: 'service_role' }, 'sla_check')
+    if (hasRiderOps) await rpc(db, { role: 'service_role' }, 'rider_settle')
+    if (hasLoad) await rpc(db, { role: 'service_role' }, 'store_load_check')
   } catch (e) {
     console.error(`scheduled jobs: ${e.message}`)
   }

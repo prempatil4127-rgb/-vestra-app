@@ -8,6 +8,7 @@ import 'package:vestra_core/vestra_core.dart';
 
 import 'kyc.dart';
 import 'main.dart';
+import 'rider_ops.dart';
 import 'scan.dart';
 
 Future<Json> _jobs() async => asJson(await api('rider_jobs'));
@@ -99,6 +100,12 @@ class _RiderHomeState extends State<RiderHome> {
         appBar: AppBar(
           title: const Wordmark(size: 22, suffix: 'rider'),
           actions: [
+            const SosButton(),
+            IconButton(
+              tooltip: 'Shifts',
+              icon: const Icon(Icons.event_available_rounded),
+              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ShiftsScreen())),
+            ),
             IconButton(
               tooltip: 'Earnings',
               icon: const Icon(Icons.account_balance_wallet_outlined),
@@ -150,6 +157,8 @@ class _RiderHomeState extends State<RiderHome> {
                   const SizedBox(width: 12),
                   Expanded(child: StatTile('Earned today', rupees(today['earnings'] as num? ?? 0))),
                 ]),
+                const SizedBox(height: 12),
+                const RiderTodayCard(),
                 const SizedBox(height: 16),
                 if (jobs['offer'] != null)
                   _OfferCard(key: ValueKey(asJson(jobs['offer'])['order_id']), offer: asJson(jobs['offer']), reload: reload),
@@ -675,6 +684,7 @@ class EarningsScreen extends StatelessWidget {
             ]),
             const SizedBox(height: 12),
             StatTile('Next weekly payout', rupees(e['unpaid'] as num)),
+            const BonusList(),
             const SizedBox(height: 20),
             const SectionLabel('Recent deliveries'),
             for (final r in asList(e['recent']))

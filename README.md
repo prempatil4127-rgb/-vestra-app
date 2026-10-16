@@ -53,7 +53,7 @@ The sample data has two stores (Baner, Hinjewadi), a drone pad at Megapolis Hinj
 ## Tests
 
 ```bash
-npm run test:db            # 43 backend checks: orders, stock, payments, refunds, returns, complaints, offers, rider KYC, push, calls, access rules, setup
+npm run test:db            # 71 backend checks: orders, stock, payments, refunds, returns, complaints, offers, rider KYC, brand sign-up and team, payouts, push, calls, access rules, setup
 cd apps/customer && flutter analyze   # same for apps/partner and apps/console
 ```
 

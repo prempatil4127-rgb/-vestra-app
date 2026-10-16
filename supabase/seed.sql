@@ -23,6 +23,8 @@ insert into drone_pads (partner_pad_ref, society, location, max_payload_g, drone
 -- Settings defaults come from the defaults migration; development switches on test mode and drones.
 update app_config set value = '"dev"' where key = 'env';
 update app_config set value = 'true' where key = 'drone_enabled';
+-- Local dev: stores stay open with no rider online, so the customer app works without a rider signed in.
+update app_config set value = 'false' where key = 'load_pause_no_riders';
 
 insert into app_config (key, value, is_public) values
   ('staff_invites', '{
@@ -256,3 +258,23 @@ select u.id, 'Home', 'Sample', st_setsrid(st_makepoint(
          p.lng + p.km / 105.0 * sqrt(-2 * ln(1 - random())) * cos(2 * pi() * random()),
          p.lat + p.km / 111.0 * sqrt(-2 * ln(1 - random())) * sin(2 * pi() * random())), 4326)::geography, true
 from users u join people p on '9170' || lpad(p.i::text, 8, '0') = u.phone;
+
+-- Sample rider shifts for the next 7 days at every store, and two incentives (an evening per-order bonus each day
+-- and a weekly delivery target).
+insert into rider_shifts (store_id, starts_at, ends_at, slots, hourly_minimum)
+select s.id, (d::date + t.st) at time zone 'Asia/Kolkata', (d::date + t.en) at time zone 'Asia/Kolkata', t.slots, 9000
+from stores s
+cross join generate_series((now() at time zone 'Asia/Kolkata')::date, (now() at time zone 'Asia/Kolkata')::date + 6,
+                           interval '1 day') d
+cross join (values ('08:00'::time, '12:00'::time, 2), ('12:00', '16:00', 2), ('16:00', '20:00', 4),
+                   ('20:00', '23:30', 3)) t(st, en, slots);
+
+insert into rider_incentives (name, kind, starts_at, ends_at, amount)
+select 'Evening rush bonus', 'per_order', (d::date + time '18:00') at time zone 'Asia/Kolkata',
+       (d::date + time '22:00') at time zone 'Asia/Kolkata', 1500
+from generate_series((now() at time zone 'Asia/Kolkata')::date, (now() at time zone 'Asia/Kolkata')::date + 6,
+                     interval '1 day') d;
+
+insert into rider_incentives (name, kind, starts_at, ends_at, target_orders, amount)
+values ('40 deliveries this week', 'target', date_trunc('week', now() at time zone 'Asia/Kolkata') at time zone 'Asia/Kolkata',
+        (date_trunc('week', now() at time zone 'Asia/Kolkata') + interval '7 days') at time zone 'Asia/Kolkata', 40, 60000);
