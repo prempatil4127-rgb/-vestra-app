@@ -100,6 +100,7 @@ test('the finished order has a full timeline and shows up in the SLA report', as
   assert.equal(step('start_picking').within_budget_pct, 0)
   assert.equal(step('pack').within_budget_pct, 100)
   assert.equal(step('total').count, 1)
+  assert.equal(step('payment'), undefined, 'pay-at-door orders have no payment wait')
 })
 
 test('customers and riders can\'t see timelines or run the checks', async () => {

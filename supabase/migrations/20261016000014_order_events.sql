@@ -238,13 +238,13 @@ begin
   end if;
   return (
     with o as (
-      select o.id, o.store_id, o.eta_at, o.status, o.delivery_mode
+      select o.id, o.store_id, o.eta_at, o.status, o.delivery_mode, o.payment_method
       from orders o
       where (o.placed_at at time zone 'Asia/Kolkata')::date between p_from and p_to
         and (p_store is null or o.store_id = p_store)
     ),
     t as (
-      select o.id, o.store_id, o.eta_at, o.status,
+      select o.id, o.store_id, o.eta_at, o.status, o.payment_method,
              min(e.at) filter (where e.kind = 'placed') as placed,
              min(e.at) filter (where e.kind = 'confirmed') as confirmed,
              min(e.at) filter (where e.kind = 'rider_assigned') as assigned,
@@ -253,10 +253,12 @@ begin
              min(e.at) filter (where e.kind = 'out_for_delivery') as left_store,
              min(e.at) filter (where e.kind = 'arrived') as arrived,
              min(e.at) filter (where e.kind = 'delivered') as delivered
-      from o join order_events e on e.order_id = o.id group by o.id, o.store_id, o.eta_at, o.status
+      from o join order_events e on e.order_id = o.id group by o.id, o.store_id, o.eta_at, o.status, o.payment_method
     ),
     d as (
-      select 'payment' as step, extract(epoch from confirmed - placed) as s, (b ->> 'payment')::int as budget from t
+      -- Pay-at-door orders confirm the moment they're placed, so only online payments count here.
+      select 'payment' as step, extract(epoch from confirmed - placed) as s, (b ->> 'payment')::int as budget
+      from t where payment_method = 'online'
       union all select 'rider_accept', extract(epoch from assigned - confirmed), (b ->> 'rider_accept')::int from t
       union all select 'start_picking', extract(epoch from picking - confirmed), (b ->> 'start_picking')::int from t
       union all select 'pack', extract(epoch from packed - picking), (b ->> 'pack')::int from t

@@ -6,17 +6,21 @@ import 'package:intl/intl.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:vestra_core/vestra_core.dart';
 
+import 'express.dart';
+import 'sla.dart';
 import 'storefront.dart';
 import 'ui.dart';
 
 List<ConsolePage> opsPages({required bool admin}) => [
   ConsolePage('Dashboard', Icons.speed_rounded, (_) => const _Dashboard()),
   ConsolePage('Orders', Icons.receipt_long_outlined, (_) => const _Orders()),
+  ConsolePage('Late orders', Icons.timer_outlined, (_) => const LateOrdersPage()),
   ConsolePage('Complaints', Icons.report_problem_outlined, (_) => const _Support()),
   ConsolePage('Refunds', Icons.currency_rupee_rounded, (_) => const _Refunds()),
   ConsolePage('Offers & coupons', Icons.local_offer_outlined, (_) => const OffersPage()),
   ConsolePage('Categories', Icons.category_outlined, (_) => const CategoriesPage()),
   ConsolePage('Listings', Icons.fact_check_outlined, (_) => const _Listings()),
+  ConsolePage('Express shelf', Icons.bolt_rounded, (_) => const ExpressPage()),
   ConsolePage('Brands', Icons.storefront_outlined, (_) => const _Brands()),
   ConsolePage('Riders', Icons.two_wheeler_rounded, (_) => const _Riders()),
   ConsolePage('Stores', Icons.store_mall_directory_outlined, (_) => const _Stores()),
@@ -287,11 +291,7 @@ Future<void> showOrder(BuildContext context, String id) => showDialog<void>(
                 Text('Refund ${rupees(r['amount'] as num)} · ${humanize(r['status'] as String)} · ${r['reason']}'),
               const SizedBox(height: 16),
               const SectionLabel('Timeline'),
-              for (final t in asList(o['timeline']))
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 2),
-                  child: Text('${clock(t['at'])}  ${humanize(t['status'] as String)}', style: mono(context, size: 13)),
-                ),
+              OrderTimeline(orderId: id),
               if (['placed', 'confirmed', 'picking', 'packed'].contains(o['status'])) ...[
                 const SizedBox(height: 20),
                 BusyButton(
@@ -989,7 +989,7 @@ class _ZonesState extends State<_Zones> {
             ),
           const SizedBox(height: 16),
           TableCard(
-            columns: const ['Zone', 'Store', 'Area', 'Delivery fee', 'Free above', 'Promise', 'Active', ''],
+            columns: const ['Zone', 'Store', 'Area', 'Delivery fee', 'Free above', 'Express', 'Full catalog', 'Active', ''],
             rows: [
               for (final z in zones)
                 DataRow(
@@ -1000,6 +1000,7 @@ class _ZonesState extends State<_Zones> {
                     monoCell(context, rupees(z['delivery_fee'] as num)),
                     monoCell(context, rupees(z['free_delivery_above'] as num)),
                     monoCell(context, '${z['rider_eta_min']} min'),
+                    monoCell(context, '${z['catalog_eta_min']} min'),
                     DataCell(
                       Switch(
                         value: z['is_active'] == true,
@@ -1085,7 +1086,7 @@ class _ZonesState extends State<_Zones> {
               const SizedBox(height: 10),
               TextField(
                 controller: eta,
-                decoration: const InputDecoration(labelText: 'Promised minutes'),
+                decoration: const InputDecoration(labelText: 'Express minutes'),
               ),
             ],
           ),
@@ -1119,6 +1120,7 @@ class _ZonesState extends State<_Zones> {
     final fee = TextEditingController(text: '${(z['delivery_fee'] as num) / 100}');
     final free = TextEditingController(text: '${(z['free_delivery_above'] as num) / 100}');
     final eta = TextEditingController(text: '${z['rider_eta_min']}');
+    final catalog = TextEditingController(text: '${z['catalog_eta_min']}');
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -1140,7 +1142,12 @@ class _ZonesState extends State<_Zones> {
               const SizedBox(height: 10),
               TextField(
                 controller: eta,
-                decoration: const InputDecoration(labelText: 'Promised minutes'),
+                decoration: const InputDecoration(labelText: 'Express minutes'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: catalog,
+                decoration: const InputDecoration(labelText: 'Full catalog minutes'),
               ),
             ],
           ),
@@ -1164,6 +1171,7 @@ class _ZonesState extends State<_Zones> {
           'delivery_fee': paiseFrom(fee.text),
           'free_delivery_above': paiseFrom(free.text),
           'rider_eta_min': int.tryParse(eta.text),
+          'catalog_eta_min': int.tryParse(catalog.text),
         },
       }),
     );
