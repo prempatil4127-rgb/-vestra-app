@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:vestra_core/vestra_core.dart';
@@ -25,91 +27,300 @@ String _day(dynamic v) {
 
 String _span(Json s) => '${clock(s['starts_at'])} to ${clock(s['ends_at'])}';
 
-// Home card -------------------------------------------------------------------------------------------------------------
+// Home row and Updates -------------------------------------------------------------------------------------------------
 
-/// Today's shift, live incentives and any open alert, shown on the rider's home screen.
+/// The home screen's one row: deliveries and earnings today, and the bonus running now (an open SOS alert shows
+/// above it). Shifts, bonuses coming up and messages are under Updates, the bell in the header.
 class RiderTodayCard extends StatelessWidget {
-  const RiderTodayCard({super.key});
+  const RiderTodayCard({super.key, required this.today});
+  final Json today;
 
   @override
   Widget build(BuildContext context) => Live<Json>(
     every: const Duration(seconds: 15),
     load: () async => asJson(await api('rider_today')),
-    builder: (context, t, reload) {
-      final c = context.colors;
-      final shift = t['shift'] == null ? null : asJson(t['shift']);
-      final next = t['next_shift'] == null ? null : asJson(t['next_shift']);
-      final sos = t['sos'] == null ? null : asJson(t['sos']);
-      final incentives = asList(t['incentives']);
-      Future<void> openShifts() async {
-        await Navigator.push(context, MaterialPageRoute(builder: (_) => const ShiftsScreen()));
-        await reload();
-      }
+    // Loading or offline: today's numbers still show, without the bonus.
+    wrap: (_) => _row(context, null),
+    builder: (context, t, reload) => _row(context, t),
+  );
 
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (sos != null)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: Material(
-                color: c.danger,
+  Widget _row(BuildContext context, Json? t) {
+    final c = context.colors;
+    final sos = t?['sos'] == null ? null : asJson(t!['sos']);
+    final live = [
+      if (t != null)
+        for (final i in asList(t['incentives']))
+          if (i['live'] == true) asJson(i),
+    ];
+    final bonus = live.firstOrNull;
+    final target = bonus?['target_orders'] as num?;
+    Widget divider() => VerticalDivider(width: 1, thickness: 1, color: c.line, indent: 6, endIndent: 6);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (sos != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Material(
+              color: c.danger,
+              borderRadius: BorderRadius.circular(16),
+              child: InkWell(
                 borderRadius: BorderRadius.circular(16),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(16),
-                  onTap: () async {
-                    await Navigator.push(context, MaterialPageRoute(builder: (_) => const SosScreen()));
-                    await reload();
-                  },
-                  child: Padding(
-                    padding: const EdgeInsets.all(14),
-                    child: Row(
-                      children: [
-                        const Icon(Icons.sos_rounded, color: Colors.white, size: 28),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Text(
-                            sos['acknowledged_at'] == null
-                                ? 'Your alert is sent. Vestra ops are being told now.'
-                                : 'Vestra ops have your alert and are calling you.',
-                            style: context.text.bodyMedium?.copyWith(color: Colors.white, fontWeight: FontWeight.w600),
-                          ),
+                onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SosScreen())),
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.sos_rounded, color: Colors.white, size: 28),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          sos['acknowledged_at'] == null
+                              ? 'Your alert is sent. Vestra ops are being told now.'
+                              : 'Vestra ops have your alert and are calling you.',
+                          style: context.text.bodyMedium?.copyWith(color: Colors.white, fontWeight: FontWeight.w600),
                         ),
-                        const Icon(Icons.chevron_right_rounded, color: Colors.white),
-                      ],
-                    ),
+                      ),
+                      const Icon(Icons.chevron_right_rounded, color: Colors.white),
+                    ],
                   ),
                 ),
               ),
             ),
-          if (t['fleet'] == '3pl')
-            _Panel(
-              icon: Icons.handshake_outlined,
-              title: 'Riding with ${t['partner'] ?? 'a delivery partner'}',
-              body:
-                  'You get Vestra orders when our own riders are busy. ${t['partner'] ?? 'Your partner'} pays you for '
-                  'each delivery, so shifts and Vestra bonuses don\'t apply to you.',
-            )
-          else
-            _Panel(
-              icon: Icons.event_available_rounded,
-              tone: shift != null ? c.ok : null,
-              title: shift != null
-                  ? 'On shift until ${clock(shift['ends_at'])}'
-                  : next != null
-                  ? 'Next shift: ${_day(next['starts_at'])}, ${_span(next)}'
-                  : 'No shift booked',
-              body: shift != null
-                  ? 'Online ${_hours(shift['online_s'] as num)} so far. '
-                        '${(shift['hourly_minimum'] as num) > 0 ? 'Minimum ${rupees(shift['hourly_minimum'] as num)} an hour if you stay online.' : ''}'
-                  : '${t['open_shifts']} open shifts this week. On-shift riders get orders first.',
-              action: 'Shifts',
-              onAction: openShifts,
+          ),
+        Container(
+          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
+          decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(18)),
+          child: IntrinsicHeight(
+            child: Row(
+              children: [
+                _Stat(value: '${today['deliveries'] ?? 0}', label: 'Deliveries today'),
+                divider(),
+                _Stat(
+                  value: rupees(today['earnings'] as num? ?? 0),
+                  label: 'Earned today',
+                  onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const EarningsScreen())),
+                ),
+                if (bonus != null) ...[
+                  divider(),
+                  _Stat(
+                    value: target == null ? '+${rupees(bonus['amount'] as num)}' : '${bonus['done']}/$target',
+                    label: (target == null
+                            ? 'a delivery till ${clock(bonus['ends_at'])}'
+                            : '${rupees(bonus['amount'] as num)} bonus') +
+                        (live.length > 1 ? ' · +${live.length - 1} more' : ''),
+                    tone: c.accent,
+                    icon: Icons.local_fire_department_rounded,
+                    onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const UpdatesScreen())),
+                  ),
+                ],
+              ],
             ),
-          for (final i in incentives) ...[const SizedBox(height: 10), _IncentiveTile(i: asJson(i))],
-        ],
-      );
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _Stat extends StatelessWidget {
+  const _Stat({required this.value, required this.label, this.onTap, this.tone, this.icon});
+  final String value;
+  final String label;
+  final VoidCallback? onTap;
+  final Color? tone;
+  final IconData? icon;
+
+  @override
+  Widget build(BuildContext context) => Expanded(
+    child: InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (icon != null) ...[Icon(icon, size: 18, color: tone), const SizedBox(width: 2)],
+                Flexible(
+                  child: Text(
+                    value,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: mono(context, size: 20, weight: FontWeight.w800, color: tone),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 2),
+            Text(label, textAlign: TextAlign.center, maxLines: 2, style: context.text.bodySmall),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+// Offers ring the siren and are gone in seconds, so they aren't kept as messages.
+List<dynamic> _messages(dynamic all) => asList(all).where((m) => m['kind'] != 'delivery_offer').toList();
+
+/// The bell in the rider's header, with the number of unread messages.
+class UpdatesButton extends StatefulWidget {
+  const UpdatesButton({super.key});
+
+  @override
+  State<UpdatesButton> createState() => _UpdatesButtonState();
+}
+
+class _UpdatesButtonState extends State<UpdatesButton> {
+  int _unread = 0;
+  Timer? _tick;
+
+  @override
+  void initState() {
+    super.initState();
+    _check();
+    _tick = Timer.periodic(const Duration(seconds: 20), (_) => _check());
+  }
+
+  @override
+  void dispose() {
+    _tick?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _check() async {
+    try {
+      final n = _messages(await api('my_notifications')).where((m) => m['read'] != true).length;
+      if (mounted && n != _unread) setState(() => _unread = n);
+    } catch (_) {
+      // The next check tries again.
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+    tooltip: _unread > 0 ? 'Updates, $_unread new' : 'Updates',
+    icon: Badge(
+      isLabelVisible: _unread > 0,
+      label: Text(_unread > 9 ? '9+' : '$_unread'),
+      child: const Icon(Icons.notifications_none_rounded),
+    ),
+    onPressed: () async {
+      await Navigator.push(context, MaterialPageRoute(builder: (_) => const UpdatesScreen()));
+      await _check();
     },
+  );
+}
+
+/// Shift status, bonuses running now and coming up, and messages from Vestra (opening it marks them read).
+class UpdatesScreen extends StatelessWidget {
+  const UpdatesScreen({super.key});
+
+  static IconData _icon(String? kind) => switch (kind) {
+    'incentive_new' || 'incentive_paid' => Icons.local_fire_department_rounded,
+    'cash_deposit' => Icons.payments_outlined,
+    'skip_limit' || 'skips_waived' => Icons.do_not_disturb_on_outlined,
+    'shift_topup' => Icons.event_available_rounded,
+    'kyc_reviewed' => Icons.badge_outlined,
+    'delivery_offer' => Icons.two_wheeler_rounded,
+    _ => Icons.notifications_none_rounded,
+  };
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Updates')),
+    body: Live<Json>(
+      load: () async {
+        final r = await Future.wait([api('rider_today'), api('my_notifications')]);
+        unawaited(api('mark_notifications_read').then((_) {}, onError: (_) {}));
+        return {'today': r[0], 'messages': r[1]};
+      },
+      builder: (context, d, reload) {
+        final c = context.colors;
+        final t = asJson(d['today']);
+        final shift = t['shift'] == null ? null : asJson(t['shift']);
+        final next = t['next_shift'] == null ? null : asJson(t['next_shift']);
+        final incentives = [for (final i in asList(t['incentives'])) asJson(i)];
+        final live = incentives.where((i) => i['live'] == true).toList();
+        final soon = incentives.where((i) => i['live'] != true).toList();
+        final messages = _messages(d['messages']);
+        Future<void> openShifts() async {
+          await Navigator.push(context, MaterialPageRoute(builder: (_) => const ShiftsScreen()));
+          await reload();
+        }
+
+        return RefreshIndicator(
+          onRefresh: reload,
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              if (t['fleet'] == '3pl')
+                _Panel(
+                  icon: Icons.handshake_outlined,
+                  title: 'Riding with ${t['partner'] ?? 'a delivery partner'}',
+                  body:
+                      'You get Vestra orders when our own riders are busy. ${t['partner'] ?? 'Your partner'} pays you for '
+                      'each delivery, so shifts and Vestra bonuses don\'t apply to you.',
+                )
+              else
+                _Panel(
+                  icon: Icons.event_available_rounded,
+                  tone: shift != null ? c.ok : null,
+                  title: shift != null
+                      ? 'On shift until ${clock(shift['ends_at'])}'
+                      : next != null
+                      ? 'Next shift: ${_day(next['starts_at'])}, ${_span(next)}'
+                      : 'No shift booked',
+                  body: shift != null
+                      ? 'Online ${_hours(shift['online_s'] as num)} so far. '
+                            '${(shift['hourly_minimum'] as num) > 0 ? 'Minimum ${rupees(shift['hourly_minimum'] as num)} an hour if you stay online.' : ''}'
+                      : '${t['open_shifts']} open shifts this week. On-shift riders get orders first.',
+                  action: 'Shifts',
+                  onAction: openShifts,
+                ),
+              if (live.isNotEmpty) ...[
+                const SizedBox(height: 20),
+                const SectionLabel('Bonus running now'),
+                for (final i in live) ...[const SizedBox(height: 10), _IncentiveTile(i: i)],
+              ],
+              if (soon.isNotEmpty) ...[
+                const SizedBox(height: 20),
+                const SectionLabel('Coming up'),
+                for (final i in soon) ...[const SizedBox(height: 10), _IncentiveTile(i: i)],
+              ],
+              const SizedBox(height: 20),
+              const SectionLabel('Messages'),
+              if (messages.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  child: Text('Messages from Vestra show here.', style: context.text.bodySmall),
+                ),
+              for (final m in messages)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: CircleAvatar(
+                    backgroundColor: c.tint,
+                    child: Icon(_icon(m['kind'] as String?), color: c.accent, size: 20),
+                  ),
+                  title: Text(
+                    m['title'] as String? ?? '',
+                    style: context.text.titleSmall?.copyWith(fontWeight: m['read'] == true ? null : FontWeight.w800),
+                  ),
+                  subtitle: Text('${m['body'] ?? ''}\n${dayAndTime(m['created_at'])}'),
+                  isThreeLine: true,
+                  trailing: m['read'] == true
+                      ? null
+                      : Container(width: 10, height: 10, decoration: BoxDecoration(color: c.accent, shape: BoxShape.circle)),
+                ),
+            ],
+          ),
+        );
+      },
+    ),
   );
 }
 
@@ -533,7 +744,8 @@ class BonusList extends StatelessWidget {
   Widget build(BuildContext context) => Live<Json>(
     load: () async => asJson(await api('rider_today')),
     builder: (context, t, _) {
-      final bonuses = asList(t['bonuses']);
+      // Skip fees are earnings without an order too; they're listed under Skip fees, not here.
+      final bonuses = asList(t['bonuses']).where((b) => (b['amount'] as num) > 0).toList();
       if (bonuses.isEmpty) return const SizedBox.shrink();
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

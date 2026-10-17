@@ -145,25 +145,16 @@ class _RiderHomeState extends State<RiderHome> {
           title: const Wordmark(size: 22, suffix: 'rider'),
           actions: [
             const SosButton(),
-            IconButton(
-              tooltip: 'Shifts',
-              icon: const Icon(Icons.event_available_rounded),
-              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ShiftsScreen())),
-            ),
-            IconButton(
-              tooltip: 'Profile',
-              icon: const Icon(Icons.person_outline_rounded),
-              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ProfileScreen())),
-            ),
+            const UpdatesButton(),
             IconButton(
               tooltip: 'Cash',
               icon: const Icon(Icons.payments_outlined),
               onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CashScreen())),
             ),
             IconButton(
-              tooltip: 'Earnings',
-              icon: const Icon(Icons.account_balance_wallet_outlined),
-              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const EarningsScreen())),
+              tooltip: 'Profile',
+              icon: const Icon(Icons.person_outline_rounded),
+              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ProfileScreen())),
             ),
           ],
         ),
@@ -189,6 +180,27 @@ class _RiderHomeState extends State<RiderHome> {
                 for (final job in active)
                   if (isLate(job)) LateBanner(job: job),
                 if (_offline) ...[const NoSignal(), const SizedBox(height: 12)],
+                if (jobs['offer'] != null && !_offline)
+                  _OfferCard(
+                    key: ValueKey(asJson(jobs['offer'])['order_id']),
+                    offer: asJson(jobs['offer']),
+                    skips: skips,
+                    reload: reload,
+                  ),
+                for (final job in active)
+                  Card(
+                    margin: const EdgeInsets.only(bottom: 10),
+                    child: ListTile(
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                      title: Text(job['order_no'] as String, style: mono(context, size: 16, weight: FontWeight.w700)),
+                      subtitle: Text(_jobLine(job)),
+                      trailing: FilledButton(
+                        style: FilledButton.styleFrom(minimumSize: const Size(90, 44)),
+                        onPressed: () => _open(context, job['order_id'] as String, reload),
+                        child: const Text('Open'),
+                      ),
+                    ),
+                  ),
                 GlowCard(
                   hue: !online ? c.muted : returning ? c.drone : c.ok,
                   builder: (context) => Row(children: [
@@ -245,35 +257,7 @@ class _RiderHomeState extends State<RiderHome> {
                   BackToStore(home: _home!, maxM: jobs['back_at_store_m'] as num? ?? 200, reload: reload),
                 ],
                 const SizedBox(height: 12),
-                Row(children: [
-                  Expanded(child: StatTile('Deliveries today', '${today['deliveries'] ?? 0}')),
-                  const SizedBox(width: 12),
-                  Expanded(child: StatTile('Earned today', rupees(today['earnings'] as num? ?? 0))),
-                ]),
-                const SizedBox(height: 12),
-                const RiderTodayCard(),
-                const SizedBox(height: 16),
-                if (jobs['offer'] != null && !_offline)
-                  _OfferCard(
-                    key: ValueKey(asJson(jobs['offer'])['order_id']),
-                    offer: asJson(jobs['offer']),
-                    skips: skips,
-                    reload: reload,
-                  ),
-                for (final job in active)
-                  Card(
-                    margin: const EdgeInsets.only(bottom: 10),
-                    child: ListTile(
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-                      title: Text(job['order_no'] as String, style: mono(context, size: 16, weight: FontWeight.w700)),
-                      subtitle: Text(_jobLine(job)),
-                      trailing: FilledButton(
-                        style: FilledButton.styleFrom(minimumSize: const Size(90, 44)),
-                        onPressed: () => _open(context, job['order_id'] as String, reload),
-                        child: const Text('Open'),
-                      ),
-                    ),
-                  ),
+                RiderTodayCard(today: today),
                 if (online && !returning && !cashBlocked && jobs['offer'] == null && active.isEmpty)
                   const Padding(
                     padding: EdgeInsets.only(top: 40),

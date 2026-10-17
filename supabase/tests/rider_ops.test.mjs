@@ -101,6 +101,9 @@ test('a per-order bonus is added to deliveries inside its window', async () => {
   const live = await admin('ops_save_incentive', { p: { name: 'Evening rush', kind: 'per_order', store_id: baner.id,
     starts_at: new Date(Date.now() - 3600e3).toISOString(), ends_at: new Date(Date.now() + 3600e3).toISOString(), amount: 2000 } })
   assert.equal(live.state, 'live')
+  const [note] = await sam('my_notifications')
+  assert.equal(note.title, 'New bonus: Evening rush', 'riders hear about a new bonus')
+  assert.match(note.body, /^\+Rs 20 on every delivery, \d\d \w{3}, \d\d:\d\d to (\d\d \w{3}, )?\d\d:\d\d\.$/)
   await sam('rider_ping', { p_lat: 18.5590, p_lng: 73.7868 })
   const order = await place()
   const [{ offered_to }] = await sql('select offered_to from deliveries where order_id = $1', [order])
