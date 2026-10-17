@@ -1561,6 +1561,7 @@ const _settingHelp = {
   'rider_base_pay': 'Rider pay per delivery, in paise',
   'rider_per_km': 'Rider pay per km, in paise',
   'arrival_radius_m': 'How close (metres) a rider must be to mark arrived; 0 turns the check off',
+  'back_at_store_m': 'After a delivery, how close (metres) a rider must be to their store to slide "Back at store" and get new orders',
   'payment_timeout_min': 'Minutes before an unpaid online order is cancelled',
   'gst_tcs_pct': 'GST TCS rate on brand sales (%). Confirm with your CA',
   'tds_194o_pct': 'Income tax TDS (194-O) rate on brand sales (%). Confirm with your CA',

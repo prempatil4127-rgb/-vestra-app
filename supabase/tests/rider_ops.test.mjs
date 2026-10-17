@@ -31,7 +31,7 @@ const dateIn = async (mins) => (await sql(`select ((now() + make_interval(mins =
 // Places an order and returns its id once it is offered to someone.
 const place = async () => (await customer('place_order', { p_address: address.id, p_items: [{ sku_id: item.id, qty: 1 }],
                                                            p_mode: 'rider', p_try_at_door: false, p_payment: 'pay_at_door' })).order_id
-const deliver = async (rider, order) => {
+const deliver = async (rider, order, back = true) => {
   const [{ order_no }] = await sql('select order_no from orders where id = $1', [order])
   await rider('rider_accept', { p_order: order })
   await staff('store_start_picking', { p_order: order })
@@ -42,6 +42,7 @@ const deliver = async (rider, order) => {
   await rider('dev_pay_door', { p_order: order })
   const [{ otp }] = await sql('select otp from deliveries where order_id = $1', [order])
   assert.deepEqual(await rider('rider_complete', { p_order: order, p_otp: otp }), { ok: true })
+  if (back) await rider('rider_back_at_store', { p_lat: 18.5590, p_lng: 73.7868 }) // ready for the next order
 }
 
 let soon // a shift starting in 3 hours
@@ -91,8 +92,9 @@ test('on-shift riders get orders first', async () => {
   assert.equal(state(samId).on_shift, true)
   assert.equal(state(imranId).state, 'idle')
   assert.equal(fleet.stores.find((s) => s.code === 'PNQ-BAN-01').on_shift_booked, 1)
-  await deliver(sam, order)
+  await deliver(sam, order, false)
   assert.equal((await admin('ops_fleet')).riders.find((r) => r.user_id === samId).state, 'returning', 'still at the customer')
+  await sam('rider_back_at_store', { p_lat: 18.5590, p_lng: 73.7868 })
 })
 
 test('a per-order bonus is added to deliveries inside its window', async () => {

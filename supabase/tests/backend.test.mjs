@@ -406,9 +406,10 @@ test('a free rider who comes back picks up an order that was waiting for a rider
                                                p_mode: 'rider', p_try_at_door: false, p_payment: 'pay_at_door' })
   assert.notEqual((await rider('rider_jobs')).offer?.order_no, placed.order_no, 'nobody looked active, so nobody was asked')
   await rider('rider_ping', { p_lat: BANER_STORE.lat, p_lng: BANER_STORE.lng })
+  await rider('rider_back_at_store', { p_lat: BANER_STORE.lat, p_lng: BANER_STORE.lng }) // back after the last delivery
   const [oldest] = await sql(`select o.order_no from orders o join deliveries d on d.order_id = o.id
-                              where d.status in ('pending', 'offered')
+                              where (d.status = 'pending' or d.offered_to = $1)
                                 and o.store_id = (select id from stores where code = 'PNQ-BAN-01')
-                              order by o.placed_at limit 1`)
+                              order by o.placed_at limit 1`, [riderId])
   assert.equal((await rider('rider_jobs')).offer?.order_no, oldest.order_no, 'the longest-waiting order goes first')
 })

@@ -1,0 +1,335 @@
+import 'dart:async';
+
+import 'package:audioplayers/audioplayers.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:vestra_core/vestra_core.dart';
+
+import 'rider.dart';
+
+// Delivery-flow pieces: the glowing card, the late siren, the earnings popup and the back-to-store slider.
+
+/// A rounded card on the glowing Vestra backdrop. Text, icons and buttons inside turn light to read on it.
+class GlowCard extends StatelessWidget {
+  const GlowCard({super.key, required this.hue, required this.builder, this.margin = EdgeInsets.zero});
+  final Color hue;
+  final WidgetBuilder builder; // built under the card's light-text theme, so context.text reads white
+  final EdgeInsets margin;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: margin,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(22),
+        child: GlowBackdrop(
+          palette: glowPalette(hue),
+          child: Theme(
+            data: theme.copyWith(
+              textTheme: theme.textTheme.apply(bodyColor: Colors.white, displayColor: Colors.white),
+              iconTheme: const IconThemeData(color: Colors.white),
+              filledButtonTheme: FilledButtonThemeData(
+                style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: Color.lerp(hue, Colors.black, 0.25)),
+              ),
+              outlinedButtonTheme: OutlinedButtonThemeData(
+                style: OutlinedButton.styleFrom(foregroundColor: Colors.white, side: const BorderSide(color: Colors.white54)),
+              ),
+            ),
+            child: Padding(padding: const EdgeInsets.all(18), child: Builder(builder: builder)),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// Late siren -----------------------------------------------------------------
+
+final _siren = AudioPlayer();
+bool _sirenOn = false;
+
+/// Past the time promised to the customer.
+bool isLate(Json job) {
+  final eta = DateTime.tryParse('${job['eta_at']}');
+  return eta != null && DateTime.now().isAfter(eta);
+}
+
+/// Loops the siren while [late], stops it otherwise. Only ever sounds while the app is open.
+Future<void> lateSiren(bool late) async {
+  if (late == _sirenOn) return;
+  _sirenOn = late;
+  try {
+    if (late) {
+      await _siren.setReleaseMode(ReleaseMode.loop);
+      await _siren.play(AssetSource('siren.wav'));
+    } else {
+      await _siren.stop();
+    }
+  } catch (_) {
+    _sirenOn = false; // e.g. the browser blocked sound before a tap; the next refresh tries again
+  }
+}
+
+/// Flashing red "running late" banner that buzzes the phone on every flash.
+class LateBanner extends StatefulWidget {
+  const LateBanner({super.key, required this.job});
+  final Json job;
+
+  @override
+  State<LateBanner> createState() => _LateBannerState();
+}
+
+class _LateBannerState extends State<LateBanner> with SingleTickerProviderStateMixin {
+  late final _flash = AnimationController(vsync: this, duration: const Duration(milliseconds: 650))
+    ..addStatusListener((s) {
+      if (s == AnimationStatus.completed) HapticFeedback.vibrate();
+    });
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _flash.value = 0;
+      _flash.stop();
+    } else if (!_flash.isAnimating) {
+      _flash.repeat(reverse: true);
+    }
+  }
+
+  @override
+  void dispose() {
+    _flash.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final mins = DateTime.now().difference(DateTime.parse('${widget.job['eta_at']}')).inMinutes;
+    return Semantics(
+      liveRegion: true,
+      child: AnimatedBuilder(
+        animation: _flash,
+        builder: (context, child) => Container(
+          margin: const EdgeInsets.only(bottom: 12),
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: Color.lerp(c.danger, const Color(0xFF6E0016), _flash.value),
+            borderRadius: BorderRadius.circular(18),
+            boxShadow: [BoxShadow(color: c.danger.withValues(alpha: 0.55 * (1 - _flash.value)), blurRadius: 26, spreadRadius: 2)],
+          ),
+          child: child,
+        ),
+        child: Row(children: [
+          const Icon(Icons.campaign_rounded, color: Colors.white, size: 32),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Running late · ${widget.job['order_no']}',
+                  style: context.text.titleMedium?.copyWith(color: Colors.white, fontWeight: FontWeight.w800)),
+              Text('${mins < 1 ? 'Just past' : '$mins min past'} the time promised to the customer. Deliver it as soon as you safely can.',
+                  style: context.text.bodySmall?.copyWith(color: Colors.white.withValues(alpha: 0.85))),
+            ]),
+          ),
+        ]),
+      ),
+    );
+  }
+}
+
+// Earnings popup -------------------------------------------------------------
+
+/// "Nice job! You earned ₹X" after a delivery. The amount is the order's pay (per order + distance).
+Future<void> showEarned(BuildContext context, Json job) {
+  final c = context.colors;
+  final pay = asJson(job['pay']);
+  final base = (pay['base'] as num?) ?? 0;
+  final distance = (pay['distance'] as num?) ?? 0;
+  HapticFeedback.mediumImpact();
+  return showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (context) => Dialog(
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+      child: GlowCard(
+        hue: c.ok,
+        builder: (context) => Column(mainAxisSize: MainAxisSize.min, children: [
+          TweenAnimationBuilder<double>(
+            tween: Tween(begin: 0.4, end: 1),
+            duration: const Duration(milliseconds: 600),
+            curve: Curves.elasticOut,
+            builder: (context, s, child) => Transform.scale(scale: s, child: child),
+            child: const Icon(Icons.celebration_rounded, size: 64),
+          ),
+          const SizedBox(height: 10),
+          Text('Nice job!', style: context.text.headlineMedium?.copyWith(fontWeight: FontWeight.w800)),
+          Text('${job['order_no']} is delivered.', style: context.text.bodyMedium),
+          const SizedBox(height: 18),
+          Text('You earned', style: context.text.labelLarge),
+          TweenAnimationBuilder<double>(
+            tween: Tween(begin: 0, end: (base + distance).toDouble()),
+            duration: const Duration(milliseconds: 900),
+            curve: Curves.easeOutCubic,
+            builder: (context, v, _) => Text(rupees(v.round()), style: mono(context, size: 44, weight: FontWeight.w800, color: Colors.white)),
+          ),
+          Text('${rupees(base)} per order + ${rupees(distance)} for ${pay['km'] ?? 0} km', style: context.text.bodySmall),
+          const SizedBox(height: 22),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+              onPressed: () => Navigator.pop(context),
+              icon: const Icon(Icons.storefront_rounded),
+              label: const Text('Head back to the store'),
+            ),
+          ),
+        ]),
+      ),
+    ),
+  );
+}
+
+// Back to store --------------------------------------------------------------
+
+/// After a delivery: grey and locked until the rider is within [maxM] metres of their store, then a green slider.
+/// New orders only come once they slide it.
+class BackToStore extends StatefulWidget {
+  const BackToStore({super.key, required this.home, required this.maxM, required this.reload});
+  final Json home;
+  final num maxM;
+  final Future<void> Function() reload;
+
+  @override
+  State<BackToStore> createState() => _BackToStoreState();
+}
+
+class _BackToStoreState extends State<BackToStore> {
+  double? _away;
+  double _drag = 0;
+  bool _busy = false;
+  Timer? _tick;
+
+  @override
+  void initState() {
+    super.initState();
+    _check();
+    _tick = Timer.periodic(const Duration(seconds: 4), (_) => _check());
+  }
+
+  @override
+  void dispose() {
+    _tick?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _check() async {
+    final p = await riderPosition();
+    if (p == null || !mounted) return;
+    final h = widget.home;
+    setState(() => _away = Geolocator.distanceBetween(p.$1, p.$2, (h['lat'] as num).toDouble(), (h['lng'] as num).toDouble()));
+  }
+
+  Future<void> _confirm() async {
+    setState(() => _busy = true);
+    HapticFeedback.mediumImpact();
+    final p = await riderPosition();
+    if (!mounted) return;
+    await attempt(context, () => api('rider_back_at_store', {'p_lat': p?.$1, 'p_lng': p?.$2}));
+    await widget.reload();
+    if (mounted) {
+      setState(() {
+        _busy = false;
+        _drag = 0;
+      });
+    }
+  }
+
+  static String _metres(double m) => m < 1000 ? '${m.round()} m' : '${(m / 1000).toStringAsFixed(1)} km';
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final near = _away != null && _away! <= widget.maxM;
+    final label = near
+        ? 'Slide when you\'re back at the store'
+        : _away == null
+            ? 'Finding where you are…'
+            : '${_metres(_away!)} away · unlocks within ${widget.maxM} m';
+    return GlowCard(
+      hue: near ? c.ok : c.drone,
+      margin: const EdgeInsets.only(bottom: 14),
+      builder: (context) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          const Icon(Icons.storefront_rounded, size: 28),
+          const SizedBox(width: 10),
+          Expanded(child: Text('Head back to ${widget.home['name']}', style: context.text.titleLarge?.copyWith(fontWeight: FontWeight.w800))),
+        ]),
+        const SizedBox(height: 4),
+        Text('New orders start once you\'re back at the store.', style: context.text.bodySmall),
+        const SizedBox(height: 14),
+        LayoutBuilder(builder: (context, box) {
+          const knob = 56.0;
+          final end = box.maxWidth - knob - 8;
+          final canDrag = near && !_busy;
+          return Semantics(
+            button: true,
+            enabled: near,
+            label: near ? 'Back at store' : label,
+            onTap: canDrag ? _confirm : null,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 350),
+              height: 64,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(32),
+                color: near ? null : Colors.white.withValues(alpha: 0.14),
+                gradient: near ? LinearGradient(colors: [c.ok, Color.lerp(c.ok, Colors.white, 0.3)!]) : null,
+                border: Border.all(color: Colors.white.withValues(alpha: near ? 0.6 : 0.25)),
+                boxShadow: near ? [BoxShadow(color: c.ok.withValues(alpha: 0.6), blurRadius: 22)] : null,
+              ),
+              child: Stack(alignment: Alignment.centerLeft, children: [
+                Padding(
+                  padding: const EdgeInsets.only(left: knob + 12, right: 12),
+                  child: Center(
+                    child: Text(label,
+                        textAlign: TextAlign.center,
+                        maxLines: 2,
+                        style: context.text.labelLarge?.copyWith(color: Colors.white.withValues(alpha: near ? 1 : 0.75))),
+                  ),
+                ),
+                AnimatedPositioned(
+                  duration: Duration(milliseconds: _drag == 0 ? 250 : 0),
+                  left: 4 + _drag,
+                  child: GestureDetector(
+                    onHorizontalDragUpdate: canDrag ? (d) => setState(() => _drag = (_drag + d.delta.dx).clamp(0, end)) : null,
+                    onHorizontalDragEnd: canDrag
+                        ? (_) {
+                            if (_drag > end * 0.85) {
+                              setState(() => _drag = end);
+                              _confirm();
+                            } else {
+                              setState(() => _drag = 0);
+                            }
+                          }
+                        : null,
+                    child: Container(
+                      width: knob,
+                      height: knob,
+                      decoration: BoxDecoration(shape: BoxShape.circle, color: near ? Colors.white : Colors.white.withValues(alpha: 0.2)),
+                      child: _busy
+                          ? Padding(padding: const EdgeInsets.all(16), child: CircularProgressIndicator(strokeWidth: 3, color: c.ok))
+                          : Icon(near ? Icons.keyboard_double_arrow_right_rounded : Icons.lock_outline_rounded,
+                              color: near ? c.ok : Colors.white70, size: 30),
+                    ),
+                  ),
+                ),
+              ]),
+            ),
+          );
+        }),
+      ]),
+    );
+  }
+}

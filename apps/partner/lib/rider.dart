@@ -8,6 +8,7 @@ import 'package:vestra_core/vestra_core.dart';
 
 import 'kyc.dart';
 import 'main.dart';
+import 'rider_flow.dart';
 import 'rider_ops.dart';
 import 'scan.dart';
 
@@ -63,18 +64,29 @@ class RiderHome extends StatefulWidget {
 class _RiderHomeState extends State<RiderHome> {
   Timer? _ping;
   Json? _latest;
+  AppLifecycleListener? _life;
 
   @override
   void initState() {
     super.initState();
     _devBackend = asJson(widget.me['settings'] ?? {})['env'] == 'dev';
     _ping = Timer.periodic(const Duration(seconds: 5), (_) => _sendLocation());
+    // The siren is in-app only: it stops when the app is hidden and the next refresh restarts it if still late.
+    _life = AppLifecycleListener(onHide: () => lateSiren(false));
   }
 
   @override
   void dispose() {
     _ping?.cancel();
+    _life?.dispose();
+    lateSiren(false);
     super.dispose();
+  }
+
+  Future<Json> _load() async {
+    final jobs = await _jobs();
+    unawaited(lateSiren(asList(jobs['active']).any(isLate)));
+    return jobs;
   }
 
   Future<void> _sendLocation() async {
@@ -116,7 +128,7 @@ class _RiderHomeState extends State<RiderHome> {
         ),
         body: Live<Json>(
           every: const Duration(seconds: 4),
-          load: _jobs,
+          load: _load,
           builder: (context, jobs, reload) {
             _latest = jobs;
             _home = jobs['home'] == null ? null : asJson(jobs['home']);
@@ -125,32 +137,61 @@ class _RiderHomeState extends State<RiderHome> {
             final online = jobs['online'] == true;
             final active = asList(jobs['active']);
             final today = asJson(jobs['today']);
+            final returning = jobs['returning'] == true;
+            final locked = active.isNotEmpty || jobs['offer'] != null;
             return RefreshIndicator(
               onRefresh: reload,
               child: ListView(padding: const EdgeInsets.all(16), children: [
-                Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(color: online ? c.ok.withValues(alpha: 0.12) : c.surface, borderRadius: BorderRadius.circular(18)),
-                  child: Row(children: [
+                for (final job in active)
+                  if (isLate(job)) LateBanner(job: job),
+                GlowCard(
+                  hue: !online ? c.muted : returning ? c.drone : c.ok,
+                  builder: (context) => Row(children: [
                     Expanded(
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text(online ? 'You\'re online' : 'You\'re offline', style: context.text.titleLarge),
-                        Text(online ? 'Orders near ${_home?['name'] ?? 'your store'} come to you.' : 'Go online to get orders.',
-                            style: context.text.bodySmall),
+                        Text(online ? 'You\'re online' : 'You\'re offline',
+                            style: context.text.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
+                        const SizedBox(height: 2),
+                        Text(
+                          active.isNotEmpty
+                              ? 'Locked to ${active.first['order_no']} until it\'s delivered.'
+                              : jobs['offer'] != null
+                                  ? 'Answer the new order first.'
+                                  : returning
+                                      ? 'Head back to ${_home?['name'] ?? 'your store'} for your next order.'
+                                      : online
+                                          ? 'Orders near ${_home?['name'] ?? 'your store'} come to you.'
+                                          : 'Go online to get orders.',
+                          style: context.text.bodySmall,
+                        ),
                       ]),
                     ),
-                    Transform.scale(
-                      scale: 1.2,
-                      child: Switch(
-                        value: online,
-                        onChanged: (v) async {
-                          await attempt(context, () => _setOnline(v));
-                          await reload();
-                        },
+                    if (locked)
+                      Tooltip(
+                        message: 'You can go offline once this order is delivered',
+                        child: Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(shape: BoxShape.circle, color: Colors.white.withValues(alpha: 0.18)),
+                          child: const Icon(Icons.lock_rounded),
+                        ),
+                      )
+                    else
+                      Transform.scale(
+                        scale: 1.2,
+                        child: Switch(
+                          value: online,
+                          onChanged: (v) async {
+                            await attempt(context, () => _setOnline(v));
+                            await reload();
+                          },
+                        ),
                       ),
-                    ),
                   ]),
                 ),
+                if (returning && _home != null) ...[
+                  const SizedBox(height: 12),
+                  BackToStore(home: _home!, maxM: jobs['back_at_store_m'] as num? ?? 200, reload: reload),
+                ],
                 const SizedBox(height: 12),
                 Row(children: [
                   Expanded(child: StatTile('Deliveries today', '${today['deliveries'] ?? 0}')),
@@ -176,7 +217,7 @@ class _RiderHomeState extends State<RiderHome> {
                       ),
                     ),
                   ),
-                if (online && jobs['offer'] == null && active.isEmpty)
+                if (online && !returning && jobs['offer'] == null && active.isEmpty)
                   const Padding(
                     padding: EdgeInsets.only(top: 40),
                     child: MessagePanel(
@@ -242,27 +283,33 @@ class _OfferCardState extends State<_OfferCard> {
     final o = widget.offer;
     final pay = asJson(o['pay']);
     final drone = o['mode'] == 'drone';
-    return Container(
+    return GlowCard(
+      hue: drone ? c.drone : c.accent,
       margin: const EdgeInsets.only(bottom: 14),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: c.surface,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: drone ? c.drone : c.accent, width: 2),
-      ),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      builder: (context) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
-          Text('New order', style: context.text.titleLarge),
+          const Icon(Icons.notifications_active_rounded),
+          const SizedBox(width: 8),
+          Text('New order', style: context.text.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
           const Spacer(),
-          Text('${_left}s', style: mono(context, size: 18, weight: FontWeight.w700, color: _left <= 5 ? c.danger : c.ink)),
+          Text('${_left}s',
+              style: mono(context, size: 20, weight: FontWeight.w800, color: _left <= 5 ? const Color(0xFFFFD1D1) : Colors.white)),
         ]),
-        const SizedBox(height: 6),
-        LinearProgressIndicator(value: (_left / 20).clamp(0, 1), minHeight: 4, borderRadius: BorderRadius.circular(4)),
+        const SizedBox(height: 8),
+        LinearProgressIndicator(
+          value: (_left / 20).clamp(0, 1),
+          minHeight: 5,
+          color: Colors.white,
+          backgroundColor: Colors.white24,
+          borderRadius: BorderRadius.circular(4),
+        ),
         const SizedBox(height: 12),
         _Line(icon: drone ? Icons.flight_land_rounded : Icons.storefront_rounded, text: 'Pick up: ${o['pickup']}'),
         _Line(icon: Icons.home_outlined, text: 'Drop: ${o['drop']} · ${pay['km']} km'),
         _Line(icon: Icons.shopping_bag_outlined, text: '${o['items']} item${o['items'] == 1 ? '' : 's'}${o['try_at_door'] == true ? ' · try at the door' : ''}'),
         _Line(icon: Icons.currency_rupee_rounded, text: 'You earn ${rupees((pay['base'] as num) + (pay['distance'] as num))}'),
+        const SizedBox(height: 4),
+        Text('Once you accept, you stay online until it\'s delivered.', style: context.text.bodySmall),
         const SizedBox(height: 12),
         Row(children: [
           Expanded(
@@ -307,7 +354,7 @@ class _Line extends StatelessWidget {
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.symmetric(vertical: 3),
         child: Row(children: [
-          Icon(icon, size: 18, color: context.colors.muted),
+          Icon(icon, size: 18, color: IconTheme.of(context).color?.withValues(alpha: 0.8)),
           const SizedBox(width: 10),
           Expanded(child: Text(text, style: context.text.bodyMedium)),
         ]),
@@ -333,27 +380,36 @@ class JobScreen extends StatelessWidget {
               return MessagePanel(
                 icon: Icons.check_circle_outline_rounded,
                 title: 'Delivery complete',
-                body: 'Nice work. Your earnings are updated.',
-                action: 'Back to orders',
+                body: 'Nice work. Head back to the store for your next order.',
+                action: 'Back to home',
                 onAction: () => Navigator.pop(context),
               );
             }
             return ListView(padding: const EdgeInsets.all(16), children: [
-              Row(children: [
-                Text(job['order_no'] as String, style: mono(context, size: 20, weight: FontWeight.w700)),
-                const SizedBox(width: 10),
-                if (job['mode'] == 'drone') StatusPill('Drone', color: context.colors.drone),
-                if (job['try_at_door'] == true) StatusPill('Try at the door', color: context.colors.accent),
-                const Spacer(),
-                IconButton.outlined(
-                  tooltip: 'Call the customer (masked number)',
-                  icon: const Icon(Icons.call_outlined),
-                  onPressed: () async {
-                    final message = await attempt(context, () => connectCall(orderId));
-                    if (message != null && context.mounted) showNote(context, message);
-                  },
-                ),
-              ]),
+              if (isLate(job)) LateBanner(job: job),
+              GlowCard(
+                hue: job['mode'] == 'drone' ? context.colors.drone : context.colors.accent,
+                builder: (context) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  Row(children: [
+                    Text(job['order_no'] as String, style: mono(context, size: 20, weight: FontWeight.w800, color: Colors.white)),
+                    const SizedBox(width: 10),
+                    if (job['mode'] == 'drone') const StatusPill('Drone', color: Colors.white),
+                    if (job['try_at_door'] == true) const StatusPill('Try at the door', color: Colors.white),
+                    const Spacer(),
+                    IconButton(
+                      tooltip: 'Call the customer (masked number)',
+                      color: Colors.white,
+                      style: IconButton.styleFrom(side: const BorderSide(color: Colors.white54)),
+                      icon: const Icon(Icons.call_outlined),
+                      onPressed: () async {
+                        final message = await attempt(context, () => connectCall(orderId));
+                        if (message != null && context.mounted) showNote(context, message);
+                      },
+                    ),
+                  ]),
+                  if (job['mode'] != 'drone') ...[const SizedBox(height: 14), _Progress(at: _stepOf(job))],
+                ]),
+              ),
               const SizedBox(height: 14),
               _JobStep(job: job, reload: reload),
               const SizedBox(height: 20),
@@ -377,6 +433,45 @@ class JobScreen extends StatelessWidget {
           },
         ),
       );
+}
+
+int _stepOf(Json job) => switch ((job['delivery_status'], job['status'])) {
+      ('assigned', 'packed') => 1,
+      ('assigned', _) => 0,
+      ('picked_up', _) => 2,
+      _ => 3,
+    };
+
+/// Store → bag → customer → hand over, lit up to the current step.
+class _Progress extends StatelessWidget {
+  const _Progress({required this.at});
+  final int at;
+  static const _steps = ['Store', 'Bag', 'Customer', 'Hand over'];
+
+  @override
+  Widget build(BuildContext context) => Row(children: [
+        for (var i = 0; i < _steps.length; i++)
+          Expanded(
+            child: Padding(
+              padding: EdgeInsets.only(right: i == _steps.length - 1 ? 0 : 6),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                AnimatedContainer(
+                  duration: const Duration(milliseconds: 400),
+                  height: 5,
+                  decoration: BoxDecoration(
+                    color: i <= at ? Colors.white : Colors.white24,
+                    borderRadius: BorderRadius.circular(3),
+                    boxShadow: i == at ? const [BoxShadow(color: Colors.white54, blurRadius: 8)] : null,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(_steps[i],
+                    style: context.text.labelSmall?.copyWith(
+                        color: Colors.white.withValues(alpha: i == at ? 1 : 0.6), fontWeight: i == at ? FontWeight.w800 : null)),
+              ]),
+            ),
+          ),
+      ]);
 }
 
 class _JobStep extends StatelessWidget {
@@ -485,10 +580,15 @@ class _StepCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(color: context.colors.surface, borderRadius: BorderRadius.circular(18)),
+        padding: const EdgeInsets.all(18),
+        decoration: BoxDecoration(
+          color: context.colors.surface,
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(color: context.colors.accent.withValues(alpha: 0.22)),
+          boxShadow: [BoxShadow(color: context.colors.accent.withValues(alpha: 0.12), blurRadius: 28, offset: const Offset(0, 10))],
+        ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text(title, style: context.text.headlineSmall),
+          Text(title, style: context.text.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
           const SizedBox(height: 6),
           Text(body, style: context.text.bodyMedium?.copyWith(color: context.colors.muted)),
           if (action != null) ...[const SizedBox(height: 16), action!],
@@ -599,7 +699,10 @@ class _HandoverState extends State<_Handover> {
     }
     final r = asJson(await api('rider_complete', {'p_order': widget.job['order_id'], 'p_otp': _otp.text}));
     if (r['ok'] == true) {
-      await widget.reload();
+      if (!mounted) return;
+      final nav = Navigator.of(context); // this card goes away when the screen next refreshes
+      await showEarned(context, widget.job);
+      nav.pop();
       return;
     }
     _otp.clear();
