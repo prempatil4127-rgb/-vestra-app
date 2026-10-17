@@ -599,20 +599,38 @@ class Wordmark extends StatelessWidget {
 
 /// A number with a caption under it, for dashboards and summaries.
 class StatTile extends StatelessWidget {
-  const StatTile(this.label, this.value, {super.key, this.tone});
+  const StatTile(this.label, this.value, {super.key, this.tone, this.onTap});
   final String label;
   final String value;
   final Color? tone;
 
+  /// Opens what's behind the number; the tile then shows an arrow.
+  final VoidCallback? onTap;
+
   @override
-  Widget build(BuildContext context) => Container(
-        constraints: const BoxConstraints(minWidth: 150),
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(color: context.colors.surface, borderRadius: BorderRadius.circular(16)),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-          Text(value, style: mono(context, size: 20, weight: FontWeight.w700, color: tone)),
-          Text(label, style: context.text.bodySmall),
-        ]),
+  Widget build(BuildContext context) => Material(
+        color: context.colors.surface,
+        borderRadius: BorderRadius.circular(16),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(16),
+          child: Container(
+            constraints: const BoxConstraints(minWidth: 150),
+            padding: const EdgeInsets.all(14),
+            child: Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Flexible(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                  Text(value, style: mono(context, size: 20, weight: FontWeight.w700, color: tone)),
+                  Text(label, style: context.text.bodySmall),
+                ]),
+              ),
+              if (onTap != null) ...[
+                const SizedBox(width: 8),
+                Icon(Icons.arrow_outward_rounded, size: 16, color: context.colors.muted),
+              ],
+            ]),
+          ),
+        ),
       );
 }
 

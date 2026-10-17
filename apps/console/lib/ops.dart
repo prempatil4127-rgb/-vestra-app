@@ -13,6 +13,7 @@ import 'sla.dart';
 import 'storefront.dart';
 import 'brand_account.dart';
 import 'catalog.dart';
+import 'city.dart';
 import 'ui.dart';
 
 List<ConsolePage> opsPages({required bool admin}) => [
@@ -75,12 +76,30 @@ class _Dashboard extends StatelessWidget {
             spacing: 12,
             runSpacing: 12,
             children: [
-              StatTile('Orders', '${t['orders']}'),
-              StatTile('Sales', rupees(t['gmv'] as num)),
-              StatTile('Delivered', '${t['delivered']}'),
-              StatTile('Avg delivery', t['avg_delivery_min'] == null ? '—' : '${t['avg_delivery_min']} min'),
-              StatTile('Cancelled', '${t['cancelled']}', tone: (t['cancelled'] as num) > 0 ? c.warn : null),
-              StatTile('Drones flying', '${d['drones_in_air']}', tone: c.drone),
+              StatTile('Orders', '${t['orders']}', onTap: () => openPage(context, 'Orders', {'today': true})),
+              StatTile('Sales', rupees(t['gmv'] as num), onTap: () => openPage(context, 'Orders', {'today': true})),
+              StatTile(
+                'Delivered',
+                '${t['delivered']}',
+                onTap: () => openPage(context, 'Orders', {'today': true, 'view': 'delivered'}),
+              ),
+              StatTile(
+                'Avg delivery',
+                t['avg_delivery_min'] == null ? '—' : '${t['avg_delivery_min']} min',
+                onTap: () => showRiderTimes(context),
+              ),
+              StatTile(
+                'Cancelled',
+                '${t['cancelled']}',
+                tone: (t['cancelled'] as num) > 0 ? c.warn : null,
+                onTap: () => openPage(context, 'Orders', {'today': true, 'status': 'cancelled'}),
+              ),
+              StatTile(
+                'Drones flying',
+                '${d['drones_in_air']}',
+                tone: c.drone,
+                onTap: () => openPage(context, 'Orders', {'view': 'drone_flying'}),
+              ),
             ],
           ),
           const SizedBox(height: 24),
@@ -90,17 +109,21 @@ class _Dashboard extends StatelessWidget {
             spacing: 8,
             runSpacing: 8,
             children: [
-              for (final (key, one, many) in [
-                ('unassigned', 'order without a rider', 'orders without a rider'),
-                ('refunds', 'refund to approve', 'refunds to approve'),
-                ('listings', 'listing to review', 'listings to review'),
-                ('brands', 'brand to approve', 'brands to approve'),
-                ('rider_kyc', 'rider KYC check', 'rider KYC checks'),
-                ('tickets', 'open complaint', 'open complaints'),
+              for (final (key, one, many, page, Json? arg) in [
+                ('unassigned', 'order without a rider', 'orders without a rider', 'Orders', {'view': 'unassigned'}),
+                ('refunds', 'refund to approve', 'refunds to approve', 'Refunds', null),
+                ('listings', 'listing to review', 'listings to review', 'Listings', null),
+                ('brands', 'brand to approve', 'brands to approve', 'Brands', null),
+                ('rider_kyc', 'rider KYC check', 'rider KYC checks', 'Riders', null),
+                ('tickets', 'open complaint', 'open complaints', 'Complaints', null),
               ])
-                StatusPill(
-                  '${todo[key]} ${todo[key] == 1 ? one : many}',
-                  color: (todo[key] as num) > 0 ? c.warn : c.muted,
+                InkWell(
+                  borderRadius: BorderRadius.circular(99),
+                  onTap: () => openPage(context, page, arg),
+                  child: StatusPill(
+                    '${todo[key]} ${todo[key] == 1 ? one : many}  ›',
+                    color: (todo[key] as num) > 0 ? c.warn : c.muted,
+                  ),
                 ),
             ],
           ),
@@ -112,8 +135,9 @@ class _Dashboard extends StatelessWidget {
             rows: [
               for (final s in asList(d['stores']))
                 DataRow(
+                  onSelectChanged: (_) => showStore(context, asJson(s)),
                   cells: [
-                    DataCell(Text('${s['code']} · ${s['name']}')),
+                    DataCell(Text('${s['code']} · ${s['name']}', style: TextStyle(color: c.accent))),
                     DataCell(s['open'] == true ? StatusPill('Open', color: c.ok) : StatusPill('Closed', color: c.muted)),
                     monoCell(context, '${s['queue']}'),
                     monoCell(context, '${s['on_the_way']}'),
@@ -162,10 +186,36 @@ class _Orders extends StatefulWidget {
   State<_Orders> createState() => _OrdersState();
 }
 
+const _orderViews = {
+  'active': 'In progress',
+  'late': 'Running late',
+  'unassigned': 'Without a rider',
+  'delivered': 'Delivered',
+  'drone_flying': 'Drones flying',
+};
+
 class _OrdersState extends State<_Orders> {
   String? _status;
   String _query = '';
   final _search = TextEditingController();
+  // Set when opened from the dashboard or a store.
+  bool _today = false;
+  String? _view;
+  String? _store;
+  String? _storeLabel;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final arg = pageArg(context);
+    if (arg != null && _store == null && _view == null && !_today && _status == null) {
+      _status = arg['status'] as String?;
+      _today = arg['today'] == true;
+      _view = arg['view'] as String?;
+      _store = arg['store'] as String?;
+      _storeLabel = arg['store_label'] as String?;
+    }
+  }
 
   @override
   void dispose() {
@@ -175,10 +225,17 @@ class _OrdersState extends State<_Orders> {
 
   @override
   Widget build(BuildContext context) => Live<List<Json>>(
-    key: ValueKey('$_status|$_query'),
+    key: ValueKey('$_status|$_query|$_today|$_view|$_store'),
     every: const Duration(seconds: 20),
     load: () async => asList(
-      await api('ops_orders', {'p_status': _status, 'p_query': _query.isEmpty ? null : _query, 'p_limit': 100}),
+      await api('ops_orders', {
+        'p_status': _status,
+        'p_query': _query.isEmpty ? null : _query,
+        'p_limit': 200,
+        'p_today': _today,
+        'p_view': _view,
+        'p_store': _store,
+      }),
     ),
     builder: (context, orders, reload) => PageFrame(
       title: 'Orders',
@@ -196,6 +253,34 @@ class _OrdersState extends State<_Orders> {
         ),
       ],
       children: [
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            ChoiceChip(
+              avatar: const Icon(Icons.today_rounded, size: 18),
+              label: const Text('Today only'),
+              selected: _today,
+              onSelected: (v) => setState(() => _today = v),
+            ),
+            if (_view != null)
+              InputChip(
+                label: Text(_orderViews[_view] ?? humanize(_view)),
+                onDeleted: () => setState(() => _view = null),
+              ),
+            if (_store != null)
+              InputChip(
+                avatar: const Icon(Icons.store_mall_directory_outlined, size: 18),
+                label: Text(_storeLabel ?? 'One store'),
+                onDeleted: () => setState(() {
+                  _store = null;
+                  _storeLabel = null;
+                }),
+              ),
+            Text('  ${orders.length} order${orders.length == 1 ? '' : 's'}', style: context.text.bodySmall),
+          ],
+        ),
+        const SizedBox(height: 10),
         Wrap(
           spacing: 8,
           runSpacing: 8,
@@ -220,7 +305,7 @@ class _OrdersState extends State<_Orders> {
         ),
         const SizedBox(height: 14),
         TableCard(
-          columns: const ['Order', 'Placed', 'Customer', 'Store', 'Mode', 'Payment', 'Total', 'Status'],
+          columns: const ['Order', 'Placed', 'Customer', 'Store', 'Mode', 'Payment', 'Total', 'Rider', 'Status'],
           rows: [
             for (final o in orders)
               DataRow(
@@ -238,7 +323,30 @@ class _OrdersState extends State<_Orders> {
                     Text('${humanize(o['payment_method'] as String)} · ${humanize(o['payment_status'] as String)}'),
                   ),
                   monoCell(context, rupees(o['total'] as num)),
-                  DataCell(_pill(context, o['status'] as String)),
+                  DataCell(Text(o['rider'] as String? ?? '—')),
+                  DataCell(
+                    o['cancel_reason'] == null
+                        ? _pill(context, o['status'] as String)
+                        : Tooltip(
+                            message: o['cancel_reason'] as String,
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                _pill(context, o['status'] as String),
+                                SizedBox(
+                                  width: 180,
+                                  child: Text(
+                                    o['cancel_reason'] as String,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: context.text.bodySmall,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                  ),
                 ],
               ),
           ],

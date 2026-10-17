@@ -19,8 +19,35 @@ class Shell extends StatefulWidget {
   State<Shell> createState() => _ShellState();
 }
 
+/// Opens another console page by its label (e.g. from a dashboard number), with an optional filter for it.
+void openPage(BuildContext context, String label, [Json? arg]) =>
+    context.findAncestorStateOfType<_ShellState>()?._open(label, arg);
+
+/// The filter the current page was opened with, if any.
+Json? pageArg(BuildContext context) => context.dependOnInheritedWidgetOfExactType<_PageArg>()?.arg;
+
+class _PageArg extends InheritedWidget {
+  const _PageArg({required this.arg, required super.child});
+  final Json? arg;
+
+  @override
+  bool updateShouldNotify(_PageArg old) => old.arg != arg;
+}
+
 class _ShellState extends State<Shell> {
   int _index = 0;
+  Json? _arg;
+  int _opened = 0; // a fresh page each time one is opened with a filter
+
+  void _open(String label, Json? arg) {
+    final i = widget.pages.indexWhere((p) => p.label == label);
+    if (i < 0) return;
+    setState(() {
+      _index = i;
+      _arg = arg;
+      _opened++;
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -35,7 +62,10 @@ class _ShellState extends State<Shell> {
             minExtendedWidth: 220,
             backgroundColor: c.surface,
             selectedIndex: _index,
-            onDestinationSelected: (i) => setState(() => _index = i),
+            onDestinationSelected: (i) => setState(() {
+              _index = i;
+              _arg = null;
+            }),
             // 20+ pages don't fit a laptop screen: the pages scroll, the wordmark and sign-out stay put.
             scrollable: true,
             leadingAtTop: true,
@@ -72,7 +102,13 @@ class _ShellState extends State<Shell> {
           ),
           const VerticalDivider(width: 1),
           Expanded(
-            child: KeyedSubtree(key: ValueKey(_index), child: widget.pages[_index].builder(context)),
+            child: _PageArg(
+              arg: _arg,
+              child: KeyedSubtree(
+                key: ValueKey('$_index/$_opened'),
+                child: Builder(builder: (context) => widget.pages[_index].builder(context)),
+              ),
+            ),
           ),
         ],
       ),
@@ -157,6 +193,7 @@ class TableCard extends StatelessWidget {
         : SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: DataTable(
+              showCheckboxColumn: false, // rows that open something aren't for multi-select
               headingTextStyle: context.text.labelSmall,
               dataTextStyle: context.text.bodyMedium,
               columns: [for (final c in columns) DataColumn(label: Text(c.toUpperCase()))],
