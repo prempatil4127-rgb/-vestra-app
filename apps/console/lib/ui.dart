@@ -3,13 +3,16 @@ import 'package:flutter/material.dart';
 import 'package:vestra_core/vestra_core.dart';
 
 class ConsolePage {
-  const ConsolePage(this.label, this.icon, this.builder);
+  const ConsolePage(this.label, this.icon, this.builder, {this.group});
   final String label;
   final IconData icon;
   final WidgetBuilder builder;
+
+  /// The sidebar section it sits in (e.g. 'Riders'); none sits at the top, above the sections.
+  final String? group;
 }
 
-/// Side navigation + content. Collapses to icons on narrow windows.
+/// Side navigation in sections + content. Narrow windows show icons only, with a line between sections.
 class Shell extends StatefulWidget {
   const Shell({super.key, required this.me, required this.pages});
   final Json me;
@@ -38,15 +41,19 @@ class _ShellState extends State<Shell> {
   int _index = 0;
   Json? _arg;
   int _opened = 0; // a fresh page each time one is opened with a filter
+  final Set<String> _openGroups = {};
+
+  void _go(int i, [Json? arg]) => setState(() {
+    _index = i;
+    _arg = arg;
+    _opened++;
+    final g = widget.pages[i].group;
+    if (g != null) _openGroups.add(g);
+  });
 
   void _open(String label, Json? arg) {
     final i = widget.pages.indexWhere((p) => p.label == label);
-    if (i < 0) return;
-    setState(() {
-      _index = i;
-      _arg = arg;
-      _opened++;
-    });
+    if (i >= 0) _go(i, arg);
   }
 
   @override
@@ -54,51 +61,133 @@ class _ShellState extends State<Shell> {
     final wide = MediaQuery.sizeOf(context).width >= 1000;
     final c = context.colors;
     final brands = asList(widget.me['brands']);
+    // Sections in the order their first page appears.
+    final groups = <String?, List<int>>{};
+    for (var i = 0; i < widget.pages.length; i++) {
+      groups.putIfAbsent(widget.pages[i].group, () => []).add(i);
+    }
+
+    Widget item(int i) {
+      final p = widget.pages[i];
+      final selected = i == _index;
+      final tile = Material(
+        color: selected ? c.accent.withValues(alpha: 0.16) : Colors.transparent,
+        borderRadius: BorderRadius.circular(12),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: () => _go(i),
+          child: Padding(
+            padding: EdgeInsets.symmetric(horizontal: wide ? 12 : 0, vertical: 9),
+            child: Row(
+              mainAxisAlignment: wide ? MainAxisAlignment.start : MainAxisAlignment.center,
+              children: [
+                Icon(p.icon, size: 20, color: selected ? c.accent : c.muted),
+                if (wide) ...[
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      p.label,
+                      overflow: TextOverflow.ellipsis,
+                      style: context.text.bodyMedium?.copyWith(
+                        color: selected ? c.accent : c.ink,
+                        fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      );
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 1),
+        child: wide ? tile : Tooltip(message: p.label, child: tile),
+      );
+    }
+
+    Widget section(String? name, List<int> pages) {
+      if (name == null) return Column(children: [for (final i in pages) item(i)]);
+      final current = pages.contains(_index);
+      final open = !wide || current || _openGroups.contains(name);
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (wide)
+            InkWell(
+              onTap: () => setState(() => open ? _openGroups.remove(name) : _openGroups.add(name)),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(22, 14, 16, 6),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        name.toUpperCase(),
+                        style: context.text.labelSmall?.copyWith(
+                          color: current ? c.accent : c.muted,
+                          letterSpacing: 1.1,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    if (!current)
+                      Icon(open ? Icons.expand_less_rounded : Icons.expand_more_rounded, size: 18, color: c.muted),
+                  ],
+                ),
+              ),
+            )
+          else
+            Divider(height: 18, indent: 18, endIndent: 18, color: c.line),
+          if (open) for (final i in pages) item(i),
+        ],
+      );
+    }
+
     return Scaffold(
       body: Row(
         children: [
-          NavigationRail(
-            extended: wide,
-            minExtendedWidth: 220,
-            backgroundColor: c.surface,
-            selectedIndex: _index,
-            onDestinationSelected: (i) => setState(() {
-              _index = i;
-              _arg = null;
-            }),
-            // 20+ pages don't fit a laptop screen: the pages scroll, the wordmark and sign-out stay put.
-            scrollable: true,
-            leadingAtTop: true,
-            trailingAtBottom: true,
-            leading: Padding(
-              padding: const EdgeInsets.fromLTRB(8, 12, 8, 20),
-              child: wide
-                  ? Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Wordmark(size: 24, suffix: 'console'),
-                        const SizedBox(height: 4),
-                        Text(
-                          brands.isNotEmpty ? brands.first['name'] as String : humanize(widget.me['role'] as String),
-                          style: context.text.bodySmall,
-                        ),
-                      ],
-                    )
-                  : const Wordmark(size: 20),
+          Container(
+            width: wide ? 248 : 76,
+            color: c.surface,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: EdgeInsets.fromLTRB(wide ? 22 : 0, 22, 12, 14),
+                  child: wide
+                      ? Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Wordmark(size: 24, suffix: 'console'),
+                            const SizedBox(height: 4),
+                            Text(
+                              brands.isNotEmpty ? brands.first['name'] as String : humanize(widget.me['role'] as String),
+                              style: context.text.bodySmall,
+                            ),
+                          ],
+                        )
+                      : const Center(child: Wordmark(size: 15)),
+                ),
+                // 20+ pages don't fit a laptop screen: the sections scroll, the wordmark and sign-out stay put.
+                Expanded(
+                  child: ListView(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    children: [for (final e in groups.entries) section(e.key, e.value)],
+                  ),
+                ),
+                Divider(height: 1, color: c.line),
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  child: wide
+                      ? TextButton.icon(
+                          onPressed: signOut,
+                          icon: const Icon(Icons.logout_rounded),
+                          label: Text(widget.me['full_name'] as String? ?? 'Sign out', overflow: TextOverflow.ellipsis),
+                        )
+                      : IconButton(tooltip: 'Sign out', onPressed: signOut, icon: const Icon(Icons.logout_rounded)),
+                ),
+              ],
             ),
-            trailing: Padding(
-              padding: const EdgeInsets.only(bottom: 16),
-              child: wide
-                  ? TextButton.icon(
-                      onPressed: signOut,
-                      icon: const Icon(Icons.logout_rounded),
-                      label: Text(widget.me['full_name'] as String? ?? 'Sign out'),
-                    )
-                  : IconButton(tooltip: 'Sign out', onPressed: signOut, icon: const Icon(Icons.logout_rounded)),
-            ),
-            destinations: [
-              for (final p in widget.pages) NavigationRailDestination(icon: Icon(p.icon), label: Text(p.label)),
-            ],
           ),
           const VerticalDivider(width: 1),
           Expanded(

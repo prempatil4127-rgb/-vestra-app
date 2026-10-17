@@ -18,29 +18,35 @@ import 'ui.dart';
 
 List<ConsolePage> opsPages({required bool admin}) => [
   ConsolePage('Dashboard', Icons.speed_rounded, (_) => const _Dashboard()),
-  ConsolePage('Orders', Icons.receipt_long_outlined, (_) => const _Orders()),
-  ConsolePage('Late orders', Icons.timer_outlined, (_) => const LateOrdersPage()),
-  ConsolePage('Complaints', Icons.report_problem_outlined, (_) => const _Support()),
-  ConsolePage('Refunds', Icons.currency_rupee_rounded, (_) => const _Refunds()),
-  ConsolePage('Offers & coupons', Icons.local_offer_outlined, (_) => const OffersPage()),
-  ConsolePage('Categories', Icons.category_outlined, (_) => const CategoriesPage()),
-  ConsolePage('Catalogs', Icons.account_tree_outlined, (_) => const CatalogPage()),
-  ConsolePage('Listings', Icons.fact_check_outlined, (_) => const _Listings()),
-  ConsolePage('Express shelf', Icons.bolt_rounded, (_) => const ExpressPage()),
-  ConsolePage('Brands', Icons.storefront_outlined, (_) => const _Brands()),
-  ConsolePage('Riders', Icons.two_wheeler_rounded, (_) => const _Riders()),
-  ConsolePage('Fleet map', Icons.share_location_rounded, (_) => const FleetPage()),
-  ConsolePage('Rider shifts', Icons.event_available_rounded, (_) => const ShiftsPage()),
-  ConsolePage('Rider incentives', Icons.local_fire_department_outlined, (_) => const IncentivesPage()),
-  ConsolePage('SOS desk', Icons.sos_rounded, (_) => const SosDeskPage()),
-  ConsolePage('Rider skips', Icons.do_not_disturb_on_outlined, (_) => const RiderSkipsPage()),
-  ConsolePage('Rider cash', Icons.payments_outlined, (_) => const RiderCashPage()),
-  ConsolePage('Stores', Icons.store_mall_directory_outlined, (_) => const _Stores()),
-  ConsolePage('Zones', Icons.map_outlined, (_) => const _Zones()),
-  ConsolePage('Coverage planner', Icons.grid_on_rounded, (_) => const CoveragePage()),
-  ConsolePage('Payouts', Icons.account_balance_outlined, (_) => const _Payouts()),
-  ConsolePage('Settings', Icons.tune_rounded, (_) => const _Settings()),
-  if (admin) ConsolePage('Team', Icons.badge_outlined, (_) => const _Team()),
+  // Orders and customers
+  ConsolePage('Orders', Icons.receipt_long_outlined, (_) => const _Orders(), group: 'Orders'),
+  ConsolePage('Late orders', Icons.timer_outlined, (_) => const LateOrdersPage(), group: 'Orders'),
+  ConsolePage('Complaints', Icons.report_problem_outlined, (_) => const _Support(), group: 'Orders'),
+  ConsolePage('Refunds', Icons.currency_rupee_rounded, (_) => const _Refunds(), group: 'Orders'),
+  // Everything about riders
+  ConsolePage('Riders', Icons.two_wheeler_rounded, (_) => const _Riders(), group: 'Riders'),
+  ConsolePage('Fleet map', Icons.share_location_rounded, (_) => const FleetPage(), group: 'Riders'),
+  ConsolePage('Shifts', Icons.event_available_rounded, (_) => const ShiftsPage(), group: 'Riders'),
+  ConsolePage('Incentives', Icons.local_fire_department_outlined, (_) => const IncentivesPage(), group: 'Riders'),
+  ConsolePage('Skips', Icons.do_not_disturb_on_outlined, (_) => const RiderSkipsPage(), group: 'Riders'),
+  ConsolePage('Cash', Icons.payments_outlined, (_) => const RiderCashPage(), group: 'Riders'),
+  ConsolePage('SOS desk', Icons.sos_rounded, (_) => const SosDeskPage(), group: 'Riders'),
+  // Stores and where they deliver
+  ConsolePage('Stores', Icons.store_mall_directory_outlined, (_) => const _Stores(), group: 'Stores'),
+  ConsolePage('Zones', Icons.map_outlined, (_) => const _Zones(), group: 'Stores'),
+  ConsolePage('Coverage planner', Icons.grid_on_rounded, (_) => const CoveragePage(), group: 'Stores'),
+  ConsolePage('Express shelf', Icons.bolt_rounded, (_) => const ExpressPage(), group: 'Stores'),
+  // What we sell and who sells it
+  ConsolePage('Categories', Icons.category_outlined, (_) => const CategoriesPage(), group: 'Catalog'),
+  ConsolePage('Catalogs', Icons.account_tree_outlined, (_) => const CatalogPage(), group: 'Catalog'),
+  ConsolePage('Listings', Icons.fact_check_outlined, (_) => const _Listings(), group: 'Catalog'),
+  ConsolePage('Brands', Icons.storefront_outlined, (_) => const _Brands(), group: 'Catalog'),
+  // Offers and money
+  ConsolePage('Offers & coupons', Icons.local_offer_outlined, (_) => const OffersPage(), group: 'Sales & money'),
+  ConsolePage('Payouts', Icons.account_balance_outlined, (_) => const _Payouts(), group: 'Sales & money'),
+  // Running the console
+  ConsolePage('Settings', Icons.tune_rounded, (_) => const _Settings(), group: 'Admin'),
+  if (admin) ConsolePage('Team', Icons.badge_outlined, (_) => const _Team(), group: 'Admin'),
 ];
 
 Color _statusColor(BuildContext context, String s) {
@@ -1721,7 +1727,7 @@ const _settingHelp = {
   'cash_limit_new': 'Most cash (paise) a new rider may hold before new orders stop (50000 = ₹500)',
   'cash_limit': 'Most cash (paise) an experienced rider may hold before new orders stop (100000 = ₹1000)',
   'cash_new_rider_deliveries': 'Deliveries a rider needs before the experienced cash limit applies',
-  'rejection_limit': 'Skips a rider gets free each day. Over it they lose that day\'s bonuses (Console → Rider skips)',
+  'rejection_limit': 'Skips a rider gets free each day. Over it they lose that day\'s bonuses (Riders → Skips)',
   'rejection_fee': 'Fee in paise for each skip over the free limit (1000 = ₹10; 0 turns fees off)',
   'back_at_store_m': 'After a delivery, how close (metres) a rider must be to their store to slide "Back at store" and get new orders',
   'payment_timeout_min': 'Minutes before an unpaid online order is cancelled',

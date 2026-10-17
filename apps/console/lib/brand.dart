@@ -12,14 +12,14 @@ import 'ui.dart';
 
 final brandPages = [
   ConsolePage('Dashboard', Icons.speed_rounded, (_) => const _Dashboard()),
-  ConsolePage('Products', Icons.checkroom_rounded, (_) => const _Products()),
-  ConsolePage('Bulk upload', Icons.upload_file_rounded, (_) => const _BulkUpload()),
-  ConsolePage('Send stock', Icons.local_shipping_outlined, (_) => const _SendStock()),
-  ConsolePage('Inventory', Icons.inventory_2_outlined, (_) => const _Inventory()),
-  ConsolePage('Sales', Icons.insights_rounded, (_) => const _Sales()),
-  ConsolePage('Payouts', Icons.account_balance_outlined, (_) => const _Payouts()),
-  ConsolePage('Team', Icons.group_outlined, (_) => const BrandTeam()),
-  ConsolePage('Business details', Icons.storefront_outlined, (_) => const BrandBusiness()),
+  ConsolePage('Products', Icons.checkroom_rounded, (_) => const _Products(), group: 'Products'),
+  ConsolePage('Bulk upload', Icons.upload_file_rounded, (_) => const _BulkUpload(), group: 'Products'),
+  ConsolePage('Send stock', Icons.local_shipping_outlined, (_) => const _SendStock(), group: 'Stock'),
+  ConsolePage('Inventory', Icons.inventory_2_outlined, (_) => const _Inventory(), group: 'Stock'),
+  ConsolePage('Sales', Icons.insights_rounded, (_) => const _Sales(), group: 'Money'),
+  ConsolePage('Payouts', Icons.account_balance_outlined, (_) => const _Payouts(), group: 'Money'),
+  ConsolePage('Team', Icons.group_outlined, (_) => const BrandTeam(), group: 'Account'),
+  ConsolePage('Business details', Icons.storefront_outlined, (_) => const BrandBusiness(), group: 'Account'),
 ];
 
 Color _statusColor(BuildContext context, String s) => switch (s) {
