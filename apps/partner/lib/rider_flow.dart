@@ -1,7 +1,10 @@
 import 'dart:async';
 
 import 'package:audioplayers/audioplayers.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_foreground_task/flutter_foreground_task.dart' hide NotificationVisibility;
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:vestra_core/vestra_core.dart';
@@ -45,7 +48,7 @@ class GlowCard extends StatelessWidget {
   }
 }
 
-// Late siren -----------------------------------------------------------------
+// Siren ------------------------------------------------------------------------
 
 final _siren = AudioPlayer();
 bool _sirenOn = false;
@@ -56,12 +59,20 @@ bool isLate(Json job) {
   return eta != null && DateTime.now().isAfter(eta);
 }
 
-/// Loops the siren while [late], stops it otherwise. Only ever sounds while the app is open.
-Future<void> lateSiren(bool late) async {
-  if (late == _sirenOn) return;
-  _sirenOn = late;
+/// Loops the siren while [on], stops it otherwise. Plays as an alarm, so it rings even with media volume down.
+Future<void> siren(bool on) async {
+  if (on == _sirenOn) return;
+  _sirenOn = on;
   try {
-    if (late) {
+    if (on) {
+      await _siren.setAudioContext(AudioContext(
+        android: const AudioContextAndroid(
+          usageType: AndroidUsageType.alarm,
+          contentType: AndroidContentType.sonification,
+          audioFocus: AndroidAudioFocus.gainTransientMayDuck,
+          stayAwake: true,
+        ),
+      ));
       await _siren.setReleaseMode(ReleaseMode.loop);
       await _siren.play(AssetSource('siren.wav'));
     } else {
@@ -69,6 +80,145 @@ Future<void> lateSiren(bool late) async {
     }
   } catch (_) {
     _sirenOn = false; // e.g. the browser blocked sound before a tap; the next refresh tries again
+  }
+}
+
+// Staying online in the background ---------------------------------------------
+
+final _android = !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+String? _shown; // the online notification's text while the service runs
+const _icon = NotificationIcon(metaDataName: 'in.vestra.vestra_partner.NOTIFICATION_ICON'); // drawable/ic_stat_vestra
+bool _askedNotifications = false;
+
+@pragma('vm:entry-point')
+void _startKeepAlive() => FlutterForegroundTask.setTaskHandler(_KeepAlive());
+
+/// Does no work itself: while the service runs, Android keeps the app's process alive, so the home screen keeps
+/// refreshing (and sounding the siren) with the app in the background or the screen off.
+class _KeepAlive extends TaskHandler {
+  @override
+  Future<void> onStart(DateTime timestamp, TaskStarter starter) async {}
+
+  @override
+  void onRepeatEvent(DateTime timestamp) {}
+
+  @override
+  Future<void> onDestroy(DateTime timestamp, bool isTimeout) async {}
+
+  @override
+  void onNotificationPressed() => FlutterForegroundTask.launchApp();
+}
+
+/// Android: while the rider is online, a notification keeps the app running in the background and shows a new order.
+/// Offline (or signed out) it stops, and Android may close the app as usual.
+Future<void> stayOnline(Json jobs) async {
+  if (!_android) return;
+  final online = jobs['online'] == true;
+  final offer = jobs['offer'] == null ? null : asJson(jobs['offer']);
+  final active = asList(jobs['active']).firstOrNull;
+  final (title, text) = offer != null
+      ? ('New order ${offer['order_no']}', 'Tap to open Vestra and accept it.')
+      : active != null
+          ? ('Delivering ${active['order_no']}', 'You stay online until it\'s delivered.')
+          : ('You\'re online', 'New orders ring here even when Vestra is in the background.');
+  try {
+    // Asked every refresh, not remembered: a rebuilt home screen can stop it while another starts it.
+    final running = await FlutterForegroundTask.isRunningService;
+    if (!online) {
+      _shown = null;
+      if (running) await FlutterForegroundTask.stopService();
+      return;
+    }
+    if (running && '$title$text' == _shown) return;
+    if (!running) {
+      if (!_askedNotifications &&
+          await FlutterForegroundTask.checkNotificationPermission() != NotificationPermission.granted) {
+        _askedNotifications = true;
+        await FlutterForegroundTask.requestNotificationPermission();
+      }
+      FlutterForegroundTask.init(
+        androidNotificationOptions: AndroidNotificationOptions(
+          channelId: 'rider_online',
+          channelName: 'Online for orders',
+          channelDescription: 'Shows while you\'re online so new orders reach you with Vestra in the background.',
+          onlyAlertOnce: true,
+        ),
+        iosNotificationOptions: const IOSNotificationOptions(showNotification: false),
+        foregroundTaskOptions: ForegroundTaskOptions(
+          eventAction: ForegroundTaskEventAction.nothing(),
+          allowWakeLock: true,
+          allowWifiLock: true,
+          // Not the plugin's stopWithTask: it stops the service as soon as the app is hidden. The manifest's
+          // android:stopWithTask stops it only when the rider swipes Vestra away.
+          allowAutoRestart: false,
+        ),
+      );
+      final r = await FlutterForegroundTask.startService(
+        serviceTypes: [ForegroundServiceTypes.location],
+        notificationTitle: title,
+        notificationText: text,
+        notificationIcon: _icon,
+        callback: _startKeepAlive,
+      );
+      if (r is ServiceRequestFailure) return; // e.g. location permission missing; the next refresh tries again
+    } else {
+      await FlutterForegroundTask.updateService(notificationTitle: title, notificationText: text, notificationIcon: _icon);
+    }
+    // Posted before notifications were allowed, Android drops it: keep re-posting until they are.
+    final allowed = await FlutterForegroundTask.checkNotificationPermission() == NotificationPermission.granted;
+    _shown = allowed ? '$title$text' : '';
+  } catch (_) {
+    // The next refresh tries again.
+  }
+}
+
+// New-order alarm while the app is in the background ---------------------------
+
+// Android won't let a background app start sound itself, so the siren rides on a notification. Its "insistent" flag
+// makes Android loop the sound until we cancel it (or the rider opens the notification shade).
+final _alerts = FlutterLocalNotificationsPlugin();
+bool _alertsReady = false;
+String? _alerting; // order_id of the offer the notification is ringing for
+const _alertId = 1001;
+const _flagInsistent = 4; // Notification.FLAG_INSISTENT
+
+/// Rings for [offer] (a new order offered while the app is in the background) until it's null again.
+Future<void> orderAlert(Json? offer) async {
+  if (!_android) return;
+  final id = offer?['order_id'] as String?;
+  if (id == _alerting) return;
+  _alerting = id;
+  try {
+    if (!_alertsReady) {
+      await _alerts.initialize(settings: const InitializationSettings(android: AndroidInitializationSettings('ic_stat_vestra')));
+      _alertsReady = true;
+    }
+    if (id == null) {
+      await _alerts.cancel(id: _alertId);
+      return;
+    }
+    await _alerts.show(
+      id: _alertId,
+      title: 'New order ${offer!['order_no']}',
+      body: 'Tap to open Vestra and accept it. You earn ${rupees((asJson(offer['pay'])['base'] as num? ?? 0) + (asJson(offer['pay'])['distance'] as num? ?? 0))}.',
+      notificationDetails: NotificationDetails(
+        android: AndroidNotificationDetails(
+          'new_orders',
+          'New orders',
+          channelDescription: 'Rings with a siren until you accept or the order goes to someone else.',
+          importance: Importance.max,
+          priority: Priority.max,
+          sound: const RawResourceAndroidNotificationSound('siren'),
+          audioAttributesUsage: AudioAttributesUsage.alarm,
+          category: AndroidNotificationCategory.call,
+          visibility: NotificationVisibility.public,
+          ongoing: true,
+          additionalFlags: Int32List.fromList([_flagInsistent]),
+        ),
+      ),
+    );
+  } catch (_) {
+    _alerting = null; // the next refresh tries again
   }
 }
 

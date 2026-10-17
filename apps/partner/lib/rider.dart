@@ -66,27 +66,48 @@ class _RiderHomeState extends State<RiderHome> {
   Timer? _ping;
   Json? _latest;
   AppLifecycleListener? _life;
+  bool _visible = true;
 
   @override
   void initState() {
     super.initState();
     _devBackend = asJson(widget.me['settings'] ?? {})['env'] == 'dev';
     _ping = Timer.periodic(const Duration(seconds: 5), (_) => _sendLocation());
-    // The siren is in-app only: it stops when the app is hidden and the next refresh restarts it if still late.
-    _life = AppLifecycleListener(onHide: () => lateSiren(false));
+    _life = AppLifecycleListener(
+      onHide: () {
+        _visible = false;
+        if (_latest != null) _alarms(_latest!);
+      },
+      onShow: () {
+        _visible = true;
+        if (_latest != null) _alarms(_latest!);
+      },
+    );
   }
 
   @override
   void dispose() {
     _ping?.cancel();
     _life?.dispose();
-    lateSiren(false);
+    siren(false);
+    orderAlert(null);
+    stayOnline(const {}); // signed out: stop the background service
     super.dispose();
+  }
+
+  // A new order rings until it's accepted, skipped or gone: in the app with the siren, in the background with a
+  // ringing notification. A late order rings only in the app.
+  void _alarms(Json jobs) {
+    final offer = jobs['offer'] == null ? null : asJson(jobs['offer']);
+    unawaited(siren(_visible && (offer != null || asList(jobs['active']).any(isLate))));
+    unawaited(orderAlert(_visible ? null : offer));
   }
 
   Future<Json> _load() async {
     final jobs = await _jobs();
-    unawaited(lateSiren(asList(jobs['active']).any(isLate)));
+    _latest = jobs;
+    _alarms(jobs);
+    unawaited(stayOnline(jobs));
     return jobs;
   }
 

@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Notifications load these by name, so release builds must not strip them. -->
+<resources xmlns:tools="http://schemas.android.com/tools" tools:keep="@raw/siren,@drawable/ic_stat_vestra" />
