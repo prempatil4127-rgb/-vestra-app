@@ -377,9 +377,10 @@ test('ops tools: dashboard, KYC, zones, settings and staff invites', async () =>
   assert.equal((await newRider('me')).rider.kyc_status, 'pending')
   await fails(newRider('rider_set_online', { p_online: true }), 'KYC_PENDING')
   const newRiderId = (await newRider('me')).id
-  for (const t of ['aadhaar', 'driving_licence', 'vehicle_rc', 'bank', 'selfie']) {
+  for (const t of ['selfie', 'aadhaar', 'pan', 'driving_licence', 'vehicle_rc', 'vehicle_photo', 'bank']) {
     await newRider('rider_save_kyc_doc', { p_type: t, p_path: `${newRiderId}/${t}.jpg` })
   }
+  await newRider('rider_save_bio', { p: { date_of_birth: '1998-04-12', address: '12 Sus Road, Baner, Pune 411045', emergency_name: 'Farida Khan', emergency_phone: '9822012345', blood_group: 'B+' } })
   await admin('ops_set_rider_kyc', { p_user: newRiderId, p_status: 'approved' })
   assert.equal((await newRider('rider_set_online', { p_online: true })).online, true)
   await fails(manager('admin_set_role', { p_phone: '9876543210', p_role: 'admin' }), 'NOT_ALLOWED')

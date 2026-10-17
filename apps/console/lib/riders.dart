@@ -1713,3 +1713,127 @@ class RiderCashPage extends StatelessWidget {
     },
   );
 }
+
+// Rider skips --------------------------------------------------------------------------------------------------------
+
+/// Today's skips per rider: who went over the free limit (no bonuses today, a fee per extra skip), the limit and fee
+/// themselves, and a way to waive a rider's day.
+class RiderSkipsPage extends StatelessWidget {
+  const RiderSkipsPage({super.key});
+
+  @override
+  Widget build(BuildContext context) => Live<Json>(
+    every: const Duration(seconds: 15),
+    load: () async => asJson(await api('ops_rider_skips')),
+    builder: (context, d, reload) {
+      final c = context.colors;
+      final riders = asList(d['riders']);
+      final limit = d['limit'] as num;
+      final fee = d['fee'] as num;
+      final skipped = riders.fold<num>(0, (s, r) => s + (r['skips'] as num));
+      final over = riders.where((r) => r['over'] == true).length;
+      final fees = riders.fold<num>(0, (s, r) => s + (r['fees'] as num));
+
+      Future<void> setNumber(String key, String title, num current, {bool rupeesIn = false}) async {
+        final v = await askText(context, title, initial: '${rupeesIn ? current / 100 : current}'.replaceAll(RegExp(r'\.0$'), ''));
+        final n = num.tryParse(v?.trim() ?? '');
+        if (n == null || !context.mounted) return;
+        await attempt(context, () => api('ops_set_config', {'p_key': key, 'p_value': rupeesIn ? (n * 100).round() : n.round()}));
+        await reload();
+      }
+
+      return PageFrame(
+        title: 'Rider skips',
+        subtitle:
+            'Riders get $limit free skips a day. Past that they lose bonuses for the rest of the day'
+            '${fee > 0 ? ' and pay ${rupees(fee)} for each extra skip' : ''}. Offers left to time out don\'t count. '
+            'Counts reset at midnight.',
+        actions: [
+          OutlinedButton.icon(
+            icon: const Icon(Icons.tune_rounded, size: 18),
+            label: Text('Free skips a day: $limit'),
+            onPressed: () => setNumber('rejection_limit', 'Free skips a day', limit),
+          ),
+          OutlinedButton.icon(
+            icon: const Icon(Icons.currency_rupee_rounded, size: 18),
+            label: Text(fee > 0 ? 'Fee per extra skip: ${rupees(fee)}' : 'Fee per extra skip: off'),
+            onPressed: () => setNumber('rejection_fee', 'Fee per extra skip (₹, 0 turns it off)', fee, rupeesIn: true),
+          ),
+        ],
+        children: [
+          Wrap(
+            spacing: 12,
+            runSpacing: 12,
+            children: [
+              SizedBox(width: 200, child: StatTile('Skips today', '$skipped')),
+              SizedBox(width: 200, child: StatTile('Over the limit', '$over', tone: over > 0 ? c.danger : null)),
+              SizedBox(width: 200, child: StatTile('Skip fees today', rupees(fees))),
+            ],
+          ),
+          const SizedBox(height: 16),
+          TableCard(
+            empty: 'No approved riders yet.',
+            columns: const ['Rider', 'Phone', 'Store', 'Skips today', 'Status', 'Fees today', 'Skipped', 'Last skip', ''],
+            rows: [
+              for (final r in riders)
+                DataRow(
+                  cells: [
+                    DataCell(Text(r['name'] as String)),
+                    monoCell(context, r['phone'] as String? ?? ''),
+                    monoCell(context, r['store'] as String? ?? ''),
+                    monoCell(context, '${r['skips']} of $limit'),
+                    DataCell(
+                      r['over'] == true
+                          ? StatusPill('Over, no bonuses today', color: c.danger)
+                          : (r['skips'] as num) > 0
+                          ? StatusPill('Within the limit', color: c.warn)
+                          : (r['waived'] as num) > 0
+                          ? StatusPill('Waived today', color: c.accent)
+                          : StatusPill('No skips', color: c.ok),
+                    ),
+                    monoCell(context, rupees(r['fees'] as num)),
+                    DataCell(
+                      SizedBox(
+                        width: 220,
+                        child: Text(
+                          [
+                            for (final s in asList(r['skipped']))
+                              '${s['order_no']}${s['waived'] == true ? ' (waived)' : ''}',
+                          ].join(', '),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: context.text.bodySmall,
+                        ),
+                      ),
+                    ),
+                    DataCell(Text(r['last_skip_at'] == null ? '—' : dayAndTime(r['last_skip_at']))),
+                    DataCell(
+                      (r['skips'] as num) == 0
+                          ? const SizedBox.shrink()
+                          : OutlinedButton(
+                              onPressed: () async {
+                                if (!await confirm(
+                                  context,
+                                  'Waive ${r['name']}\'s skips today?',
+                                  'Their skip count goes back to 0, bonuses come back for today, and today\'s unpaid '
+                                      'skip fees are removed.',
+                                  yes: 'Waive',
+                                )) {
+                                  return;
+                                }
+                                if (!context.mounted) return;
+                                await attempt(context, () => api('ops_waive_skips', {'p_rider': r['user_id']}));
+                                await reload();
+                              },
+                              child: const Text('Waive today'),
+                            ),
+                    ),
+                  ],
+                ),
+            ],
+          ),
+        ],
+      );
+    },
+  );
+}

@@ -7,7 +7,6 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:vestra_core/vestra_core.dart';
 
 import 'kyc.dart';
-import 'main.dart';
 import 'rider_flow.dart';
 import 'rider_ops.dart';
 import 'scan.dart';
@@ -67,6 +66,7 @@ class _RiderHomeState extends State<RiderHome> {
   Json? _latest;
   AppLifecycleListener? _life;
   bool _visible = true;
+  bool _offline = false;
 
   @override
   void initState() {
@@ -104,7 +104,17 @@ class _RiderHomeState extends State<RiderHome> {
   }
 
   Future<Json> _load() async {
-    final jobs = await _jobs();
+    final Json jobs;
+    try {
+      // Slower than this counts as no connection: an offer shown now could already be gone.
+      jobs = await _jobs().timeout(const Duration(seconds: 8));
+    } catch (_) {
+      if (mounted && !_offline) setState(() => _offline = true);
+      unawaited(siren(false));
+      unawaited(orderAlert(null));
+      rethrow;
+    }
+    if (mounted && _offline) setState(() => _offline = false);
     _latest = jobs;
     _alarms(jobs);
     unawaited(stayOnline(jobs));
@@ -141,6 +151,11 @@ class _RiderHomeState extends State<RiderHome> {
               onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ShiftsScreen())),
             ),
             IconButton(
+              tooltip: 'Profile',
+              icon: const Icon(Icons.person_outline_rounded),
+              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ProfileScreen())),
+            ),
+            IconButton(
               tooltip: 'Cash',
               icon: const Icon(Icons.payments_outlined),
               onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CashScreen())),
@@ -150,7 +165,6 @@ class _RiderHomeState extends State<RiderHome> {
               icon: const Icon(Icons.account_balance_wallet_outlined),
               onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const EarningsScreen())),
             ),
-            IconButton(tooltip: 'Sign out', icon: const Icon(Icons.logout_rounded), onPressed: () => confirmSignOut(context)),
           ],
         ),
         body: Live<Json>(
@@ -167,12 +181,14 @@ class _RiderHomeState extends State<RiderHome> {
             final returning = jobs['returning'] == true;
             final cash = asJson(jobs['cash'] ?? {});
             final cashBlocked = cash['blocked'] == true;
+            final skips = asJson(jobs['skips'] ?? {});
             final locked = active.isNotEmpty || jobs['offer'] != null;
             return RefreshIndicator(
               onRefresh: reload,
               child: ListView(padding: const EdgeInsets.all(16), children: [
                 for (final job in active)
                   if (isLate(job)) LateBanner(job: job),
+                if (_offline) ...[const NoSignal(), const SizedBox(height: 12)],
                 GlowCard(
                   hue: !online ? c.muted : returning ? c.drone : c.ok,
                   builder: (context) => Row(children: [
@@ -219,6 +235,7 @@ class _RiderHomeState extends State<RiderHome> {
                       ),
                   ]),
                 ),
+                if (skips['over'] == true) ...[const SizedBox(height: 12), SkipLimitCard(skips: skips)],
                 if (cashBlocked) ...[
                   const SizedBox(height: 12),
                   CashLimitCard(cash: cash, reload: reload),
@@ -236,8 +253,13 @@ class _RiderHomeState extends State<RiderHome> {
                 const SizedBox(height: 12),
                 const RiderTodayCard(),
                 const SizedBox(height: 16),
-                if (jobs['offer'] != null)
-                  _OfferCard(key: ValueKey(asJson(jobs['offer'])['order_id']), offer: asJson(jobs['offer']), reload: reload),
+                if (jobs['offer'] != null && !_offline)
+                  _OfferCard(
+                    key: ValueKey(asJson(jobs['offer'])['order_id']),
+                    offer: asJson(jobs['offer']),
+                    skips: skips,
+                    reload: reload,
+                  ),
                 for (final job in active)
                   Card(
                     margin: const EdgeInsets.only(bottom: 10),
@@ -283,8 +305,9 @@ class _RiderHomeState extends State<RiderHome> {
 }
 
 class _OfferCard extends StatefulWidget {
-  const _OfferCard({super.key, required this.offer, required this.reload});
+  const _OfferCard({super.key, required this.offer, required this.skips, required this.reload});
   final Json offer;
+  final Json skips;
   final Future<void> Function() reload;
 
   @override
@@ -345,12 +368,29 @@ class _OfferCardState extends State<_OfferCard> {
         _Line(icon: Icons.currency_rupee_rounded, text: 'You earn ${rupees((pay['base'] as num) + (pay['distance'] as num))}'),
         const SizedBox(height: 4),
         Text('Once you accept, you stay online until it\'s delivered.', style: context.text.bodySmall),
+        if (widget.skips['limit'] != null)
+          Text('Skips today: ${widget.skips['today']} of ${widget.skips['limit']} free', style: context.text.bodySmall),
         const SizedBox(height: 12),
         Row(children: [
           Expanded(
             child: BusyButton(
               outlined: true,
               onPressed: () async {
+                final s = widget.skips;
+                final next = ((s['today'] as num?) ?? 0) + 1;
+                final fee = (s['fee'] as num?) ?? 0;
+                if (s['limit'] != null &&
+                    next > (s['limit'] as num) &&
+                    !await confirm(
+                      this.context, // not the glow card's: its white text would make the dialog unreadable
+                      'Skip this order?',
+                      'This is skip $next today and only ${s['limit']} are free. You lose today\'s bonuses'
+                          '${fee > 0 ? ' and ${rupees(fee)} comes off your earnings' : ''}. It resets at midnight.',
+                      yes: 'Skip anyway',
+                      no: 'Keep the order',
+                    )) {
+                  return;
+                }
                 await api('rider_decline', {'p_order': o['order_id']});
                 await widget.reload();
               },
@@ -848,6 +888,18 @@ class EarningsScreen extends StatelessWidget {
                 subtitle: Text(dayAndTime(r['at'])),
                 trailing: Text(rupees(r['amount'] as num), style: mono(context, weight: FontWeight.w700)),
               ),
+            if (asList(e['fees']).isNotEmpty) ...[
+              const SizedBox(height: 20),
+              const SectionLabel('Skip fees'),
+              for (final f in asList(e['fees']))
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(f['note'] as String? ?? 'Skip fee'),
+                  subtitle: Text(dayAndTime(f['at'])),
+                  trailing: Text('−${rupees(f['amount'] as num)}',
+                      style: mono(context, weight: FontWeight.w700, color: context.colors.danger)),
+                ),
+            ],
           ]),
         ),
       );

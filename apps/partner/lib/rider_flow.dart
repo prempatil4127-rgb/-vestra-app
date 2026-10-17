@@ -639,3 +639,133 @@ class CashScreen extends StatelessWidget {
     );
   }
 }
+
+// No internet and skips -----------------------------------------------------------
+
+/// Shown while the rider app can't reach Vestra (no internet, or too slow): the Vestra logo pulses with signal rings,
+/// and new orders are hidden until the connection is back.
+class NoSignal extends StatefulWidget {
+  const NoSignal({super.key});
+
+  @override
+  State<NoSignal> createState() => _NoSignalState();
+}
+
+class _NoSignalState extends State<NoSignal> with SingleTickerProviderStateMixin {
+  late final _wave = AnimationController(vsync: this, duration: const Duration(milliseconds: 1800));
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _wave.stop();
+    } else if (!_wave.isAnimating) {
+      _wave.repeat();
+    }
+  }
+
+  @override
+  void dispose() {
+    _wave.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Semantics(
+      liveRegion: true,
+      label: 'No internet. New orders are paused.',
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+        decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(22), border: Border.all(color: c.line)),
+        child: Column(children: [
+          SizedBox(
+            height: 150,
+            child: AnimatedBuilder(
+              animation: _wave,
+              builder: (context, _) => Stack(alignment: Alignment.center, children: [
+                for (var i = 0; i < 3; i++)
+                  Builder(builder: (context) {
+                    final t = (_wave.value + i / 3) % 1;
+                    return Container(
+                      width: 64 + 76 * t,
+                      height: 64 + 76 * t,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: Border.all(color: c.accent.withValues(alpha: 0.5 * (1 - t)), width: 2),
+                      ),
+                    );
+                  }),
+                Transform.scale(
+                  scale: 1 + 0.06 * (1 - (2 * _wave.value - 1).abs()),
+                  child: Container(
+                    width: 64,
+                    height: 64,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: LinearGradient(colors: [c.accent, Color.lerp(c.accent, const Color(0xFF14081A), 0.4)!]),
+                      boxShadow: [BoxShadow(color: c.accent.withValues(alpha: 0.4), blurRadius: 18)],
+                    ),
+                    alignment: Alignment.center,
+                    child: const Text('v.',
+                        style: TextStyle(color: Colors.white, fontSize: 28, fontWeight: FontWeight.w900, height: 1)),
+                  ),
+                ),
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 34,
+                  child: Center(
+                    child: Padding(
+                      padding: const EdgeInsets.only(left: 48),
+                      child: Container(
+                        padding: const EdgeInsets.all(4),
+                        decoration: BoxDecoration(color: c.danger, shape: BoxShape.circle, border: Border.all(color: c.surface, width: 2)),
+                        child: const Icon(Icons.wifi_off_rounded, size: 14, color: Colors.white),
+                      ),
+                    ),
+                  ),
+                ),
+              ]),
+            ),
+          ),
+          Text('No internet', style: context.text.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
+          const SizedBox(height: 4),
+          Text(
+            'New orders are paused until you\'re back online. We keep trying every few seconds.',
+            textAlign: TextAlign.center,
+            style: context.text.bodySmall,
+          ),
+        ]),
+      ),
+    );
+  }
+}
+
+/// On the home screen once the rider has skipped more orders today than are free.
+class SkipLimitCard extends StatelessWidget {
+  const SkipLimitCard({super.key, required this.skips});
+  final Json skips;
+
+  @override
+  Widget build(BuildContext context) {
+    final fee = (skips['fee'] as num?) ?? 0;
+    return GlowCard(
+      hue: context.colors.danger,
+      builder: (context) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          const Icon(Icons.do_not_disturb_on_rounded, size: 26),
+          const SizedBox(width: 10),
+          Expanded(child: Text('Over today\'s skip limit', style: context.text.titleLarge?.copyWith(fontWeight: FontWeight.w800))),
+        ]),
+        const SizedBox(height: 6),
+        Text(
+          'You skipped ${skips['today']} orders today and ${skips['limit']} are free. No bonuses for the rest of today'
+          '${fee > 0 ? ', and each skip now costs ${rupees(fee)}' : ''}. It resets at midnight.',
+          style: context.text.bodySmall,
+        ),
+      ]),
+    );
+  }
+}

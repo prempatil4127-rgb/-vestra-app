@@ -630,12 +630,16 @@ const complaintKinds = <String, (String, IconData)>{
 /// Documents a rider uploads before their first order: label, what the photo should show, icon.
 /// Keys match kyc_documents.doc_type.
 const kycDocs = <String, (String, String, IconData)>{
+  'selfie': ('Profile photo', 'A selfie, clearly lit. No helmet, cap or sunglasses.', Icons.face_rounded),
   'aadhaar': ('Aadhaar card', 'Front of the card. Cover the first 8 digits with paper; we only need the last 4.', Icons.badge_outlined),
+  'pan': ('PAN card', 'Front of the card, with your name and PAN readable. Needed for tax on your pay.', Icons.credit_card_outlined),
   'driving_licence': ('Driving licence', 'Front side, with every word readable.', Icons.credit_card_rounded),
   'vehicle_rc': ('Vehicle RC', 'Registration certificate of the bike you ride.', Icons.two_wheeler_rounded),
+  'vehicle_photo': ('Vehicle photo', 'Your bike or scooter from the side, with the number plate showing.', Icons.photo_camera_back_outlined),
   'bank': ('Bank proof', 'Cancelled cheque or passbook page with your name and account number. Your pay goes here.', Icons.account_balance_outlined),
-  'selfie': ('Selfie', 'Your face, clearly lit. No helmet, cap or sunglasses.', Icons.face_rounded),
 };
+
+const bloodGroups = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
 
 /// Takes or picks a photo, shrinks it, and uploads it privately into [bucket]. Returns its path, or null if
 /// the person cancels.

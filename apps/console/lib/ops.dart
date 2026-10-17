@@ -32,6 +32,7 @@ List<ConsolePage> opsPages({required bool admin}) => [
   ConsolePage('Rider shifts', Icons.event_available_rounded, (_) => const ShiftsPage()),
   ConsolePage('Rider incentives', Icons.local_fire_department_outlined, (_) => const IncentivesPage()),
   ConsolePage('SOS desk', Icons.sos_rounded, (_) => const SosDeskPage()),
+  ConsolePage('Rider skips', Icons.do_not_disturb_on_outlined, (_) => const RiderSkipsPage()),
   ConsolePage('Rider cash', Icons.payments_outlined, (_) => const RiderCashPage()),
   ConsolePage('Stores', Icons.store_mall_directory_outlined, (_) => const _Stores()),
   ConsolePage('Zones', Icons.map_outlined, (_) => const _Zones()),
@@ -752,6 +753,8 @@ class _KycReview extends StatelessWidget {
                     ),
                 ],
               ),
+              const SizedBox(height: 18),
+              _BioCard(bio: asJson(r['bio'] ?? {})),
               const SizedBox(height: 20),
               Row(
                 children: [
@@ -766,7 +769,9 @@ class _KycReview extends StatelessWidget {
                   else
                     FilledButton(
                       style: FilledButton.styleFrom(minimumSize: const Size(150, 44)),
-                      onPressed: r['docs_done'] == kycDocs.length ? () => decide('approved') : null,
+                      onPressed: r['docs_done'] == kycDocs.length && asJson(r['bio'] ?? {})['done'] == true
+                          ? () => decide('approved')
+                          : null,
                       child: const Text('Approve rider'),
                     ),
                 ],
@@ -777,6 +782,60 @@ class _KycReview extends StatelessWidget {
       ),
     ),
   );
+}
+
+/// The rider's bio data, as they entered it in the rider app.
+class _BioCard extends StatelessWidget {
+  const _BioCard({required this.bio});
+  final Json bio;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final dob = DateTime.tryParse('${bio['date_of_birth']}');
+    final age = dob == null ? null : (DateTime.now().difference(dob).inDays / 365.25).floor();
+    Widget field(String label, String? value) => SizedBox(
+      width: 260,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: context.text.labelSmall?.copyWith(color: c.muted)),
+          const SizedBox(height: 2),
+          Text(value ?? 'Not filled in', style: context.text.bodyMedium?.copyWith(color: value == null ? c.danger : null)),
+        ],
+      ),
+    );
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: c.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: bio['done'] == true ? c.line : c.warn),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(child: Text('Bio data', style: context.text.titleSmall)),
+              StatusPill(bio['done'] == true ? 'Complete' : 'Missing', color: bio['done'] == true ? c.ok : c.warn),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 18,
+            runSpacing: 12,
+            children: [
+              field('Date of birth', dob == null ? null : '${dob.day}/${dob.month}/${dob.year} ($age years)'),
+              field('Blood group', bio['blood_group'] as String?),
+              field('Emergency contact', bio['emergency_name'] == null ? null : '${bio['emergency_name']} · +91 ${bio['emergency_phone']}'),
+              SizedBox(width: 540, child: field('Home address', bio['address'] as String?)),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 // Refunds --------------------------------------------------------------------
@@ -1565,6 +1624,8 @@ const _settingHelp = {
   'cash_limit_new': 'Most cash (paise) a new rider may hold before new orders stop (50000 = ₹500)',
   'cash_limit': 'Most cash (paise) an experienced rider may hold before new orders stop (100000 = ₹1000)',
   'cash_new_rider_deliveries': 'Deliveries a rider needs before the experienced cash limit applies',
+  'rejection_limit': 'Skips a rider gets free each day. Over it they lose that day\'s bonuses (Console → Rider skips)',
+  'rejection_fee': 'Fee in paise for each skip over the free limit (1000 = ₹10; 0 turns fees off)',
   'back_at_store_m': 'After a delivery, how close (metres) a rider must be to their store to slide "Back at store" and get new orders',
   'payment_timeout_min': 'Minutes before an unpaid online order is cancelled',
   'gst_tcs_pct': 'GST TCS rate on brand sales (%). Confirm with your CA',

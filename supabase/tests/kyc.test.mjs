@@ -17,7 +17,7 @@ const imranId = await user('919000000008')
 const imran = as(imranId)
 const ashaId = await user('919812345678')
 const asha = as(ashaId)
-const docs = ['aadhaar', 'driving_licence', 'vehicle_rc', 'bank', 'selfie']
+const docs = ['selfie', 'aadhaar', 'pan', 'driving_licence', 'vehicle_rc', 'vehicle_photo', 'bank']
 const doc = async (type) => (await admin('ops_riders')).find((r) => r.user_id === imranId).documents[type]
 
 test('a new rider sees what to upload and can\'t go online yet', async () => {
@@ -32,17 +32,17 @@ test('a new rider sees what to upload and can\'t go online yet', async () => {
 test('documents must be the rider\'s own uploads, and the vehicle number must look real', async () => {
   await fails(imran('rider_save_kyc_doc', { p_type: 'aadhaar', p_path: `${ashaId}/a.jpg` }), 'BAD_FILE')
   await fails(imran('rider_save_kyc_doc', { p_type: 'aadhaar', p_path: `${imranId}/../x.jpg` }), 'BAD_FILE')
-  await fails(imran('rider_save_kyc_doc', { p_type: 'pan', p_path: `${imranId}/p.jpg` }), 'BAD_DOC')
+  await fails(imran('rider_save_kyc_doc', { p_type: 'gst', p_path: `${imranId}/p.jpg` }), 'BAD_DOC')
   await fails(imran('rider_set_vehicle', { p_vehicle_no: 'my bike' }), 'BAD_VEHICLE')
   assert.equal((await imran('rider_set_vehicle', { p_vehicle_no: 'mh 12 ab 1234' })).vehicle_no, 'MH12AB1234')
   assert.equal((await imran('rider_set_vehicle', { p_vehicle_no: '22 BH 1234 AB' })).vehicle_no, '22BH1234AB')
 })
 
 test('ops approve only a complete set; a rejected document sends the rider back with a note', async () => {
-  for (const t of docs.slice(0, 4)) await imran('rider_save_kyc_doc', { p_type: t, p_path: `${imranId}/${t}.jpg` })
+  for (const t of docs.slice(1)) await imran('rider_save_kyc_doc', { p_type: t, p_path: `${imranId}/${t}.jpg` })
   await fails(admin('ops_set_rider_kyc', { p_user: imranId, p_status: 'approved' }), 'DOCS_MISSING')
   const k = await imran('rider_save_kyc_doc', { p_type: 'selfie', p_path: `${imranId}/selfie.jpg` })
-  assert.equal(Object.keys(k.documents).length, 5)
+  assert.equal(Object.keys(k.documents).length, 7)
 
   await fails(admin('ops_review_kyc_doc', { p_doc: (await doc('bank')).id, p_status: 'rejected' }), 'NOTE_REQUIRED')
   await admin('ops_review_kyc_doc', { p_doc: (await doc('bank')).id, p_status: 'rejected', p_note: 'Name is cut off' })
@@ -55,6 +55,8 @@ test('ops approve only a complete set; a rejected document sends the rider back 
   const fixed = await imran('rider_save_kyc_doc', { p_type: 'bank', p_path: `${imranId}/bank-2.jpg` })
   assert.equal(fixed.kyc_status, 'pending', 'back in the review queue')
   assert.equal(fixed.documents.bank.note, null)
+  await fails(admin('ops_set_rider_kyc', { p_user: imranId, p_status: 'approved' }), 'BIO_MISSING')
+  await imran('rider_save_bio', { p: { date_of_birth: '1998-04-12', address: '12 Sus Road, Baner, Pune 411045', emergency_name: 'Farida Khan', emergency_phone: '9822012345', blood_group: 'B+' } })
   await admin('ops_set_rider_kyc', { p_user: imranId, p_status: 'approved' })
   const done = await imran('rider_kyc')
   assert.equal(done.kyc_status, 'approved')
