@@ -185,7 +185,7 @@ class _BagScreenState extends State<BagScreen> {
                       selected: _payment == 'pay_at_door',
                       icon: Icons.qr_code_2_rounded,
                       title: 'Pay at the door',
-                      subtitle: _tryOn ? 'UPI after you try on. Pay only for what you keep.' : 'UPI when your order arrives.',
+                      subtitle: _tryOn ? 'UPI or cash after you try on. Pay only for what you keep.' : 'UPI or cash when your order arrives.',
                       enabled: q == null || (q['total'] as num) <= (q['pay_at_door_max'] as num),
                       onTap: () => _set(() => _payment = 'pay_at_door'),
                     ),

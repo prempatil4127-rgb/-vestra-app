@@ -48,4 +48,18 @@ begin
   return drone_event(p_order, p_status, null, jsonb_build_object('source', 'dev'));
 end $$;
 
+-- Pretends the rider paid all the cash they hold by UPI from the Cash screen.
+create function public.dev_rider_deposit() returns jsonb
+language plpgsql security definer set search_path = public, extensions as $$
+declare
+  uid uuid := _require(array['rider']::user_role[]);
+  held bigint := _cash_held(uid);
+  ref text := 'dev_deposit_' || gen_random_uuid();
+begin
+  perform _dev_only();
+  perform register_rider_deposit(uid, ref, held);
+  perform confirm_payment(ref, 'dev_upi_' || gen_random_uuid(), 'upi', held);
+  return rider_cash_summary();
+end $$;
+
 select public._apply_grants();

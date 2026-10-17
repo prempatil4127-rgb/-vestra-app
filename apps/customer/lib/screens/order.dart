@@ -111,7 +111,7 @@ class _OrderBody extends StatelessWidget {
         if ((o['amount_due'] as num) > 0)
           _InfoRow(
             icon: Icons.qr_code_2_rounded,
-            title: 'Pay ${rupees(o['amount_due'] as num)} by UPI at the door',
+            title: 'Pay ${rupees(o['amount_due'] as num)} by UPI or cash at the door',
             body: o['try_at_door'] == true && o['final_total'] == null
                 ? 'If you hand back anything, the rider\'s bill goes down before you pay.'
                 : 'Your rider shows a QR code.',

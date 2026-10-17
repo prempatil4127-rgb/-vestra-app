@@ -37,6 +37,7 @@ class _StoreHomeState extends State<StoreHome> {
         const _Shipments(),
         const _Returns(),
         _Stock(manager: _manager),
+        const _Cash(),
       ]),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _tab,
@@ -46,6 +47,7 @@ class _StoreHomeState extends State<StoreHome> {
           NavigationDestination(icon: Icon(Icons.local_shipping_outlined), selectedIcon: Icon(Icons.local_shipping), label: 'Receive'),
           NavigationDestination(icon: Icon(Icons.assignment_return_outlined), selectedIcon: Icon(Icons.assignment_return), label: 'Returns'),
           NavigationDestination(icon: Icon(Icons.inventory_2_outlined), selectedIcon: Icon(Icons.inventory_2), label: 'Stock'),
+          NavigationDestination(icon: Icon(Icons.payments_outlined), selectedIcon: Icon(Icons.payments), label: 'Cash'),
         ],
       ),
     );
@@ -655,4 +657,86 @@ class _StockState extends State<_Stock> {
           ]);
         },
       );
+}
+
+// Rider cash -------------------------------------------------------------------
+
+/// Riders of this store holding cash from pay-at-door orders. Count what they hand in, then record it here.
+class _Cash extends StatelessWidget {
+  const _Cash();
+
+  @override
+  Widget build(BuildContext context) => Live<List<Json>>(
+        every: const Duration(seconds: 10),
+        load: () async => asList(await api('store_rider_cash')),
+        builder: (context, riders, reload) => riders.isEmpty
+            ? const MessagePanel(
+                icon: Icons.payments_outlined,
+                title: 'No rider cash to collect',
+                body: 'Riders holding cash from pay-at-door orders show here. Count what they hand in, then record it.',
+              )
+            : ListView(padding: const EdgeInsets.all(16), children: [
+                for (final r in riders)
+                  Card(
+                    margin: const EdgeInsets.only(bottom: 10),
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Row(children: [
+                        Expanded(
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Row(children: [
+                              Flexible(child: Text(r['name'] as String, style: context.text.titleMedium)),
+                              if (r['blocked'] == true) ...[
+                                const SizedBox(width: 8),
+                                StatusPill('Over limit', color: context.colors.danger),
+                              ],
+                            ]),
+                            Text('Phone ending ${r['phone_last4']} · limit ${rupees(r['limit'] as num)}', style: context.text.bodySmall),
+                            const SizedBox(height: 4),
+                            Text(rupees(r['held'] as num), style: mono(context, size: 22, weight: FontWeight.w800)),
+                          ]),
+                        ),
+                        FilledButton(
+                          style: FilledButton.styleFrom(minimumSize: const Size(110, 48)),
+                          onPressed: () => _take(context, r, reload),
+                          child: const Text('Take cash'),
+                        ),
+                      ]),
+                    ),
+                  ),
+              ]),
+      );
+
+  static Future<void> _take(BuildContext context, Json r, Future<void> Function() reload) async {
+    final held = r['held'] as num;
+    final text = TextEditingController(text: (held / 100).toStringAsFixed(held % 100 == 0 ? 0 : 2));
+    final rupeesIn = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Cash from ${r['name']}'),
+        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('They hold ${rupees(held)}. Count the notes, then enter what you received.'),
+          const SizedBox(height: 12),
+          TextField(
+            controller: text,
+            autofocus: true,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: const InputDecoration(prefixText: '₹ ', labelText: 'Amount received'),
+          ),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(context, text.text), child: const Text('Record')),
+        ],
+      ),
+    ).whenComplete(text.dispose);
+    final amount = double.tryParse(rupeesIn?.trim() ?? '');
+    if (amount == null || !context.mounted) return;
+    final left = await attempt(context, () async => asJson(await api('store_take_cash', {
+          'p_rider': r['user_id'],
+          'p_amount': (amount * 100).round(),
+        })));
+    if (left != null && context.mounted) showNote(context, 'Recorded. ${r['name']} now holds ${rupees(left['held'] as num)}.');
+    await reload();
+  }
 }

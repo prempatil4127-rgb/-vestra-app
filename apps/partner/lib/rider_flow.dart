@@ -333,3 +333,159 @@ class _BackToStoreState extends State<BackToStore> {
     );
   }
 }
+
+// Cash ------------------------------------------------------------------------
+
+String _limitLine(Json cash) => 'You hold ${rupees(cash['held'] as num? ?? 0)} · limit ${rupees(cash['limit'] as num? ?? 0)}';
+
+/// On the home screen while the rider holds more cash than their limit: no new orders until they deposit.
+class CashLimitCard extends StatelessWidget {
+  const CashLimitCard({super.key, required this.cash, required this.reload});
+  final Json cash;
+  final Future<void> Function() reload;
+
+  @override
+  Widget build(BuildContext context) => GlowCard(
+        hue: context.colors.danger,
+        builder: (context) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(children: [
+            const Icon(Icons.account_balance_wallet_rounded, size: 28),
+            const SizedBox(width: 10),
+            Expanded(child: Text('Cash limit reached', style: context.text.titleLarge?.copyWith(fontWeight: FontWeight.w800))),
+          ]),
+          const SizedBox(height: 4),
+          Text('${_limitLine(cash)}. Deposit at the store or by UPI to get new orders.', style: context.text.bodySmall),
+          const SizedBox(height: 14),
+          FilledButton.icon(
+            style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
+            onPressed: () async {
+              await Navigator.push(context, MaterialPageRoute(builder: (_) => const CashScreen()));
+              await reload();
+            },
+            icon: const Icon(Icons.payments_rounded),
+            label: const Text('Deposit cash'),
+          ),
+        ]),
+      );
+}
+
+/// Cash in hand, the rider's limit, deposit by UPI or at the store, and the history.
+class CashScreen extends StatelessWidget {
+  const CashScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: const Text('Cash')),
+        body: Live<Json>(
+          every: const Duration(seconds: 5),
+          load: () async => asJson(await api('rider_cash_summary')),
+          builder: (context, cash, reload) {
+            final c = context.colors;
+            final held = cash['held'] as num;
+            final limit = cash['limit'] as num;
+            final blocked = cash['blocked'] == true;
+            final store = asJson(cash['store'] ?? {});
+            return ListView(padding: const EdgeInsets.all(16), children: [
+              GlowCard(
+                hue: blocked ? c.danger : held > 0 ? c.drone : c.ok,
+                builder: (context) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('Cash in hand', style: context.text.labelLarge),
+                  Text(rupees(held), style: mono(context, size: 42, weight: FontWeight.w800, color: Colors.white)),
+                  const SizedBox(height: 10),
+                  LinearProgressIndicator(
+                    value: limit == 0 ? 1 : (held / limit).clamp(0, 1).toDouble(),
+                    minHeight: 6,
+                    color: Colors.white,
+                    backgroundColor: Colors.white24,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    blocked
+                        ? 'Over your ${rupees(limit)} limit. You won\'t get new orders until you deposit.'
+                        : 'You can hold up to ${rupees(limit)}. Over that, new orders stop until you deposit.',
+                    style: context.text.bodySmall,
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    cash['new_rider'] == true
+                        ? 'New rider limit for your first ${cash['new_rider_deliveries']} deliveries '
+                            '(${cash['deliveries']} done). It goes up to ${rupees(cash['limit_regular'] as num)} after.'
+                        : 'Experienced rider limit.',
+                    style: context.text.bodySmall?.copyWith(color: Colors.white70),
+                  ),
+                ]),
+              ),
+              const SizedBox(height: 14),
+              if (held > 0) ...[
+                BusyButton(
+                  onPressed: () async {
+                    if (devBackend) {
+                      await api('dev_rider_deposit');
+                    } else if (context.mounted) {
+                      await _depositQr(context);
+                    }
+                    await reload();
+                  },
+                  child: Text(devBackend ? 'Simulate UPI deposit of ${rupees(held)} (test)' : 'Deposit ${rupees(held)} by UPI'),
+                ),
+                const SizedBox(height: 10),
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(18), border: Border.all(color: c.line)),
+                  child: Row(children: [
+                    Icon(Icons.storefront_rounded, color: c.accent),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text('Or hand the cash to the manager at ${store['name'] ?? 'your store'}. '
+                          'It shows here as soon as they record it.'),
+                    ),
+                  ]),
+                ),
+              ],
+              const SizedBox(height: 20),
+              const SectionLabel('History'),
+              if (asList(cash['recent']).isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  child: Text('Cash you collect and deposit shows here.', style: context.text.bodySmall),
+                ),
+              for (final r in asList(cash['recent']))
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(
+                    r['kind'] == 'collected' ? Icons.south_west_rounded : Icons.north_east_rounded,
+                    color: r['kind'] == 'collected' ? c.warn : c.ok,
+                  ),
+                  title: Text(switch (r['kind']) {
+                    'collected' => 'Collected · ${r['order_no']}',
+                    'deposit_store' => 'Deposited at the store',
+                    _ => r['status'] == 'pending' ? 'UPI deposit (waiting)' : 'Deposited by UPI',
+                  }),
+                  subtitle: Text(dayAndTime(r['at'])),
+                  trailing: Text('${r['kind'] == 'collected' ? '+' : '−'}${rupees(r['amount'] as num)}',
+                      style: mono(context, weight: FontWeight.w700)),
+                ),
+            ]);
+          },
+        ),
+      );
+
+  static Future<void> _depositQr(BuildContext context) async {
+    final r = await Supabase.instance.client.functions.invoke('rider-deposit-qr');
+    final data = asJson(r.data);
+    if (!context.mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Pay ${rupees(data['amount'] as num)} to Vestra'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          Image.network(data['image_url'] as String, width: 260, height: 260),
+          const SizedBox(height: 8),
+          const Text('Scan with any UPI app. Your cash updates once the payment lands.'),
+        ]),
+        actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Done'))],
+      ),
+    );
+  }
+}

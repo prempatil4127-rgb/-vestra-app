@@ -29,13 +29,14 @@ String _ago(num s) => s < 60 ? '${s.round()} s' : (s < 3600 ? '${(s / 60).floor(
     'offered' => ('Order offered', c.warn),
     'to_store' => ('Going to pick up', c.drone),
     'delivering' => ('Delivering', c.accent),
+    'cash_limit' => ('Cash limit, no orders', c.danger),
     'returning' => ('Returning', const Color(0xFF7A6FF0)),
     'no_signal' => ('No signal', c.muted),
     _ => ('Offline', c.line),
   };
 }
 
-const _stateOrder = ['sos', 'idle', 'offered', 'to_store', 'delivering', 'returning', 'no_signal', 'offline'];
+const _stateOrder = ['sos', 'idle', 'offered', 'to_store', 'delivering', 'cash_limit', 'returning', 'no_signal', 'offline'];
 
 class _StoreFilter extends StatelessWidget {
   const _StoreFilter({
@@ -1634,4 +1635,81 @@ Future<bool> _editRules(BuildContext context, Json rules) async {
     }),
   );
   return res != null;
+}
+
+// Rider cash -------------------------------------------------------------------
+
+/// Cash each rider holds from pay-at-door orders, against their limit. Ops can record cash handed in to them.
+class RiderCashPage extends StatelessWidget {
+  const RiderCashPage({super.key});
+
+  @override
+  Widget build(BuildContext context) => Live<List<Json>>(
+    every: const Duration(seconds: 15),
+    load: () async => asList(await api('ops_rider_cash')),
+    builder: (context, riders, reload) {
+      final c = context.colors;
+      final held = riders.fold<num>(0, (s, r) => s + (r['held'] as num));
+      final over = riders.where((r) => r['blocked'] == true).length;
+      return PageFrame(
+        title: 'Rider cash',
+        subtitle:
+            'Cash riders collected at the door and haven\'t deposited yet. Riders over their limit get no new orders '
+            'until they deposit at their store or by UPI. Change the limits in Settings.',
+        children: [
+          Wrap(spacing: 12, runSpacing: 12, children: [
+            SizedBox(width: 220, child: StatTile('Cash with riders', rupees(held))),
+            SizedBox(width: 220, child: StatTile('Over their limit', '$over')),
+          ]),
+          const SizedBox(height: 16),
+          TableCard(
+            empty: 'No riders yet.',
+            columns: const ['Rider', 'Phone', 'Store', 'Holds', 'Limit', 'Status', 'Deliveries', 'Last deposit', ''],
+            rows: [
+              for (final r in riders)
+                DataRow(
+                  cells: [
+                    DataCell(Text(r['name'] as String)),
+                    monoCell(context, r['phone'] as String? ?? ''),
+                    monoCell(context, r['store'] as String? ?? ''),
+                    monoCell(context, rupees(r['held'] as num)),
+                    monoCell(context, rupees(r['limit'] as num)),
+                    DataCell(
+                      r['blocked'] == true
+                          ? StatusPill('Over limit, no orders', color: c.danger)
+                          : (r['held'] as num) > 0
+                          ? StatusPill('Holding cash', color: c.warn)
+                          : StatusPill('Clear', color: c.ok),
+                    ),
+                    DataCell(Text('${r['deliveries']}')),
+                    DataCell(Text(r['last_deposit_at'] == null ? '—' : dayAndTime(r['last_deposit_at']))),
+                    DataCell(
+                      (r['held'] as num) <= 0
+                          ? const SizedBox.shrink()
+                          : OutlinedButton(
+                              onPressed: () async {
+                                final v = await askText(
+                                  context,
+                                  'Cash received from ${r['name']} (₹)',
+                                  initial: ((r['held'] as num) / 100).toStringAsFixed(0),
+                                );
+                                final amount = double.tryParse(v?.trim() ?? '');
+                                if (amount == null || !context.mounted) return;
+                                await attempt(
+                                  context,
+                                  () => api('store_take_cash', {'p_rider': r['user_id'], 'p_amount': (amount * 100).round()}),
+                                );
+                                await reload();
+                              },
+                              child: const Text('Record deposit'),
+                            ),
+                    ),
+                  ],
+                ),
+            ],
+          ),
+        ],
+      );
+    },
+  );
 }

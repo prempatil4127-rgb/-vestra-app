@@ -17,6 +17,7 @@ Future<Json> _jobs() async => asJson(await api('rider_jobs'));
 // Location -------------------------------------------------------------------
 
 bool _devBackend = false;
+bool get devBackend => _devBackend;
 Json? _home;
 final _pickedAt = <String, DateTime>{};
 
@@ -119,6 +120,11 @@ class _RiderHomeState extends State<RiderHome> {
               onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ShiftsScreen())),
             ),
             IconButton(
+              tooltip: 'Cash',
+              icon: const Icon(Icons.payments_outlined),
+              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CashScreen())),
+            ),
+            IconButton(
               tooltip: 'Earnings',
               icon: const Icon(Icons.account_balance_wallet_outlined),
               onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const EarningsScreen())),
@@ -138,6 +144,8 @@ class _RiderHomeState extends State<RiderHome> {
             final active = asList(jobs['active']);
             final today = asJson(jobs['today']);
             final returning = jobs['returning'] == true;
+            final cash = asJson(jobs['cash'] ?? {});
+            final cashBlocked = cash['blocked'] == true;
             final locked = active.isNotEmpty || jobs['offer'] != null;
             return RefreshIndicator(
               onRefresh: reload,
@@ -157,11 +165,13 @@ class _RiderHomeState extends State<RiderHome> {
                               ? 'Locked to ${active.first['order_no']} until it\'s delivered.'
                               : jobs['offer'] != null
                                   ? 'Answer the new order first.'
-                                  : returning
-                                      ? 'Head back to ${_home?['name'] ?? 'your store'} for your next order.'
-                                      : online
-                                          ? 'Orders near ${_home?['name'] ?? 'your store'} come to you.'
-                                          : 'Go online to get orders.',
+                                  : cashBlocked
+                                      ? 'Deposit your cash to get new orders.'
+                                      : returning
+                                          ? 'Head back to ${_home?['name'] ?? 'your store'} for your next order.'
+                                          : online
+                                              ? 'Orders near ${_home?['name'] ?? 'your store'} come to you.'
+                                              : 'Go online to get orders.',
                           style: context.text.bodySmall,
                         ),
                       ]),
@@ -188,6 +198,10 @@ class _RiderHomeState extends State<RiderHome> {
                       ),
                   ]),
                 ),
+                if (cashBlocked) ...[
+                  const SizedBox(height: 12),
+                  CashLimitCard(cash: cash, reload: reload),
+                ],
                 if (returning && _home != null) ...[
                   const SizedBox(height: 12),
                   BackToStore(home: _home!, maxM: jobs['back_at_store_m'] as num? ?? 200, reload: reload),
@@ -217,7 +231,7 @@ class _RiderHomeState extends State<RiderHome> {
                       ),
                     ),
                   ),
-                if (online && !returning && jobs['offer'] == null && active.isEmpty)
+                if (online && !returning && !cashBlocked && jobs['offer'] == null && active.isEmpty)
                   const Padding(
                     padding: EdgeInsets.only(top: 40),
                     child: MessagePanel(
@@ -716,17 +730,33 @@ class _HandoverState extends State<_Handover> {
     final paid = j['door_payment'] == 'captured';
     if (j['payment_method'] == 'pay_at_door' && due > 0 && !paid) {
       return _StepCard(
-        title: 'Collect ${rupees(due)} by UPI',
-        body: 'Ask the customer to scan the QR code. This screen moves on by itself when the payment lands.',
-        action: _devBackend
-            ? BusyButton(
-                onPressed: () async {
-                  await api('dev_pay_door', {'p_order': j['order_id']});
-                  await widget.reload();
-                },
-                child: const Text('Simulate UPI payment (test)'),
-              )
-            : BusyButton(onPressed: () => _showQr(context), child: const Text('Show UPI QR code')),
+        title: 'Collect ${rupees(due)}',
+        body: 'UPI: ask the customer to scan the QR code. This screen moves on by itself when the payment lands. '
+            'Cash: count it, then tap "Paid in cash".',
+        action: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          _devBackend
+              ? BusyButton(
+                  onPressed: () async {
+                    await api('dev_pay_door', {'p_order': j['order_id']});
+                    await widget.reload();
+                  },
+                  child: const Text('Simulate UPI payment (test)'),
+                )
+              : BusyButton(onPressed: () => _showQr(context), child: const Text('Show UPI QR code')),
+          const SizedBox(height: 10),
+          BusyButton(
+            outlined: true,
+            onPressed: () async {
+              if (!await confirm(context, 'Paid in cash?', 'Only tap Yes once you have ${rupees(due)} in your hand. '
+                  'It adds to the cash you hold until you deposit it.', yes: 'Yes, I have it')) {
+                return;
+              }
+              await api('rider_take_cash', {'p_order': j['order_id']});
+              await widget.reload();
+            },
+            child: Text('Paid in cash · ${rupees(due)}'),
+          ),
+        ]),
       );
     }
     final refund = j['payment_method'] == 'online' ? (j['total'] as num) - (j['final_total'] as num) : 0;

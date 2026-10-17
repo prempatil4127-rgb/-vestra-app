@@ -66,6 +66,7 @@ cd apps/customer && flutter analyze   # same for apps/partner and apps/console
 - **Payments** are confirmed only by Razorpay's signed webhook, never by the app. The webhook is safe to receive twice.
 - **Settings** (fees, rider pay, return window, refund approval limit, tax rates) live in `app_config` and are editable in Console → Settings without an app release.
 - **Surge**: when a store's free riders can't cover the orders already waiting for one, rider deliveries from it pay a high demand fee on top of delivery (`surge_fee`, ₹15 by default; switch off with `surge_enabled`). The customer app shows an "on high demand" banner, and the console dashboard shows which stores are surging. Drone orders never surge. Checkout refuses a total that changed since the customer saw it.
+- **Rider cash**: customers can pay the rider cash at the door. A rider may hold up to ₹500 in their first 50 deliveries and ₹1000 after (`cash_limit_new`, `cash_limit`, `cash_new_rider_deliveries`). Over the limit they finish the order in hand but get no new offers until they deposit at their store counter (store app → Cash) or by UPI from the rider app's Cash screen. Console → Rider cash shows who holds what. If a customer pays cash and then the UPI QR too, the UPI payment is refunded automatically.
 - Adding a database function: end the migration with `select public._apply_grants();`. Names starting with `_` are internal and can't be called by apps.
 
 ## Going live
@@ -89,7 +90,7 @@ Do these in order. Steps 1–6 take about an hour once your Razorpay account is 
 5. **Razorpay**: create API keys and a webhook secret, then:
    ```bash
    npx supabase secrets set RAZORPAY_KEY_ID=... RAZORPAY_KEY_SECRET=... RAZORPAY_WEBHOOK_SECRET=...
-   npx supabase functions deploy razorpay-order razorpay-qr razorpay-webhook process-refunds
+   npx supabase functions deploy razorpay-order razorpay-qr rider-deposit-qr razorpay-webhook process-refunds
    ```
    In the Razorpay dashboard add the webhook `https://<ref>.supabase.co/functions/v1/razorpay-webhook` with events `payment.captured`, `qr_code.credited`, `refund.processed`, `refund.failed`. Ask Razorpay to enable **QR Codes** (used for pay-at-door).
 6. **Send refunds every minute** (SQL editor):
