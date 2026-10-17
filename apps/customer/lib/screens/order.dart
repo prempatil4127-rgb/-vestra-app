@@ -157,8 +157,11 @@ class _OrderBody extends StatelessWidget {
         const SizedBox(height: 20),
         Text('Need help with this order?', style: context.text.titleMedium),
         const SizedBox(height: 8),
-        Container(
-          decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(16)),
+        // Material, not a coloured Container: the rows' tap ripples paint on it.
+        Material(
+          color: c.surface,
+          borderRadius: BorderRadius.circular(16),
+          clipBehavior: Clip.antiAlias,
           child: Column(children: [
             ListTile(
               leading: Icon(Icons.report_problem_outlined, color: c.accent),

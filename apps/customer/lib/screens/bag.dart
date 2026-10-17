@@ -122,6 +122,8 @@ class _BagScreenState extends State<BagScreen> {
             );
           }
           final q = _quote;
+          final surge = (q?['surge_fee'] as num?) ?? 0; // already inside delivery_fee
+          final delivery = q == null ? 0 : (q['delivery_fee'] as num) - surge;
           final lines = {for (final l in asList(q?['lines'])) l['sku_id']: l};
           return Scaffold(
             appBar: AppBar(title: const Text('Your bag')),
@@ -142,10 +144,8 @@ class _BagScreenState extends State<BagScreen> {
                     title: 'Rider · ${app.address!['eta_min']} min',
                     subtitle: q == null || _drone
                         ? 'Free above ${rupees(q?['free_delivery_above'] ?? 99900)}'
-                        : (q['delivery_fee'] == 0
-                            ? 'Free delivery'
-                            : '${rupees(q['delivery_fee'] as num)} delivery'
-                                '${((q['surge_fee'] as num?) ?? 0) > 0 ? ' · incl. ${rupees(q['surge_fee'] as num)} high demand fee' : ''}'),
+                        : '${delivery == 0 ? 'Free delivery' : '${rupees(delivery)} delivery'}'
+                            '${surge > 0 ? ' + ${rupees(surge)} high demand fee' : ''}',
                     onTap: () => _set(() => _mode = 'rider'),
                   ),
                   if (app.address!['drone_available'] == true)
