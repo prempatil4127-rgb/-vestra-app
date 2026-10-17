@@ -177,6 +177,18 @@ class _SlaReport extends StatelessWidget {
 // One order's timeline ------------------------------------------------------------
 
 /// Everything that happened to one order, with who did it. Shown inside the order dialog.
+const _overrides = {
+  'start_picking': 'started picking',
+  'packed': 'marked packed',
+  'assign': 'assigned a rider',
+  'unassign': 'took the rider off',
+  'dispatch': 'marked dispatched',
+  'arrived': 'marked arrived',
+  'settle': 'settled the try-on',
+  'delivered': 'marked delivered',
+  'cancel': 'cancelled',
+};
+
 class OrderTimeline extends StatelessWidget {
   const OrderTimeline({super.key, required this.orderId});
   final String orderId;
@@ -187,7 +199,8 @@ class OrderTimeline extends StatelessWidget {
       'placed' => 'Placed',
       'rider_offered' => 'Offered to a rider',
       'rider_passed' => data['reason'] == 'expired' ? 'Rider didn\'t answer in time' : 'Rider declined',
-      'rider_assigned' => 'Rider accepted',
+      'rider_assigned' => 'Rider assigned',
+      'ops_override' => 'Ops: ${_overrides[data['action']] ?? humanize(data['action'] as String?)} · "${data['reason']}"',
       'mode_changed' => 'Switched to ${humanize(data['to'] as String?)} delivery',
       'sla_breach' => 'Over the limit: ${slaSteps[data['step']] ?? humanize(data['step'] as String?)}',
       final k when k.startsWith('drone_') => 'Drone ${humanize(k.substring(6)).toLowerCase()}',
@@ -211,7 +224,7 @@ class OrderTimeline extends StatelessWidget {
                   TextSpan(
                     text: _label(e),
                     style: context.text.bodyMedium?.copyWith(
-                      color: e['kind'] == 'sla_breach' ? context.colors.danger : null,
+                      color: e['kind'] == 'sla_breach' ? context.colors.danger : e['kind'] == 'ops_override' ? context.colors.warn : null,
                     ),
                   ),
                   if (e['actor'] != null && e['kind'] != 'placed')

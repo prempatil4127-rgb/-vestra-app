@@ -313,20 +313,9 @@ Future<void> showOrder(BuildContext context, String id) => showDialog<void>(
                 Text('Refund ${rupees(r['amount'] as num)} · ${humanize(r['status'] as String)} · ${r['reason']}'),
               const SizedBox(height: 16),
               const SectionLabel('Timeline'),
-              OrderTimeline(orderId: id),
-              if (['placed', 'confirmed', 'picking', 'packed'].contains(o['status'])) ...[
-                const SizedBox(height: 20),
-                BusyButton(
-                  outlined: true,
-                  onPressed: () async {
-                    final reason = await askText(context, 'Why cancel?', hint: 'Shown to the customer');
-                    if (reason == null || reason.trim().isEmpty) return;
-                    await api('cancel_order', {'p_order': id, 'p_reason': reason});
-                    await reload();
-                  },
-                  child: const Text('Cancel order'),
-                ),
-              ],
+              // Reloads when the order moves on (e.g. after an emergency step below).
+              OrderTimeline(key: ValueKey('${o['status']}${d['status']}${d['rider_name']}${o['final_total']}'), orderId: id),
+              _OrderOverride(o: o, reload: reload),
             ],
           );
         },
@@ -1814,4 +1803,215 @@ class _TeamState extends State<_Team> {
       );
     },
   );
+}
+
+// Emergency order controls ------------------------------------------------------------------------------------------
+
+/// For a stuck order: each button runs the real next step (as the store or the rider would) and asks why. The change
+/// and the reason show in the timeline with who made it.
+class _OrderOverride extends StatelessWidget {
+  const _OrderOverride({required this.o, required this.reload});
+  final Json o;
+  final Future<void> Function() reload;
+
+  String get _id => o['id'] as String;
+
+  Future<void> _run(BuildContext context, String action, String question, {Json p = const {}}) async {
+    final reason = await askText(context, question, hint: 'Why? This goes in the order timeline');
+    if (reason == null || reason.trim().isEmpty || !context.mounted) return;
+    await attempt(
+      context,
+      () => api('ops_order_action', {'p_order': _id, 'p_action': action, 'p_reason': reason.trim(), 'p': p}),
+    );
+    await reload();
+  }
+
+  Future<void> _assign(BuildContext context) async {
+    final riders = asList(await api('ops_riders')).where((r) => r['kyc_status'] == 'approved').toList()
+      ..sort((a, b) => ((b['online'] == true ? 1 : 0) - (a['online'] == true ? 1 : 0)));
+    if (!context.mounted) return;
+    final picked = await showDialog<Json>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('Give this order to'),
+        children: [
+          for (final r in riders)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(context, asJson(r)),
+              child: ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(Icons.circle, size: 12, color: r['online'] == true ? context.colors.ok : context.colors.line),
+                title: Text(r['name'] as String? ?? 'Rider'),
+                subtitle: Text(
+                  '${r['store'] ?? 'No store'} · ${r['online'] == true ? 'online' : 'offline'}'
+                  '${r['active_order'] != null ? ' · has ${r['active_order']}' : ''}',
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+    if (picked == null || !context.mounted) return;
+    await _run(context, 'assign', 'Give ${o['order_no']} to ${picked['name']}?', p: {'rider_id': picked['user_id']});
+  }
+
+  Future<void> _settle(BuildContext context) async {
+    final items = asList(o['items']);
+    final returned = <String, int>{};
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setState) => AlertDialog(
+          title: const Text('What did the customer hand back?'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final i in items)
+                Row(
+                  children: [
+                    Expanded(child: Text('${i['title']} · ${i['size']} · ${i['colour']} (×${i['qty']})')),
+                    IconButton(
+                      tooltip: 'One less handed back',
+                      icon: const Icon(Icons.remove_circle_outline_rounded),
+                      onPressed: (returned[i['id']] ?? 0) == 0
+                          ? null
+                          : () => setState(() => returned[i['id'] as String] = returned[i['id']]! - 1),
+                    ),
+                    Text('${returned[i['id']] ?? 0}', style: mono(context, weight: FontWeight.w700)),
+                    IconButton(
+                      tooltip: 'One more handed back',
+                      icon: const Icon(Icons.add_circle_outline_rounded),
+                      onPressed: (returned[i['id']] ?? 0) >= (i['qty'] as num)
+                          ? null
+                          : () => setState(() => returned[i['id'] as String] = (returned[i['id']] ?? 0) + 1),
+                    ),
+                  ],
+                ),
+              const SizedBox(height: 8),
+              Text('Leave everything at 0 if they kept it all.', style: context.text.bodySmall),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Settle')),
+          ],
+        ),
+      ),
+    );
+    if (ok != true || !context.mounted) return;
+    await _run(
+      context,
+      'settle',
+      'Settle the try-on for ${o['order_no']}?',
+      p: {
+        'returned': [
+          for (final e in returned.entries)
+            if (e.value > 0) {'order_item_id': e.key, 'qty': e.value},
+        ],
+      },
+    );
+  }
+
+  Future<void> _delivered(BuildContext context) async {
+    var p = <String, dynamic>{};
+    if (o['payment_method'] == 'pay_at_door' && o['payment_status'] != 'paid') {
+      final paid = await showDialog<String>(
+        context: context,
+        builder: (context) => SimpleDialog(
+          title: const Text('How did the customer pay?'),
+          children: [
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(context, 'cash'),
+              child: const ListTile(
+                leading: Icon(Icons.payments_outlined),
+                title: Text('Cash to the rider'),
+                subtitle: Text('Counts toward the rider\'s cash limit until they deposit it'),
+              ),
+            ),
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(context, 'upi'),
+              child: const ListTile(
+                leading: Icon(Icons.qr_code_2_rounded),
+                title: Text('UPI'),
+                subtitle: Text('Marks the bill paid. Check the money arrived'),
+              ),
+            ),
+          ],
+        ),
+      );
+      if (paid == null) return;
+      p = {'paid': paid};
+    }
+    if (!context.mounted) return;
+    await _run(context, 'delivered', 'Mark ${o['order_no']} delivered?', p: p);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final status = o['status'] as String;
+    if (const ['delivered', 'completed', 'return_requested', 'cancelled'].contains(status)) return const SizedBox.shrink();
+    final d = asJson(o['delivery'] ?? {});
+    final ds = d['status'] as String?;
+    final hasRider = d['rider_name'] != null;
+    final out = const ['out_for_delivery', 'arrived', 'trying_on'].contains(status);
+    final tryOn = o['try_at_door'] == true;
+    final settled = o['final_total'] != null;
+    Widget step(String label, VoidCallback onTap, {IconData? icon}) =>
+        OutlinedButton.icon(onPressed: onTap, icon: Icon(icon ?? Icons.arrow_forward_rounded, size: 18), label: Text(label));
+
+    return Container(
+      margin: const EdgeInsets.only(top: 20),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: c.warn.withValues(alpha: 0.06),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: c.warn.withValues(alpha: 0.5)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.build_circle_outlined, color: c.warn),
+              const SizedBox(width: 8),
+              Text('Emergency controls', style: context.text.titleSmall),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'For when a rider or the system is stuck. Each button runs the real step (stock, payment, rider pay) '
+            'and asks why. It shows in the timeline with your name.',
+            style: context.text.bodySmall,
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              if (status == 'confirmed') step('Start picking', () => _run(context, 'start_picking', 'Start picking ${o['order_no']}?')),
+              if (status == 'confirmed' || status == 'picking')
+                step('Mark packed', () => _run(context, 'packed', 'Mark ${o['order_no']} packed without the scan?')),
+              if (status == 'packed' && o['delivery_mode'] == 'rider')
+                step('Mark dispatched', () => _run(context, 'dispatch', 'Mark ${o['order_no']} picked up by the rider?')),
+              if (status == 'out_for_delivery') step('Mark arrived', () => _run(context, 'arrived', 'Mark the rider at the door?')),
+              if (out && tryOn && !settled) step('Settle try-on', () => _settle(context), icon: Icons.checkroom_rounded),
+              if (out && (!tryOn || settled)) step('Mark delivered', () => _delivered(context), icon: Icons.check_circle_outline_rounded),
+              if (const ['pending', 'offered', 'assigned', 'picked_up', 'arrived'].contains(ds))
+                step(hasRider ? 'Change rider' : 'Assign rider', () => _assign(context), icon: Icons.two_wheeler_rounded),
+              if (ds == 'offered' || ds == 'assigned')
+                step('Take rider off', () => _run(context, 'unassign', 'Take the rider off ${o['order_no']}?'),
+                    icon: Icons.person_remove_outlined),
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(foregroundColor: c.danger, side: BorderSide(color: c.danger.withValues(alpha: 0.6))),
+                onPressed: () => _run(context, 'cancel', 'Cancel ${o['order_no']}?${out ? ' The rider brings the bag back to the store.' : ''}'),
+                icon: const Icon(Icons.cancel_outlined, size: 18),
+                label: const Text('Cancel order'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
 }
