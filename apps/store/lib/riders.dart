@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:vestra_core/vestra_core.dart';
 
 import 'picks.dart';
@@ -22,31 +24,64 @@ import 'picks.dart';
   };
 }
 
-const _stateOrder = ['sos', 'idle', 'offered', 'to_store', 'delivering', 'cash_limit', 'returning', 'no_signal', 'offline'];
+/// Rider groups, each a column on the board: riders needing help (shown only when someone does), at the store, out
+/// delivering, on the way to the store, and offline.
+const _columns = [
+  ('Needs help', Icons.sos_rounded, ['sos']),
+  ('Active at the store', Icons.storefront_outlined, ['idle', 'offered', 'cash_limit']),
+  ('Ongoing deliveries', Icons.delivery_dining_rounded, ['delivering']),
+  ('Coming to the store', Icons.u_turn_left_rounded, ['to_store', 'returning']),
+  ('Offline', Icons.cloud_off_rounded, ['no_signal', 'offline']),
+];
 
-/// Riders now: SOS alerts, orders waiting for a rider, and each rider's state, order, cash and skips.
-class RidersPage extends StatelessWidget {
+/// How many riders a board column shows before "View all".
+const _perColumn = 4;
+
+/// The store's riders now: today's numbers, alerts, riders by group (a board of columns, or one group in full), and
+/// orders going by rider with their distance and a live-track button.
+class RidersPage extends StatefulWidget {
   const RidersPage({super.key, required this.role});
   final String role;
 
-  bool get _fleet => role == 'fleet_coordinator';
-  bool get _assigns => _fleet || role == 'store_manager';
+  @override
+  State<RidersPage> createState() => _RidersPageState();
+}
+
+class _RidersPageState extends State<RidersPage> {
+  String? _group; // the group shown in full; null shows every group as a column
+
+  bool get _fleet => widget.role == 'fleet_coordinator';
+  bool get _assigns => _fleet || widget.role == 'store_manager';
+
+  void _track(String rider) => showDialog<void>(context: context, builder: (_) => _TrackDialog(rider: rider));
 
   @override
-  Widget build(BuildContext context) => Live<(Json, Json, Json)>(
+  Widget build(BuildContext context) => Live<(Json, Json, Json, Json)>(
         every: const Duration(seconds: 10),
-        load: () async => (asJson(await api('ops_fleet')), asJson(await api('store_board')), asJson(await api('ops_rider_skips'))),
+        load: () async => (
+          asJson(await api('ops_fleet')),
+          asJson(await api('store_board')),
+          asJson(await api('ops_rider_skips')),
+          asJson(await api('store_orders_today')),
+        ),
         builder: (context, data, reload) {
-          final (fleet, board, skips) = data;
+          final (fleet, board, skips, today) = data;
           final c = context.colors;
-          final riders = [for (final r in asList(fleet['riders'])) asJson(r)]
-            ..sort((a, b) => _stateOrder.indexOf(a['state'] as String).compareTo(_stateOrder.indexOf(b['state'] as String)));
+          final store = asJson(board['store']);
+          final riders = [for (final r in asList(fleet['riders'])) asJson(r)];
           final incidents = [for (final i in asList(fleet['incidents'])) asJson(i)].where((i) => i['status'] != 'resolved').toList();
           final skipsBy = {for (final r in asList(skips['riders'])) r['user_id']: asJson(r)};
-          final counts = asJson(fleet['counts']);
-          final orders = [for (final o in asList(board['orders'])) asJson(o)]
-              .where((o) => o['delivery_mode'] == 'rider' && ['confirmed', 'picking', 'packed'].contains(o['status']))
+          final active = [for (final o in asList(board['orders'])) asJson(o)];
+          final byRider = active
+              .where((o) => o['delivery_mode'] == 'rider' && ['confirmed', 'picking', 'packed', 'out_for_delivery', 'arrived'].contains(o['status']))
               .toList();
+          bool isLate(Json o) => parseTime(o['eta_at'])?.isBefore(DateTime.now()) ?? false;
+          final late = active.where(isLate).toList();
+          final breached = [for (final s in asList(asJson(board['sla'])['steps'])) asJson(s)].where((s) => s['state'] == 'breached').toList();
+          final online = riders.where((r) => !['offline', 'no_signal'].contains(r['state'])).length;
+          final groups = _columns.where((g) => g.$3.first != 'sos' || riders.any((r) => r['state'] == 'sos')).toList();
+          List<Json> inGroup(List<String> states) => riders.where((r) => states.contains(r['state'])).toList();
+          final focus = groups.where((g) => g.$1 == _group).firstOrNull;
 
           Future<void> act(Json o, String action, [String? rider]) async {
             final reason = await askText(context, action == 'assign' ? 'Why give ${o['order_no']} by hand?' : 'Why take the rider off ${o['order_no']}?',
@@ -75,128 +110,523 @@ class RidersPage extends StatelessWidget {
             if (pick != null && context.mounted) await act(o, 'assign', pick);
           }
 
-          return PageFrame(
-            title: 'Riders',
-            subtitle: '${riders.where((r) => r['state'] != 'offline').length} of ${riders.length} riders online · refreshes every 10 seconds',
-            children: [
-              for (final i in incidents)
-                Container(
-                  margin: const EdgeInsets.only(bottom: 8),
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: c.danger.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: c.danger.withValues(alpha: 0.6)),
+          Widget riderCard(Json r) {
+            final (label, color) = _state(context, r['state'] as String);
+            final sk = skipsBy[r['user_id']];
+            final offline = ['offline', 'no_signal'].contains(r['state']);
+            final name = r['name'] as String? ?? 'Rider';
+            final small = TextButton.styleFrom(
+                visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 8), minimumSize: const Size(0, 32));
+            Widget fact(IconData icon, String text, [Color? tone]) => Row(mainAxisSize: MainAxisSize.min, children: [
+                  Icon(icon, size: 14, color: tone ?? c.muted),
+                  const SizedBox(width: 4),
+                  Text(text, style: context.text.bodySmall?.copyWith(color: tone)),
+                ]);
+            return Container(
+              padding: const EdgeInsets.fromLTRB(12, 12, 6, 6),
+              decoration: BoxDecoration(
+                color: c.bg,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: color.withValues(alpha: 0.35)),
+              ),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [
+                  CircleAvatar(
+                    radius: 18,
+                    backgroundColor: color.withValues(alpha: 0.18),
+                    child: Text(name.split(' ').where((w) => w.isNotEmpty).take(2).map((w) => w[0]).join().toUpperCase(),
+                        style: TextStyle(color: color, fontWeight: FontWeight.w800, fontSize: 13)),
                   ),
-                  child: Row(children: [
-                    Icon(Icons.sos_rounded, color: c.danger),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text('${i['rider']} · ${humanize(i['kind'] as String)} · ${mins(i['age_s'] as num)} ago',
-                            style: context.text.titleSmall),
-                        Text([
-                          if (i['note'] != null) i['note'],
-                          'phone ${i['phone']}',
-                          if (i['order_no'] != null) 'order ${i['order_no']}',
-                          if (i['rider_safe_at'] != null) 'rider says they\'re safe',
-                          if (i['acknowledged_by'] != null) '${i['acknowledged_by']} is on it',
-                        ].join(' · '), style: context.text.bodySmall),
-                      ]),
-                    ),
-                    if (_fleet && i['status'] == 'open')
-                      FilledButton(
-                        style: FilledButton.styleFrom(backgroundColor: c.danger),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(name, style: context.text.titleSmall, overflow: TextOverflow.ellipsis),
+                      Text(label, style: context.text.labelSmall?.copyWith(color: color, fontWeight: FontWeight.w700)),
+                    ]),
+                  ),
+                  IconButton(
+                    tooltip: offline ? 'Last location' : 'Track live',
+                    onPressed: r['lat'] == null ? null : () => _track(r['user_id'] as String),
+                    icon: Icon(Icons.location_on_rounded, color: offline ? c.muted : c.accent),
+                  ),
+                ]),
+                const SizedBox(height: 8),
+                Wrap(spacing: 12, runSpacing: 4, children: [
+                  if (r['order_no'] != null) fact(Icons.receipt_long_outlined, '${r['order_no']}', c.ink),
+                  fact(Icons.check_circle_outline_rounded, '${r['done_today']} delivered'),
+                  if ((r['cash_held'] as num) > 0) fact(Icons.payments_outlined, rupees(r['cash_held'] as num)),
+                  if (sk != null && (sk['skips'] as num) > 0)
+                    fact(Icons.block_rounded, '${sk['skips']} skips${sk['over'] == true ? ', no bonus' : ''}', sk['over'] == true ? c.danger : null),
+                  if (offline) fact(Icons.schedule_rounded, 'seen ${mins(r['seen_s'] as num?)} ago'),
+                ]),
+                if (_fleet && (r['state'] == 'returning' || (sk != null && (sk['skips'] as num) > 0)))
+                  Wrap(children: [
+                    if (r['state'] == 'returning')
+                      TextButton(
+                        style: small,
                         onPressed: () async {
-                          await attempt(context, () => api('ops_ack_incident', {'p_incident': i['id']}));
+                          await attempt(context, () => api('store_rider_back', {'p_rider': r['user_id']}));
                           await reload();
                         },
-                        child: const Text('I\'m on it'),
+                        child: const Text('Back at store'),
                       ),
-                  ]),
-                ),
-              if (incidents.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: Text('Call the rider first. Vestra\'s SOS desk closes the alert.', style: context.text.bodySmall),
-                ),
-              Wrap(spacing: 10, runSpacing: 10, children: [
-                for (final s in _stateOrder.where((s) => (counts[s] ?? 0) != 0))
-                  StatTile(_state(context, s).$1, '${counts[s]}', tone: _state(context, s).$2),
+                    if (sk != null && (sk['skips'] as num) > 0)
+                      TextButton(
+                        style: small,
+                        onPressed: () async {
+                          if (!await confirm(context, 'Clear $name\'s skips?', 'Their skip count goes back to 0 and bonuses come back for today.')) {
+                            return;
+                          }
+                          if (!context.mounted) return;
+                          await attempt(context, () => api('ops_waive_skips', {'p_rider': r['user_id']}));
+                          await reload();
+                        },
+                        child: const Text('Clear skips'),
+                      ),
+                  ])
+                else
+                  const SizedBox(height: 6),
               ]),
-              const SizedBox(height: 20),
-              const SectionLabel('Orders going by rider'),
-              const SizedBox(height: 8),
-              if (orders.isEmpty) Text('No orders waiting for a rider.', style: context.text.bodySmall),
-              for (final o in orders)
-                Card(
-                  margin: const EdgeInsets.only(bottom: 8),
-                  child: ListTile(
-                    title: Text(o['order_no'] as String, style: mono(context, weight: FontWeight.w700)),
-                    subtitle: Text('${humanize(o['status'] as String)} · '
-                        '${o['rider'] == null ? 'no rider yet' : '${o['rider']['name']} (${humanize(o['rider']['status'] as String)})'}'),
-                    trailing: !_assigns
-                        ? null
-                        : Wrap(spacing: 4, children: [
-                            TextButton(onPressed: () => assign(o), child: Text(o['rider'] == null ? 'Give a rider' : 'Move')),
-                            if (o['rider'] != null) TextButton(onPressed: () => act(o, 'unassign'), child: const Text('Take off')),
-                          ]),
+            );
+          }
+
+          // One group as a board column: its first riders, and a way to open the whole group.
+          Widget column((String, IconData, List<String>) g) {
+            final mine = inGroup(g.$3);
+            final color = _state(context, g.$3.first).$2;
+            return Material(
+              color: c.surface,
+              borderRadius: BorderRadius.circular(16),
+              clipBehavior: Clip.antiAlias,
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Container(height: 4, color: color),
+                InkWell(
+                  onTap: () => setState(() => _group = g.$1),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 12, 8, 10),
+                    child: Row(children: [
+                      Icon(g.$2, size: 18, color: color),
+                      const SizedBox(width: 8),
+                      Expanded(child: Text(g.$1, style: context.text.titleSmall)),
+                      _Count(mine.length, color),
+                      Icon(Icons.chevron_right_rounded, color: c.muted),
+                    ]),
                   ),
                 ),
-              const SizedBox(height: 20),
-              const SectionLabel('Riders'),
-              const SizedBox(height: 8),
-              for (final r in riders)
-                Builder(builder: (context) {
-                  final (label, color) = _state(context, r['state'] as String);
-                  final sk = skipsBy[r['user_id']];
-                  return Card(
-                    margin: const EdgeInsets.only(bottom: 8),
-                    child: ListTile(
-                      leading: Icon(Icons.two_wheeler_rounded, color: color),
-                      title: Row(children: [
-                        Flexible(child: Text(r['name'] as String? ?? 'Rider', style: context.text.titleSmall)),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    if (mine.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 18),
+                        child: Text('Nobody', textAlign: TextAlign.center, style: context.text.bodySmall),
+                      ),
+                    for (final r in mine.take(_perColumn)) Padding(padding: const EdgeInsets.only(bottom: 8), child: riderCard(r)),
+                    if (mine.length > _perColumn)
+                      TextButton(onPressed: () => setState(() => _group = g.$1), child: Text('View all ${mine.length}')),
+                  ]),
+                ),
+              ]),
+            );
+          }
+
+          final notDelivered = (today['undelivered'] as num).toInt();
+          final lateNow = (today['late'] as num).toInt();
+          final byCustomer = (today['cancelled_by_customer'] as num).toInt();
+
+          return PageFrame(
+            title: '${store['name']} riders',
+            subtitle: '${store['code']} · ${store['open'] == true ? 'store open' : 'store closed'} · refreshes every 10 seconds',
+            children: [
+              LayoutBuilder(builder: (context, box) {
+                final perRow = box.maxWidth >= 1100 ? 6 : (box.maxWidth >= 640 ? 3 : 2);
+                final w = (box.maxWidth - 10 * (perRow - 1)) / perRow;
+                return Wrap(spacing: 10, runSpacing: 10, children: [
+                  for (final s in [
+                    (Icons.two_wheeler_rounded, 'Total riders', '${riders.length}', c.ink),
+                    (Icons.wifi_tethering_rounded, 'Online now', '$online', online == 0 ? c.danger : c.ok),
+                    (Icons.task_alt_rounded, 'Delivered today', '${today['delivered']}', c.ok),
+                    (Icons.pending_actions_rounded, 'Not delivered yet', '$notDelivered', notDelivered > 0 ? c.accent : c.muted),
+                    (Icons.timer_off_outlined, 'Running late', '$lateNow', lateNow > 0 ? c.danger : c.muted),
+                    (Icons.cancel_outlined, 'Cancelled by customers', '$byCustomer', byCustomer > 0 ? c.warn : c.muted),
+                  ])
+                    SizedBox(width: w, child: _StatCard(icon: s.$1, label: s.$2, value: s.$3, color: s.$4)),
+                ]);
+              }),
+              const SizedBox(height: 14),
+              for (final i in incidents)
+                _Alert(
+                  color: c.danger,
+                  icon: Icons.sos_rounded,
+                  title: '${i['rider']} · ${humanize(i['kind'] as String)} · ${mins(i['age_s'] as num)} ago',
+                  lines: [
+                    [
+                      if (i['note'] != null) i['note'],
+                      'phone ${i['phone']}',
+                      if (i['order_no'] != null) 'order ${i['order_no']}',
+                      if (i['rider_safe_at'] != null) 'rider says they\'re safe',
+                      if (i['acknowledged_by'] != null) '${i['acknowledged_by']} is on it',
+                    ].join(' · '),
+                    'Call the rider first. Vestra\'s SOS desk closes the alert.',
+                  ],
+                  action: _fleet && i['status'] == 'open'
+                      ? FilledButton(
+                          style: FilledButton.styleFrom(backgroundColor: c.danger),
+                          onPressed: () async {
+                            await attempt(context, () => api('ops_ack_incident', {'p_incident': i['id']}));
+                            await reload();
+                          },
+                          child: const Text('I\'m on it'),
+                        )
+                      : null,
+                ),
+              if (late.isNotEmpty || breached.isNotEmpty)
+                _Alert(
+                  color: c.warn,
+                  icon: Icons.timer_off_outlined,
+                  title: [
+                    if (late.isNotEmpty) '${late.length} order${late.length == 1 ? '' : 's'} past the time promised',
+                    if (breached.isNotEmpty) '${breached.length} step${breached.length == 1 ? '' : 's'} over the SLA',
+                  ].join(' · '),
+                  lines: [
+                    // One line per order: how late it is, who has it, and each step over its time limit.
+                    for (final no in {...late.map((o) => o['order_no']), ...breached.map((s) => s['order_no'])})
+                      (() {
+                        final o = active.where((o) => o['order_no'] == no).firstOrNull;
+                        final eta = parseTime(o?['eta_at']);
+                        return [
+                          no,
+                          if (o != null) humanize(o['status'] as String),
+                          if (eta != null && eta.isBefore(DateTime.now())) '${mins(DateTime.now().difference(eta).inSeconds)} late',
+                          if (o != null) o['rider'] == null ? 'no rider' : o['rider']['name'],
+                          for (final s in breached.where((s) => s['order_no'] == no))
+                            '${humanize(s['step'] as String).toLowerCase()} ${mins((s['elapsed_s'] as num) - (s['budget_s'] as num))} over',
+                        ].join(' · ');
+                      })(),
+                  ],
+                ),
+              const SizedBox(height: 10),
+              // Groups: tap one to see all its riders; "All groups" goes back to the board.
+              Wrap(spacing: 8, runSpacing: 8, children: [
+                ChoiceChip(
+                  avatar: const Icon(Icons.view_column_rounded, size: 16),
+                  label: Text('All groups · ${riders.length}'),
+                  selected: focus == null,
+                  onSelected: (_) => setState(() => _group = null),
+                ),
+                for (final g in groups)
+                  ChoiceChip(
+                    avatar: Icon(g.$2, size: 16, color: _state(context, g.$3.first).$2),
+                    label: Text('${g.$1} · ${inGroup(g.$3).length}'),
+                    selected: focus == g,
+                    onSelected: (_) => setState(() => _group = g.$1),
+                  ),
+              ]),
+              const SizedBox(height: 12),
+              if (focus != null)
+                Material(
+                  color: c.surface,
+                  borderRadius: BorderRadius.circular(16),
+                  clipBehavior: Clip.antiAlias,
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    Container(height: 4, color: _state(context, focus.$3.first).$2),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(14, 12, 8, 4),
+                      child: Row(children: [
+                        Icon(focus.$2, color: _state(context, focus.$3.first).$2),
                         const SizedBox(width: 8),
-                        StatusPill(label, color: color),
+                        Expanded(child: Text(focus.$1, style: context.text.titleMedium)),
+                        _Count(inGroup(focus.$3).length, _state(context, focus.$3.first).$2),
+                        TextButton.icon(
+                          onPressed: () => setState(() => _group = null),
+                          icon: const Icon(Icons.view_column_rounded, size: 18),
+                          label: const Text('All groups'),
+                        ),
                       ]),
-                      subtitle: Text([
-                        if (r['order_no'] != null) r['order_no'],
-                        '${r['done_today']} delivered today',
-                        if ((r['cash_held'] as num) > 0) '${rupees(r['cash_held'] as num)} cash',
-                        if (sk != null && (sk['skips'] as num) > 0) '${sk['skips']} skips${sk['over'] == true ? ', bonuses off' : ''}',
-                        if (r['vehicle_no'] != null) r['vehicle_no'],
-                      ].join(' · ')),
-                      trailing: !_fleet
-                          ? null
-                          : Wrap(spacing: 4, children: [
-                              if (r['state'] == 'returning')
-                                TextButton(
-                                  onPressed: () async {
-                                    await attempt(context, () => api('store_rider_back', {'p_rider': r['user_id']}));
-                                    await reload();
-                                  },
-                                  child: const Text('Back at store'),
-                                ),
-                              if (sk != null && (sk['skips'] as num) > 0)
-                                TextButton(
-                                  onPressed: () async {
-                                    if (!await confirm(context, 'Clear ${r['name']}\'s skips?',
-                                        'Their skip count goes back to 0 and bonuses come back for today.')) {
-                                      return;
-                                    }
-                                    if (!context.mounted) return;
-                                    await attempt(context, () => api('ops_waive_skips', {'p_rider': r['user_id']}));
-                                    await reload();
-                                  },
-                                  child: const Text('Clear skips'),
-                                ),
-                            ]),
                     ),
+                    Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: inGroup(focus.$3).isEmpty
+                          ? Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 24),
+                              child: Text('Nobody in this group right now.', textAlign: TextAlign.center, style: context.text.bodySmall),
+                            )
+                          : LayoutBuilder(builder: (context, box) {
+                              final perRow = (box.maxWidth / 300).floor().clamp(1, 4);
+                              final w = (box.maxWidth - 10 * (perRow - 1)) / perRow;
+                              return Wrap(spacing: 10, runSpacing: 10, children: [
+                                for (final r in inGroup(focus.$3)) SizedBox(width: w, child: riderCard(r)),
+                              ]);
+                            }),
+                    ),
+                  ]),
+                )
+              else
+                LayoutBuilder(builder: (context, box) {
+                  const minWidth = 250.0;
+                  if (box.maxWidth >= groups.length * (minWidth + 10)) {
+                    return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      for (final (i, g) in groups.indexed) ...[
+                        if (i > 0) const SizedBox(width: 10),
+                        Expanded(child: column(g)),
+                      ],
+                    ]);
+                  }
+                  // Narrow screens: the columns scroll sideways instead of squashing.
+                  return SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      for (final g in groups) Padding(padding: const EdgeInsets.only(right: 10), child: SizedBox(width: 280, child: column(g))),
+                    ]),
                   );
                 }),
+              const SizedBox(height: 24),
+              SectionLabel('Orders going by rider · ${byRider.length}'),
+              const SizedBox(height: 8),
+              TableCard(
+                columns: ['Order', 'Stage', 'Rider', 'Distance', 'Due', if (_assigns) '', 'Track'],
+                empty: 'No orders going by rider right now.',
+                rows: [
+                  for (final o in byRider)
+                    DataRow(cells: [
+                      monoCell(context, o['order_no'] as String, color: isLate(o) ? c.danger : null),
+                      DataCell(Text(humanize(o['status'] as String))),
+                      DataCell(Text(o['rider'] == null
+                          ? 'No rider yet'
+                          : '${o['rider']['name']} · ${humanize(o['rider']['status'] as String).toLowerCase()}')),
+                      monoCell(context, o['km'] == null ? '—' : '${o['km']} km'),
+                      DataCell(Builder(builder: (context) {
+                        final eta = parseTime(o['eta_at']);
+                        if (eta == null) return const Text('—');
+                        final left = eta.difference(DateTime.now()).inSeconds;
+                        return Text(left < 0 ? '${mins(-left)} late' : 'in ${mins(left)}',
+                            style: TextStyle(color: left < 0 ? c.danger : null, fontWeight: left < 0 ? FontWeight.w700 : null));
+                      })),
+                      if (_assigns)
+                        DataCell(['out_for_delivery', 'arrived'].contains(o['status'])
+                            ? const SizedBox.shrink()
+                            : Row(mainAxisSize: MainAxisSize.min, children: [
+                                TextButton(onPressed: () => assign(o), child: Text(o['rider'] == null ? 'Give a rider' : 'Move')),
+                                if (o['rider'] != null) TextButton(onPressed: () => act(o, 'unassign'), child: const Text('Take off')),
+                              ])),
+                      DataCell(IconButton(
+                        tooltip: o['rider'] == null ? 'No rider yet' : 'Track ${o['rider']['name']}',
+                        onPressed: o['rider']?['id'] == null ? null : () => _track(o['rider']['id'] as String),
+                        icon: Icon(Icons.location_on_rounded, color: o['rider'] == null ? c.muted : c.accent),
+                      )),
+                    ]),
+                ],
+              ),
             ],
           );
         },
+      );
+}
+
+class _Count extends StatelessWidget {
+  const _Count(this.n, this.color);
+  final int n;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 2),
+        decoration: BoxDecoration(color: color.withValues(alpha: 0.15), borderRadius: BorderRadius.circular(10)),
+        child: Text('$n', style: mono(context, size: 12, weight: FontWeight.w800, color: color)),
+      );
+}
+
+class _StatCard extends StatelessWidget {
+  const _StatCard({required this.icon, required this.label, required this.value, required this.color});
+  final IconData icon;
+  final String label;
+  final String value;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: context.colors.surface,
+          borderRadius: BorderRadius.circular(16),
+          border: Border(left: BorderSide(color: color, width: 4)),
+        ),
+        child: Row(children: [
+          Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(color: color.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(10)),
+            child: Icon(icon, size: 20, color: color),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(value, style: mono(context, size: 22, weight: FontWeight.w800, color: color)),
+              Text(label, style: context.text.bodySmall, maxLines: 1, overflow: TextOverflow.ellipsis),
+            ]),
+          ),
+        ]),
+      );
+}
+
+class _Alert extends StatelessWidget {
+  const _Alert({required this.color, required this.icon, required this.title, required this.lines, this.action});
+  final Color color;
+  final IconData icon;
+  final String title;
+  final List<String> lines;
+  final Widget? action;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        margin: const EdgeInsets.only(bottom: 8),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.1),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: color.withValues(alpha: 0.6)),
+        ),
+        child: Row(children: [
+          Icon(icon, color: color),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(title, style: context.text.titleSmall),
+              for (final l in lines) Text(l, style: context.text.bodySmall),
+            ]),
+          ),
+          ?action,
+        ]),
+      );
+}
+
+/// One rider on a map, refreshed every 5 seconds: where they are, the store, their drop points and the route of the
+/// current delivery. When they go offline it stays on their last known position.
+class _TrackDialog extends StatefulWidget {
+  const _TrackDialog({required this.rider});
+  final String rider;
+
+  @override
+  State<_TrackDialog> createState() => _TrackDialogState();
+}
+
+class _TrackDialogState extends State<_TrackDialog> {
+  final _map = MapController();
+
+  LatLng? _at(dynamic lat, dynamic lng) => lat == null || lng == null ? null : LatLng((lat as num).toDouble(), (lng as num).toDouble());
+
+  Marker _pin(LatLng at, IconData icon, Color color, String label) => Marker(
+        point: at,
+        width: 150,
+        height: 56,
+        alignment: Alignment.topCenter,
+        child: Column(children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+            decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(6)),
+            child: Text(label, style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700),
+                overflow: TextOverflow.ellipsis),
+          ),
+          const SizedBox(height: 2),
+          Container(
+            width: 28,
+            height: 28,
+            decoration: BoxDecoration(color: color, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 2)),
+            child: Icon(icon, size: 15, color: Colors.white),
+          ),
+        ]),
+      );
+
+  @override
+  Widget build(BuildContext context) => Dialog(
+        clipBehavior: Clip.antiAlias,
+        child: SizedBox(
+          width: 760,
+          height: 600,
+          child: Live<Json>(
+            every: const Duration(seconds: 5),
+            load: () async => asJson(await api('store_rider_track', {'p_rider': widget.rider})),
+            builder: (context, t, _) {
+              final c = context.colors;
+              final me = _at(t['lat'], t['lng']);
+              final store = asJson(t['store']);
+              final home = _at(store['lat'], store['lng']);
+              final orders = [for (final o in asList(t['orders'])) asJson(o)];
+              final route = [
+                for (final p in (t['route'] as List? ?? []).cast<List>()) LatLng((p[0] as num).toDouble(), (p[1] as num).toDouble()),
+              ];
+              final online = t['online'] == true;
+              final points = [?me, ?home, for (final o in orders) ?_at(o['lat'], o['lng'])];
+              return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
+                  child: Row(children: [
+                    Icon(Icons.two_wheeler_rounded, color: online ? c.ok : c.muted),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text('${t['name']}', style: context.text.titleMedium),
+                        Text([
+                          online ? 'Live · updated ${mins(t['seen_s'] as num?)} ago' : 'Offline · last seen ${mins(t['seen_s'] as num?)} ago',
+                          '${t['phone']}',
+                          if (t['vehicle_no'] != null) t['vehicle_no'],
+                        ].join(' · '), style: context.text.bodySmall?.copyWith(color: online ? c.ok : c.muted)),
+                      ]),
+                    ),
+                    if (me != null)
+                      TextButton.icon(
+                        onPressed: () => _map.move(me, 15),
+                        icon: const Icon(Icons.center_focus_strong_rounded, size: 18),
+                        label: const Text('Center on rider'),
+                      ),
+                    IconButton(tooltip: 'Close', onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close_rounded)),
+                  ]),
+                ),
+                Expanded(
+                  child: FlutterMap(
+                    mapController: _map,
+                    options: MapOptions(
+                      initialCameraFit: points.length > 1
+                          ? CameraFit.bounds(bounds: LatLngBounds.fromPoints(points), padding: const EdgeInsets.all(60), maxZoom: 16)
+                          : null,
+                      initialCenter: points.firstOrNull ?? const LatLng(18.5204, 73.8567),
+                      initialZoom: 15,
+                      interactionOptions: const InteractionOptions(flags: InteractiveFlag.all & ~InteractiveFlag.rotate),
+                    ),
+                    children: [
+                      TileLayer(urlTemplate: mapTiles, userAgentPackageName: 'in.vestra.store'),
+                      if (route.length > 1)
+                        PolylineLayer(polylines: [Polyline(points: route, strokeWidth: 4, color: c.accent.withValues(alpha: 0.8))]),
+                      MarkerLayer(markers: [
+                        if (home != null) _pin(home, Icons.store_rounded, const Color(0xFF2B2233), '${store['name']}'),
+                        for (final o in orders)
+                          if (_at(o['lat'], o['lng']) case final drop?) _pin(drop, Icons.home_rounded, c.drone, '${o['order_no']}'),
+                        if (me != null) _pin(me, Icons.two_wheeler_rounded, online ? c.accent : c.muted, online ? 'Now' : 'Last seen'),
+                      ]),
+                    ],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
+                  child: orders.isEmpty
+                      ? Text('No live orders.', style: context.text.bodySmall)
+                      : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          for (final o in orders)
+                            Text([
+                              o['order_no'],
+                              humanize(o['delivery'] as String),
+                              if ((o['place'] as String?)?.isNotEmpty ?? false) o['place'],
+                              if (parseTime(o['eta_at']) case final eta?)
+                                eta.isBefore(DateTime.now())
+                                    ? '${mins(DateTime.now().difference(eta).inSeconds)} late'
+                                    : 'due in ${mins(eta.difference(DateTime.now()).inSeconds)}',
+                            ].join(' · '), style: context.text.bodyMedium),
+                        ]),
+                ),
+              ]);
+            },
+          ),
+        ),
       );
 }
 

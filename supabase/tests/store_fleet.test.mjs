@@ -86,3 +86,28 @@ test('fleet coordinators and assistant managers take rider cash at the counter',
   await fails(fleet('store_take_cash', { p_rider: samId, p_amount: 100 }), 'BAD_AMOUNT')
   await fails(fleet('store_take_cash', { p_rider: adityaId, p_amount: 100 }), 'RIDER_NOT_FOUND')
 })
+
+test('today\'s numbers, and tracking a rider live, for their own store only', async () => {
+  const order = (await customer('place_order', { p_address: address.id, p_items: [{ sku_id: item.id, qty: 1 }],
+                                                 p_mode: 'rider', p_try_at_door: false, p_payment: 'pay_at_door' })).order_id
+  const before = await fleet('store_orders_today')
+  await customer('cancel_order', { p_order: order })
+  const after = await fleet('store_orders_today')
+  assert.equal(after.cancelled_by_customer, before.cancelled_by_customer + 1)
+  assert.equal(after.undelivered, before.undelivered - 1)
+  await fails(picker('store_rider_track', { p_rider: samId }), 'NOT_ALLOWED')
+  await fails(fleet('store_rider_track', { p_rider: adityaId }), 'RIDER_NOT_FOUND')
+
+  await sam('rider_set_online', { p_online: true, p_lat: 18.559, p_lng: 73.7868 })
+  const next = (await customer('place_order', { p_address: address.id, p_items: [{ sku_id: item.id, qty: 1 }],
+                                                p_mode: 'rider', p_try_at_door: false, p_payment: 'pay_at_door' })).order_id
+  await act(fleet, next, 'assign', { rider_id: samId })
+  const t = await fleet('store_rider_track', { p_rider: samId })
+  assert.equal(t.online, true)
+  assert.equal(t.store.name, 'Vestra Baner')
+  assert.deepEqual(t.orders.map((o) => [o.delivery, o.lat]), [['assigned', 18.562]])
+  assert.deepEqual(t.route, [])
+  const row = (await fleet('store_board')).orders.find((o) => o.id === next)
+  assert.equal(row.rider.id, samId)
+  assert.ok(row.km > 0 && row.km < 5, `${row.km} km`)
+})
