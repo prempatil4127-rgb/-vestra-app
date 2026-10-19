@@ -111,3 +111,24 @@ test('today\'s numbers, and tracking a rider live, for their own store only', as
   assert.equal(row.rider.id, samId)
   assert.ok(row.km > 0 && row.km < 5, `${row.km} km`)
 })
+
+test('the lists behind the numbers, and an order\'s details for the store team', async () => {
+  const today = await fleet('store_orders_today')
+  const lists = {}
+  for (const v of ['delivered', 'undelivered', 'late', 'cancelled_by_customer']) lists[v] = await fleet('store_order_list', { p_view: v })
+  assert.equal(lists.undelivered.length, today.undelivered)
+  assert.equal(lists.cancelled_by_customer.length, today.cancelled_by_customer)
+  assert.equal(lists.delivered.length, today.delivered)
+  await fails(fleet('store_order_list', { p_view: 'everything' }), 'BAD_VIEW')
+  await fails(picker('store_order_list', { p_view: 'late' }), 'NOT_ALLOWED')
+
+  const o = lists.undelivered.find((x) => x.rider === 'Sameer Shaikh') ?? lists.undelivered[0]
+  const d = await fleet('store_order_detail', { p_order: o.id })
+  assert.equal(d.order_no, o.order_no)
+  assert.equal(d.customer.phone, '919811100093')
+  assert.equal(d.items[0].title, 'Liquid Eyeliner')
+  assert.equal(d.subtotal + d.delivery_fee + d.surge_fee - d.discount, d.total)
+  assert.ok(!('otp' in d) && !JSON.stringify(d).includes('"otp"'), 'no delivery code')
+  const [hjw] = await sql(`select id from orders where store_id = $1 limit 1`, [hinjewadi.id])
+  if (hjw) await fails(fleet('store_order_detail', { p_order: hjw.id }), 'ORDER_NOT_FOUND')
+})

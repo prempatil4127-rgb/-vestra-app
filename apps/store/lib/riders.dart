@@ -3,6 +3,7 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:vestra_core/vestra_core.dart';
 
+import 'order_sheets.dart';
 import 'picks.dart';
 
 // The store's riders, for the fleet coordinator (and, to look, assistant managers and the manager). These call the
@@ -54,6 +55,62 @@ class _RidersPageState extends State<RidersPage> {
   bool get _assigns => _fleet || widget.role == 'store_manager';
 
   void _track(String rider) => showDialog<void>(context: context, builder: (_) => _TrackDialog(rider: rider));
+
+  // A list of riders (all, or those online) with their state, order, phone and a track button.
+  void _riderList(String title, List<Json> riders) => showDialog<void>(
+        context: context,
+        builder: (context) => StoreSheet(
+          title: title,
+          subtitle: '${riders.length} rider${riders.length == 1 ? '' : 's'}',
+          child: riders.isEmpty
+              ? const Padding(padding: EdgeInsets.all(32), child: Text('Nobody here right now.', textAlign: TextAlign.center))
+              : ListView.separated(
+                  shrinkWrap: true,
+                  padding: const EdgeInsets.all(16),
+                  itemCount: riders.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 8),
+                  itemBuilder: (context, i) {
+                    final r = riders[i];
+                    final (label, color) = _state(context, r['state'] as String? ?? 'offline');
+                    return Container(
+                      padding: const EdgeInsets.fromLTRB(12, 8, 6, 8),
+                      decoration: BoxDecoration(color: context.colors.bg, borderRadius: BorderRadius.circular(12)),
+                      child: Row(children: [
+                        CircleAvatar(
+                            radius: 16,
+                            backgroundColor: color.withValues(alpha: 0.18),
+                            child: Icon(Icons.two_wheeler_rounded, size: 16, color: color)),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Row(children: [
+                              Flexible(child: Text('${r['name'] ?? 'Rider'}', style: context.text.titleSmall, overflow: TextOverflow.ellipsis)),
+                              const SizedBox(width: 8),
+                              StatusPill(label, color: color),
+                            ]),
+                            Text([
+                              '${r['phone'] ?? ''}',
+                              '${r['done_today'] ?? 0} delivered today',
+                              if (r['vehicle_no'] != null) '${r['vehicle_no']}',
+                            ].where((x) => x.isNotEmpty).join(' · '), style: context.text.bodySmall),
+                          ]),
+                        ),
+                        if (r['order_id'] != null)
+                          TextButton(
+                            onPressed: () => showOrderDetail(context, r['order_id'] as String, onTrack: _track),
+                            child: Text('${r['order_no']}', style: mono(context, weight: FontWeight.w700, color: context.colors.accent)),
+                          ),
+                        IconButton(
+                          tooltip: 'Track',
+                          onPressed: r['lat'] == null ? null : () => _track(r['user_id'] as String),
+                          icon: Icon(Icons.location_on_rounded, color: context.colors.accent),
+                        ),
+                      ]),
+                    );
+                  },
+                ),
+        ),
+      );
 
   @override
   Widget build(BuildContext context) => Live<(Json, Json, Json, Json)>(
@@ -152,7 +209,12 @@ class _RidersPageState extends State<RidersPage> {
                 ]),
                 const SizedBox(height: 8),
                 Wrap(spacing: 12, runSpacing: 4, children: [
-                  if (r['order_no'] != null) fact(Icons.receipt_long_outlined, '${r['order_no']}', c.ink),
+                  if (r['order_no'] != null)
+                    InkWell(
+                      borderRadius: BorderRadius.circular(6),
+                      onTap: r['order_id'] == null ? null : () => showOrderDetail(context, r['order_id'] as String, onTrack: _track),
+                      child: fact(Icons.receipt_long_outlined, '${r['order_no']}', c.accent),
+                    ),
                   fact(Icons.check_circle_outline_rounded, '${r['done_today']} delivered'),
                   if ((r['cash_held'] as num) > 0) fact(Icons.payments_outlined, rupees(r['cash_held'] as num)),
                   if (sk != null && (sk['skips'] as num) > 0)
@@ -243,14 +305,19 @@ class _RidersPageState extends State<RidersPage> {
                 final w = (box.maxWidth - 10 * (perRow - 1)) / perRow;
                 return Wrap(spacing: 10, runSpacing: 10, children: [
                   for (final s in [
-                    (Icons.two_wheeler_rounded, 'Total riders', '${riders.length}', c.ink),
-                    (Icons.wifi_tethering_rounded, 'Online now', '$online', online == 0 ? c.danger : c.ok),
-                    (Icons.task_alt_rounded, 'Delivered today', '${today['delivered']}', c.ok),
-                    (Icons.pending_actions_rounded, 'Not delivered yet', '$notDelivered', notDelivered > 0 ? c.accent : c.muted),
-                    (Icons.timer_off_outlined, 'Running late', '$lateNow', lateNow > 0 ? c.danger : c.muted),
-                    (Icons.cancel_outlined, 'Cancelled by customers', '$byCustomer', byCustomer > 0 ? c.warn : c.muted),
+                    (Icons.two_wheeler_rounded, 'Total riders', '${riders.length}', c.ink, () => _riderList('All riders', riders)),
+                    (Icons.wifi_tethering_rounded, 'Online now', '$online', online == 0 ? c.danger : c.ok,
+                        () => _riderList('Online now', riders.where((r) => !['offline', 'no_signal'].contains(r['state'])).toList())),
+                    (Icons.task_alt_rounded, 'Delivered today', '${today['delivered']}', c.ok,
+                        () => showOrderList(context, 'delivered', onTrack: _track)),
+                    (Icons.pending_actions_rounded, 'Not delivered yet', '$notDelivered', notDelivered > 0 ? c.accent : c.muted,
+                        () => showOrderList(context, 'undelivered', onTrack: _track)),
+                    (Icons.timer_off_outlined, 'Running late', '$lateNow', lateNow > 0 ? c.danger : c.muted,
+                        () => showOrderList(context, 'late', onTrack: _track)),
+                    (Icons.cancel_outlined, 'Cancelled by customers', '$byCustomer', byCustomer > 0 ? c.warn : c.muted,
+                        () => showOrderList(context, 'cancelled_by_customer', onTrack: _track)),
                   ])
-                    SizedBox(width: w, child: _StatCard(icon: s.$1, label: s.$2, value: s.$3, color: s.$4)),
+                    SizedBox(width: w, child: _StatCard(icon: s.$1, label: s.$2, value: s.$3, color: s.$4, onTap: s.$5)),
                 ]);
               }),
               const SizedBox(height: 14),
@@ -284,6 +351,17 @@ class _RidersPageState extends State<RidersPage> {
                 _Alert(
                   color: c.warn,
                   icon: Icons.timer_off_outlined,
+                  onTap: () => showSlaList(context, breached, active, onTrack: _track),
+                  action: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.end, children: [
+                    FilledButton.icon(
+                      style: FilledButton.styleFrom(backgroundColor: c.warn, foregroundColor: Colors.black),
+                      onPressed: () => showSlaList(context, breached, active, onTrack: _track),
+                      icon: const Icon(Icons.list_alt_rounded, size: 18),
+                      label: Text('SLA orders · ${breached.map((s) => s['order_no']).toSet().length}'),
+                    ),
+                    const SizedBox(height: 4),
+                    TextButton(onPressed: () => showOrderList(context, 'late', onTrack: _track), child: Text('Late orders · ${late.length}')),
+                  ]),
                   title: [
                     if (late.isNotEmpty) '${late.length} order${late.length == 1 ? '' : 's'} past the time promised',
                     if (breached.isNotEmpty) '${breached.length} step${breached.length == 1 ? '' : 's'} over the SLA',
@@ -383,40 +461,28 @@ class _RidersPageState extends State<RidersPage> {
               const SizedBox(height: 24),
               SectionLabel('Orders going by rider · ${byRider.length}'),
               const SizedBox(height: 8),
-              TableCard(
-                columns: ['Order', 'Stage', 'Rider', 'Distance', 'Due', if (_assigns) '', 'Track'],
-                empty: 'No orders going by rider right now.',
-                rows: [
-                  for (final o in byRider)
-                    DataRow(cells: [
-                      monoCell(context, o['order_no'] as String, color: isLate(o) ? c.danger : null),
-                      DataCell(Text(humanize(o['status'] as String))),
-                      DataCell(Text(o['rider'] == null
-                          ? 'No rider yet'
-                          : '${o['rider']['name']} · ${humanize(o['rider']['status'] as String).toLowerCase()}')),
-                      monoCell(context, o['km'] == null ? '—' : '${o['km']} km'),
-                      DataCell(Builder(builder: (context) {
-                        final eta = parseTime(o['eta_at']);
-                        if (eta == null) return const Text('—');
-                        final left = eta.difference(DateTime.now()).inSeconds;
-                        return Text(left < 0 ? '${mins(-left)} late' : 'in ${mins(left)}',
-                            style: TextStyle(color: left < 0 ? c.danger : null, fontWeight: left < 0 ? FontWeight.w700 : null));
-                      })),
-                      if (_assigns)
-                        DataCell(['out_for_delivery', 'arrived'].contains(o['status'])
-                            ? const SizedBox.shrink()
-                            : Row(mainAxisSize: MainAxisSize.min, children: [
-                                TextButton(onPressed: () => assign(o), child: Text(o['rider'] == null ? 'Give a rider' : 'Move')),
-                                if (o['rider'] != null) TextButton(onPressed: () => act(o, 'unassign'), child: const Text('Take off')),
-                              ])),
-                      DataCell(IconButton(
-                        tooltip: o['rider'] == null ? 'No rider yet' : 'Track ${o['rider']['name']}',
-                        onPressed: o['rider']?['id'] == null ? null : () => _track(o['rider']['id'] as String),
-                        icon: Icon(Icons.location_on_rounded, color: o['rider'] == null ? c.muted : c.accent),
-                      )),
-                    ]),
-                ],
-              ),
+              if (byRider.isEmpty)
+                Container(
+                  padding: const EdgeInsets.all(24),
+                  decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(16)),
+                  child: Text('No orders going by rider right now.', textAlign: TextAlign.center, style: context.text.bodySmall),
+                ),
+              for (final o in byRider)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: _OrderRow(
+                    order: o,
+                    late: isLate(o),
+                    onOpen: () => showOrderDetail(context, o['id'] as String, onTrack: _track),
+                    onTrack: o['rider']?['id'] == null ? null : () => _track(o['rider']['id'] as String),
+                    actions: !_assigns || ['out_for_delivery', 'arrived'].contains(o['status'])
+                        ? const []
+                        : [
+                            TextButton(onPressed: () => assign(o), child: Text(o['rider'] == null ? 'Give a rider' : 'Move')),
+                            if (o['rider'] != null) TextButton(onPressed: () => act(o, 'unassign'), child: const Text('Take off')),
+                          ],
+                  ),
+                ),
             ],
           );
         },
@@ -436,22 +502,103 @@ class _Count extends StatelessWidget {
       );
 }
 
+/// One order going by rider. The order number (or the row) opens its details; the pin tracks its rider.
+class _OrderRow extends StatelessWidget {
+  const _OrderRow({required this.order, required this.late, required this.onOpen, this.onTrack, this.actions = const []});
+  final Json order;
+  final bool late;
+  final VoidCallback onOpen;
+  final VoidCallback? onTrack;
+  final List<Widget> actions;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final o = order;
+    final rider = o['rider'] == null ? null : asJson(o['rider']);
+    final eta = parseTime(o['eta_at']);
+    final left = eta?.difference(DateTime.now()).inSeconds;
+    final tone = late ? c.danger : c.accent;
+    final no = Text('${o['order_no']}',
+        style: mono(context, size: 15, weight: FontWeight.w800, color: tone)
+            .copyWith(decoration: TextDecoration.underline, decorationColor: tone.withValues(alpha: 0.5)));
+    final stage = StatusPill(humanize(o['status'] as String? ?? ''), color: switch (o['status']) {
+      'packed' => c.warn,
+      'out_for_delivery' || 'arrived' => c.accent,
+      _ => c.muted,
+    });
+    final who = Row(mainAxisSize: MainAxisSize.min, children: [
+      Icon(Icons.two_wheeler_rounded, size: 16, color: rider == null ? c.muted : c.ink),
+      const SizedBox(width: 6),
+      Flexible(
+        child: Text(rider == null ? 'No rider yet' : '${rider['name']} · ${humanize(rider['status'] as String? ?? '').toLowerCase()}',
+            overflow: TextOverflow.ellipsis, style: context.text.bodyMedium?.copyWith(color: rider == null ? c.muted : null)),
+      ),
+    ]);
+    final km = Row(mainAxisSize: MainAxisSize.min, children: [
+      Icon(Icons.route_rounded, size: 16, color: c.drone),
+      const SizedBox(width: 4),
+      Text(o['km'] == null ? '—' : '${o['km']} km', style: mono(context, weight: FontWeight.w700)),
+    ]);
+    final due = Text(left == null ? '—' : (left < 0 ? '${mins(-left)} late' : 'in ${mins(left)}'),
+        style: context.text.bodyMedium?.copyWith(color: (left ?? 0) < 0 ? c.danger : c.ok, fontWeight: FontWeight.w700));
+    final pin = IconButton(
+      tooltip: rider == null ? 'No rider yet' : 'Track ${rider['name']}',
+      onPressed: onTrack,
+      icon: Icon(Icons.location_on_rounded, color: onTrack == null ? c.line : c.accent),
+    );
+    return Material(
+      color: c.surface,
+      borderRadius: BorderRadius.circular(14),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onOpen,
+        child: Container(
+          decoration: BoxDecoration(border: Border(left: BorderSide(color: late ? c.danger : c.line, width: 3))),
+          padding: const EdgeInsets.fromLTRB(14, 8, 6, 8),
+          child: LayoutBuilder(builder: (context, box) {
+            if (box.maxWidth >= 780) {
+              return Row(children: [
+                SizedBox(width: 120, child: Align(alignment: Alignment.centerLeft, child: no)),
+                SizedBox(width: 150, child: Align(alignment: Alignment.centerLeft, child: stage)),
+                Expanded(child: who),
+                SizedBox(width: 90, child: km),
+                SizedBox(width: 120, child: due),
+                ...actions,
+                pin,
+              ]);
+            }
+            return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [no, const SizedBox(width: 10), stage, const Spacer(), pin]),
+              Wrap(spacing: 16, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [who, km, due]),
+              if (actions.isNotEmpty) Wrap(children: actions),
+            ]);
+          }),
+        ),
+      ),
+    );
+  }
+}
+
 class _StatCard extends StatelessWidget {
-  const _StatCard({required this.icon, required this.label, required this.value, required this.color});
+  const _StatCard({required this.icon, required this.label, required this.value, required this.color, this.onTap});
   final IconData icon;
   final String label;
   final String value;
   final Color color;
+  final VoidCallback? onTap;
 
   @override
-  Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: context.colors.surface,
-          borderRadius: BorderRadius.circular(16),
-          border: Border(left: BorderSide(color: color, width: 4)),
-        ),
-        child: Row(children: [
+  Widget build(BuildContext context) => Material(
+        color: context.colors.surface,
+        borderRadius: BorderRadius.circular(16),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(border: Border(left: BorderSide(color: color, width: 4))),
+            child: Row(children: [
           Container(
             width: 38,
             height: 38,
@@ -465,38 +612,50 @@ class _StatCard extends StatelessWidget {
               Text(label, style: context.text.bodySmall, maxLines: 1, overflow: TextOverflow.ellipsis),
             ]),
           ),
-        ]),
+          if (onTap != null) Icon(Icons.arrow_outward_rounded, size: 16, color: context.colors.muted),
+            ]),
+          ),
+        ),
       );
 }
 
 class _Alert extends StatelessWidget {
-  const _Alert({required this.color, required this.icon, required this.title, required this.lines, this.action});
+  const _Alert({required this.color, required this.icon, required this.title, required this.lines, this.action, this.onTap});
   final Color color;
   final IconData icon;
   final String title;
   final List<String> lines;
   final Widget? action;
+  final VoidCallback? onTap;
 
   @override
-  Widget build(BuildContext context) => Container(
-        margin: const EdgeInsets.only(bottom: 8),
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Material(
           color: color.withValues(alpha: 0.1),
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: color.withValues(alpha: 0.6)),
-        ),
-        child: Row(children: [
-          Icon(icon, color: color),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(title, style: context.text.titleSmall),
-              for (final l in lines) Text(l, style: context.text.bodySmall),
-            ]),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+            side: BorderSide(color: color.withValues(alpha: 0.6)),
           ),
-          ?action,
-        ]),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Row(children: [
+                Icon(icon, color: color),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(title, style: context.text.titleSmall),
+                    for (final l in lines) Text(l, style: context.text.bodySmall),
+                  ]),
+                ),
+                if (action != null) ...[const SizedBox(width: 10), action!],
+              ]),
+            ),
+          ),
+        ),
       );
 }
 
