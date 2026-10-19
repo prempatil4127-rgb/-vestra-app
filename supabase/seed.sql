@@ -179,6 +179,9 @@ where sku_id = (select s.id from skus s join products p on p.id = s.product_id
                 where p.title = 'Satin Slip Dress' and s.size = 'XS')
   and store_id = (select id from stores where code = 'PNQ-BAN-01');
 
+-- Stock starts on its shelves (shelves come from the bin codes), not waiting to be put away.
+select public._shelve_received();
+
 -- Placeholder photos from Unsplash (free to use). Brands upload their own in the console.
 insert into product_images (product_id, file_path)
 select p.id, 'https://images.unsplash.com/' || x.photo || '?w=800&h=1000&fit=crop&auto=format&q=75'

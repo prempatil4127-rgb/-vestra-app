@@ -1,0 +1,465 @@
+import 'package:flutter/material.dart';
+import 'package:qr_flutter/qr_flutter.dart';
+import 'package:vestra_core/vestra_core.dart';
+import 'package:vestra_scan/vestra_scan.dart';
+
+// Receiving, shelves and returns. Received and returned pieces land in RECEIVING; putting them away moves them onto a
+// shelf. The server keeps every location adding up to the store's stock.
+// Receiving and returns are copied from the partner app's store mode, which goes when Store Console replaces it.
+
+String _what(Json i) => '${i['title']} · ${i['size'] == 'Free' ? '' : '${i['size']} · '}${i['colour']}';
+
+/// Asks for a shelf and how many pieces: for put-away and moves.
+Future<(String, int)?> _askShelf(BuildContext context, String title, {String shelf = '', required int max}) {
+  final code = TextEditingController(text: shelf);
+  final qty = TextEditingController(text: '$max');
+  return showDialog<(String, int)>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: Text(title),
+      content: SizedBox(
+        width: 360,
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(
+            controller: code,
+            autofocus: shelf.isEmpty,
+            textCapitalization: TextCapitalization.characters,
+            decoration: const InputDecoration(labelText: 'Shelf', hintText: 'Scan or type, like A-03-2'),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: qty,
+            keyboardType: TextInputType.number,
+            decoration: InputDecoration(labelText: 'Pieces (up to $max)'),
+          ),
+        ]),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        FilledButton(
+          onPressed: () {
+            final n = int.tryParse(qty.text.trim());
+            if (code.text.trim().isEmpty || n == null || n <= 0 || n > max) return;
+            Navigator.pop(context, (code.text.trim().toUpperCase(), n));
+          },
+          child: const Text('Done'),
+        ),
+      ],
+    ),
+  );
+}
+
+int _at(Json item, String code) =>
+    asList(item['locations']).map(asJson).where((l) => l['code'] == code).fold(0, (n, l) => n + (l['qty'] as num).toInt());
+
+Future<void> _putAway(BuildContext context, Json item, Future<void> Function() reload) async {
+  final r = await _askShelf(context, 'Put away ${_what(item)}', shelf: item['pick_face'] as String? ?? '', max: _at(item, 'RECEIVING'));
+  if (r == null || !context.mounted) return;
+  await attempt(context, () => api('store_putaway', {'p_sku': item['sku_id'], 'p_shelf': r.$1, 'p_qty': r.$2}));
+  await reload();
+}
+
+/// One item: where its pieces are, and what can be done with them.
+class _ItemCard extends StatelessWidget {
+  const _ItemCard({required this.item, required this.reload, required this.manager});
+  final Json item;
+  final Future<void> Function() reload;
+  final bool manager;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final locations = asList(item['locations']).map(asJson).toList();
+    final waiting = _at(item, 'RECEIVING');
+    final shelves = locations.where((l) => l['kind'] == 'shelf' && (l['qty'] as num) > 0).toList();
+
+    Future<void> move() async {
+      final from = shelves.length == 1 && waiting == 0
+          ? shelves.first['code'] as String
+          : await showDialog<String>(
+              context: context,
+              builder: (context) => SimpleDialog(title: const Text('Move from'), children: [
+                for (final l in locations.where((l) => l['kind'] != 'packed' && (l['qty'] as num) > 0))
+                  SimpleDialogOption(onPressed: () => Navigator.pop(context, l['code']), child: Text('${l['code']} · ${l['qty']}')),
+              ]),
+            );
+      if (from == null || !context.mounted) return;
+      final to = await _askShelf(context, 'Move from $from to', max: _at(item, from));
+      if (to == null || !context.mounted) return;
+      await attempt(context, () => api('store_move_stock', {'p_sku': item['sku_id'], 'p_from': from, 'p_to': to.$1, 'p_qty': to.$2}));
+      await reload();
+    }
+
+    Future<void> pickFace() async {
+      final code = await askText(context, 'Pick ${_what(item)} from', initial: item['pick_face'] as String? ?? '');
+      if (code == null || code.trim().isEmpty || !context.mounted) return;
+      await attempt(context, () => api('store_set_pick_face', {'p_sku': item['sku_id'], 'p_shelf': code}));
+      await reload();
+    }
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(14)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          SizedBox(width: 30, height: 38, child: ProductSwatch(hex: item['colour_hex'] as String?, radius: 6)),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(_what(item), style: context.text.titleSmall),
+              Text('${item['brand']} · ${item['sku_code']} · ${item['on_hand']} in store, ${item['available']} free to sell',
+                  style: context.text.bodySmall),
+            ]),
+          ),
+        ]),
+        const SizedBox(height: 8),
+        Wrap(spacing: 6, runSpacing: 6, children: [
+          for (final l in locations)
+            Chip(
+              visualDensity: VisualDensity.compact,
+              avatar: l['flagged'] == true
+                  ? Icon(Icons.search_off_rounded, size: 16, color: c.warn)
+                  : l['code'] == item['pick_face']
+                      ? Icon(Icons.star_rounded, size: 16, color: c.accent)
+                      : null,
+              label: Text('${humanize(l['kind'] == 'shelf' ? l['code'] as String : (l['code'] as String).toLowerCase())} · ${l['qty']}',
+                  style: mono(context, size: 12)),
+            ),
+        ]),
+        Wrap(spacing: 4, children: [
+          if (waiting > 0) TextButton.icon(onPressed: () => _putAway(context, item, reload), icon: const Icon(Icons.move_to_inbox_rounded), label: Text('Put away $waiting')),
+          if (shelves.isNotEmpty || waiting > 0) TextButton.icon(onPressed: move, icon: const Icon(Icons.swap_horiz_rounded), label: const Text('Move')),
+          if (manager) TextButton.icon(onPressed: pickFace, icon: const Icon(Icons.star_outline_rounded), label: const Text('Pick from')),
+        ]),
+      ]),
+    );
+  }
+}
+
+// Receiving --------------------------------------------------------------------------------------------------------
+
+/// Brand shipments due at the store, and received pieces waiting to be put away.
+class ReceivingPage extends StatelessWidget {
+  const ReceivingPage({super.key, required this.manager});
+  final bool manager;
+
+  @override
+  Widget build(BuildContext context) => Live<(List<Json>, List<Json>)>(
+        every: const Duration(seconds: 30),
+        load: () async => (
+          asList(await api('store_pending_shipments')).map(asJson).toList(),
+          asList(await api('store_stock', {'p_view': 'put_away'})).map(asJson).toList(),
+        ),
+        builder: (context, data, reload) {
+          final (shipments, waiting) = data;
+          return PageFrame(
+            title: 'Receiving',
+            subtitle: 'Receive brand shipments, then put each item away on a shelf',
+            children: [
+              const SectionLabel('Shipments due'),
+              const SizedBox(height: 8),
+              if (shipments.isEmpty) Text('No shipments due. Brands\' shipments show here when they\'re sent.', style: context.text.bodySmall),
+              for (final s in shipments)
+                Card(
+                  margin: const EdgeInsets.only(bottom: 8),
+                  child: ListTile(
+                    leading: const Icon(Icons.local_shipping_outlined),
+                    title: Text(s['brand'] as String, style: context.text.titleSmall),
+                    subtitle: Text('${asList(s['items']).fold<num>(0, (n, i) => n + (i['qty_expected'] as num))} pieces · '
+                        '${s['expected_at'] == null ? 'arriving soon' : 'expected ${s['expected_at']}'}'),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () async {
+                      await Navigator.push(context, MaterialPageRoute(builder: (_) => _ReceiveScreen(shipment: s)));
+                      await reload();
+                    },
+                  ),
+                ),
+              const SizedBox(height: 20),
+              SectionLabel('To put away · ${waiting.fold<int>(0, (n, i) => n + _at(i, 'RECEIVING'))} pieces'),
+              const SizedBox(height: 8),
+              if (waiting.isEmpty) Text('Nothing waiting. Received and returned pieces show here.', style: context.text.bodySmall),
+              for (final i in waiting) _ItemCard(item: i, reload: reload, manager: manager),
+            ],
+          );
+        },
+      );
+}
+
+class _ReceiveScreen extends StatefulWidget {
+  const _ReceiveScreen({required this.shipment});
+  final Json shipment;
+
+  @override
+  State<_ReceiveScreen> createState() => _ReceiveScreenState();
+}
+
+class _ReceiveScreenState extends State<_ReceiveScreen> {
+  late final _items = asList(widget.shipment['items']);
+  late final Map<String, int> _got = {for (final i in _items) i['sku_id'] as String: 0};
+  final Map<String, int> _damaged = {};
+  String? _message;
+
+  void _scan(String code) {
+    final hit = _items.where((i) => code.toUpperCase() == (i['barcode'] as String?)?.toUpperCase() || code.toUpperCase() == (i['sku_code'] as String).toUpperCase());
+    setState(() {
+      if (hit.isEmpty) {
+        _message = '$code isn\'t on this shipment. Keep it aside and tell the brand.';
+      } else {
+        final id = hit.first['sku_id'] as String;
+        _got[id] = _got[id]! + 1;
+        _message = '${hit.first['title']} · ${hit.first['size']} (${_got[id]}/${hit.first['qty_expected']})';
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Scaffold(
+      appBar: AppBar(title: Text('Receive · ${widget.shipment['brand']}')),
+      body: ListView(padding: const EdgeInsets.all(16), children: [
+        ScanField(hint: 'Scan each piece as you unpack', onScan: _scan),
+        if (_message != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(_message!, style: context.text.bodyMedium)),
+        const SizedBox(height: 12),
+        for (final i in _items)
+          Container(
+            margin: const EdgeInsets.only(bottom: 8),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(14)),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('${i['title']} · ${i['size']} · ${i['colour']}', style: context.text.titleSmall),
+              Text('${i['sku_code']} · expected ${i['qty_expected']}', style: context.text.bodySmall),
+              Row(children: [
+                Text('Received', style: context.text.bodySmall),
+                IconButton(icon: const Icon(Icons.remove_rounded), onPressed: () => setState(() => _got[i['sku_id'] as String] = (_got[i['sku_id']]! - 1).clamp(0, 999))),
+                Text('${_got[i['sku_id']]}', style: mono(context, weight: FontWeight.w700, color: _got[i['sku_id']] == i['qty_expected'] ? c.ok : c.ink)),
+                IconButton(icon: const Icon(Icons.add_rounded), onPressed: () => setState(() => _got[i['sku_id'] as String] = _got[i['sku_id']]! + 1)),
+                const Spacer(),
+                Text('Damaged', style: context.text.bodySmall),
+                IconButton(icon: const Icon(Icons.remove_rounded), onPressed: () => setState(() => _damaged[i['sku_id'] as String] = ((_damaged[i['sku_id']] ?? 0) - 1).clamp(0, 999))),
+                Text('${_damaged[i['sku_id']] ?? 0}', style: mono(context, weight: FontWeight.w700, color: (_damaged[i['sku_id']] ?? 0) > 0 ? c.danger : c.ink)),
+                IconButton(icon: const Icon(Icons.add_rounded), onPressed: () => setState(() => _damaged[i['sku_id'] as String] = (_damaged[i['sku_id']] ?? 0) + 1)),
+              ]),
+            ]),
+          ),
+        const SizedBox(height: 8),
+        TextButton(
+          onPressed: () => setState(() {
+            for (final i in _items) {
+              _got[i['sku_id'] as String] = (i['qty_expected'] as num).toInt();
+            }
+          }),
+          child: const Text('Everything arrived as expected'),
+        ),
+        BusyButton(
+          onPressed: () async {
+            final r = asJson(await api('store_receive_shipment', {
+              'p_shipment': widget.shipment['id'],
+              'p_items': [for (final i in _items) {'sku_id': i['sku_id'], 'received': _got[i['sku_id']], 'damaged': _damaged[i['sku_id']] ?? 0}],
+            }));
+            if (!context.mounted) return;
+            showNote(context, '${r['received']} pieces received. Put them away next.');
+            Navigator.pop(context);
+          },
+          child: const Text('Receive'),
+        ),
+      ]),
+    );
+  }
+}
+
+// Shelves & stock --------------------------------------------------------------------------------------------------
+
+const _views = {'put_away': 'To put away', 'flagged': 'Not on shelf', 'low': 'Running low'};
+
+/// Find an item (or a shelf's items) and see where its pieces are; the store's shelves and their labels.
+class ShelvesPage extends StatefulWidget {
+  const ShelvesPage({super.key, required this.manager});
+  final bool manager;
+
+  @override
+  State<ShelvesPage> createState() => _ShelvesPageState();
+}
+
+class _ShelvesPageState extends State<ShelvesPage> {
+  String? _query;
+  String? _view = 'flagged';
+
+  void _show(String? query, String? view) => setState(() {
+        _query = query;
+        _view = view;
+      });
+
+  Future<void> _addShelves(Future<void> Function() reload) async {
+    final text = await askText(context, 'Add shelves', hint: 'Shelf codes, one per line or comma separated: A-01-1, A-01-2', multiline: true);
+    final codes = (text ?? '').split(RegExp(r'[\s,]+')).where((s) => s.isNotEmpty).toList();
+    if (codes.isEmpty || !mounted) return;
+    final r = await attempt(context, () async => asJson(await api('store_add_shelves', {'p_codes': codes})));
+    if (r != null && mounted) showNote(context, '${r['added']} shelves added.');
+    await reload();
+  }
+
+  void _label(Json shelf, Future<void> Function() reload) => showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            Container(
+              color: Colors.white,
+              padding: const EdgeInsets.all(12),
+              child: QrImageView(data: shelf['code'] as String, size: 180),
+            ),
+            const SizedBox(height: 8),
+            Text(shelf['code'] as String, style: mono(context, size: 28, weight: FontWeight.w800)),
+            Text('${shelf['items']} items · ${shelf['pieces']} pieces', style: context.text.bodySmall),
+          ]),
+          actions: [
+            if (widget.manager && shelf['kind'] == 'shelf' && shelf['pieces'] == 0)
+              TextButton(
+                onPressed: () async {
+                  Navigator.pop(context);
+                  await attempt(context, () => api('store_retire_shelf', {'p_code': shelf['code']}));
+                  await reload();
+                },
+                child: const Text('Retire shelf'),
+              ),
+            TextButton(
+              onPressed: () {
+                Navigator.pop(context);
+                _show(shelf['code'] as String, null);
+              },
+              child: const Text('See items'),
+            ),
+          ],
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) => Live<(List<Json>, List<Json>)>(
+        key: ValueKey('$_query|$_view'),
+        every: const Duration(seconds: 30),
+        load: () async => (
+          asList(await api('store_shelves')).map(asJson).toList(),
+          _query == null && _view == null ? <Json>[] : asList(await api('store_stock', {'p_query': _query, 'p_view': _view})).map(asJson).toList(),
+        ),
+        builder: (context, data, reload) {
+          final (shelves, items) = data;
+          final c = context.colors;
+          return PageFrame(
+            title: 'Shelves & stock',
+            subtitle: '${shelves.where((s) => s['kind'] == 'shelf').length} shelves · '
+                '${shelves.fold<num>(0, (n, s) => n + (s['pieces'] as num))} pieces in store',
+            actions: [
+              if (widget.manager) OutlinedButton.icon(onPressed: () => _addShelves(reload), icon: const Icon(Icons.add_rounded), label: const Text('Add shelves')),
+            ],
+            children: [
+              ScanField(hint: 'Scan or type an item, SKU or shelf code', onScan: (code) => _show(code, null)),
+              const SizedBox(height: 10),
+              Wrap(spacing: 6, runSpacing: 6, children: [
+                for (final v in _views.entries)
+                  ChoiceChip(label: Text(v.value), selected: _view == v.key, onSelected: (_) => _show(null, v.key)),
+                if (_query != null) InputChip(label: Text(_query!), onDeleted: () => setState(() => _query = null)),
+              ]),
+              const SizedBox(height: 12),
+              if (_query == null && _view == null) Text('Scan an item or a shelf to see where things are.', style: context.text.bodySmall),
+              if ((_query != null || _view != null) && items.isEmpty) Text('Nothing here.', style: context.text.bodySmall),
+              for (final i in items) _ItemCard(item: i, reload: reload, manager: widget.manager),
+              const SizedBox(height: 20),
+              const SectionLabel('Shelves · tap one for its label'),
+              const SizedBox(height: 8),
+              Wrap(spacing: 6, runSpacing: 6, children: [
+                for (final s in shelves)
+                  ActionChip(
+                    avatar: (s['flagged'] as num) > 0 ? Icon(Icons.search_off_rounded, size: 16, color: c.warn) : null,
+                    label: Text('${s['code']} · ${s['pieces']}', style: mono(context, size: 12)),
+                    onPressed: () => _label(s, reload),
+                  ),
+              ]),
+            ],
+          );
+        },
+      );
+}
+
+// Returns ----------------------------------------------------------------------------------------------------------
+
+const _grades = {'resell': 'Resell', 'refresh': 'Steam & resell', 'back_to_brand': 'Back to brand', 'write_off': 'Write off'};
+
+/// Pieces back from try-on or after delivery: grade each; resellable ones go to RECEIVING to put away.
+class ReturnsPage extends StatelessWidget {
+  const ReturnsPage({super.key});
+
+  @override
+  Widget build(BuildContext context) => Live<List<Json>>(
+        every: const Duration(seconds: 15),
+        load: () async => asList(await api('store_pending_returns')).map(asJson).toList(),
+        builder: (context, returns, reload) => PageFrame(
+          title: 'Returns',
+          subtitle: 'Check and grade each piece; good ones go to Receiving to put away',
+          children: [
+            if (returns.isEmpty) Text('No returns waiting. Pieces back from riders show here.', style: context.text.bodySmall),
+            for (final r in returns) _ReturnCard(ret: r, reload: reload),
+          ],
+        ),
+      );
+}
+
+class _ReturnCard extends StatefulWidget {
+  const _ReturnCard({required this.ret, required this.reload});
+  final Json ret;
+  final Future<void> Function() reload;
+
+  @override
+  State<_ReturnCard> createState() => _ReturnCardState();
+}
+
+class _ReturnCardState extends State<_ReturnCard> {
+  final Map<String, String> _grade = {};
+
+  @override
+  Widget build(BuildContext context) {
+    final r = widget.ret;
+    final items = asList(r['items']);
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(children: [
+            Text(r['order_no'] as String, style: mono(context, size: 16, weight: FontWeight.w700)),
+            const SizedBox(width: 8),
+            StatusPill(r['kind'] == 'at_door' ? 'From try-on' : 'Customer return', color: context.colors.accent),
+          ]),
+          Text(r['reason'] as String, style: context.text.bodySmall),
+          for (final i in items) ...[
+            const SizedBox(height: 10),
+            Text('${i['title']} · ${i['size']} · ${i['colour']} × ${i['qty']}', style: context.text.titleSmall),
+            const SizedBox(height: 6),
+            Wrap(spacing: 6, runSpacing: 6, children: [
+              for (final g in _grades.entries)
+                ChoiceChip(label: Text(g.value), selected: _grade[i['id']] == g.key, onSelected: (_) => setState(() => _grade[i['id'] as String] = g.key)),
+            ]),
+          ],
+          const SizedBox(height: 12),
+          BusyButton(
+            onPressed: _grade.length < items.length
+                ? null
+                : () async {
+                    final res = asJson(await api('store_receive_return', {
+                      'p_return': r['id'],
+                      'p_grades': [for (final e in _grade.entries) {'return_item_id': e.key, 'grade': e.value}],
+                    }));
+                    if (context.mounted) {
+                      showNote(context, r['kind'] == 'after_delivery'
+                          ? 'Refund of ${rupees(res['refund'] as num)} started. Put good pieces away from Receiving.'
+                          : 'Done. Put good pieces away from Receiving.');
+                    }
+                    await widget.reload();
+                  },
+            child: Text(_grade.length < items.length ? 'Grade every piece' : 'Done'),
+          ),
+        ]),
+      ),
+    );
+  }
+}

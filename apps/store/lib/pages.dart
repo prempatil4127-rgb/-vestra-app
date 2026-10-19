@@ -3,6 +3,7 @@ import 'package:vestra_core/vestra_core.dart';
 
 import 'board.dart';
 import 'picks.dart';
+import 'stock.dart';
 
 // Store Console's menu. Each role sees only its own pages (the plan's "what each role can do"); the server checks the
 // role again on every call. Pages still to come say which phase brings them.
@@ -52,11 +53,14 @@ const List<_Entry> _menu = [
 ];
 
 // Pages that are built so far.
-final _built = <String, Widget Function()>{
-  'My picks': () => const MyPicksPage(),
-  'Live board': () => const BoardPage(),
-  'Orders': () => const OrdersPage(),
-  'Pickers': () => const PickersPage(),
+final _built = <String, Widget Function(bool manager)>{
+  'My picks': (_) => const MyPicksPage(),
+  'Live board': (_) => const BoardPage(),
+  'Orders': (_) => const OrdersPage(),
+  'Pickers': (_) => const PickersPage(),
+  'Receiving': (manager) => ReceivingPage(manager: manager),
+  'Shelves & stock': (manager) => ShelvesPage(manager: manager),
+  'Returns': (_) => const ReturnsPage(),
 };
 
 List<ConsolePage> storePages(Json me) {
@@ -64,7 +68,7 @@ List<ConsolePage> storePages(Json me) {
   final mine = _menu.where((e) => e.$4.contains(role)).toList();
   return [
     ConsolePage('Home', Icons.home_outlined, (_) => _Home(me: me, pages: mine)),
-    for (final e in mine) ConsolePage(e.$1, e.$2, (_) => _built[e.$1]?.call() ?? _ComingSoon(entry: e), group: e.$3),
+    for (final e in mine) ConsolePage(e.$1, e.$2, (_) => _built[e.$1]?.call(role == _manager) ?? _ComingSoon(entry: e), group: e.$3),
   ];
 }
 

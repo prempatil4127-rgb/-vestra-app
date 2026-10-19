@@ -248,6 +248,16 @@ class _PickScreenState extends State<PickScreen> {
                           Text(picking ? '${_count(i)}/${i['qty']}' : '×${i['qty']}',
                               style: mono(context, size: 16, weight: FontWeight.w800,
                                   color: picking && _count(i) == i['qty'] ? c.ok : null)),
+                          if (picking && i['bin_code'] != null && _count(i) < (i['qty'] as num))
+                            IconButton(
+                              tooltip: 'Not on this shelf',
+                              icon: Icon(Icons.search_off_rounded, color: c.warn),
+                              onPressed: () async {
+                                await attempt(context, () => api('picker_not_on_shelf',
+                                    {'p_order': o['id'], 'p_sku': i['sku_id'], 'p_shelf': i['bin_code']}));
+                                await reload();
+                              },
+                            ),
                         ]),
                       ),
                     if (picking) ...[
