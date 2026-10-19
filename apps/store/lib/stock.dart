@@ -9,8 +9,9 @@ import 'package:vestra_scan/vestra_scan.dart';
 
 String _what(Json i) => '${i['title']} · ${i['size'] == 'Free' ? '' : '${i['size']} · '}${i['colour']}';
 
-/// Asks for a shelf and how many pieces: for put-away and moves.
-Future<(String, int)?> _askShelf(BuildContext context, String title, {String shelf = '', required int max}) {
+/// Asks for a shelf and how many pieces: for put-away and moves. With [target] (the bin the planogram picked) it shows
+/// that bin and asks the person to scan its label there.
+Future<(String, int)?> _askShelf(BuildContext context, String title, {String shelf = '', required int max, String? target}) {
   final code = TextEditingController(text: shelf);
   final qty = TextEditingController(text: '$max');
   return showDialog<(String, int)>(
@@ -19,12 +20,27 @@ Future<(String, int)?> _askShelf(BuildContext context, String title, {String she
       title: Text(title),
       content: SizedBox(
         width: 360,
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          if (target != null) ...[
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(color: context.colors.accent.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(12)),
+              child: Column(children: [
+                Text('Put it on', style: context.text.bodySmall),
+                const SizedBox(height: 4),
+                Text(target, style: mono(context, size: 26, weight: FontWeight.w800, color: context.colors.accent)),
+                const SizedBox(height: 4),
+                Text('The planogram picked this bin. Go there and scan its label.', textAlign: TextAlign.center,
+                    style: context.text.bodySmall),
+              ]),
+            ),
+            const SizedBox(height: 12),
+          ],
           TextField(
             controller: code,
             autofocus: shelf.isEmpty,
             textCapitalization: TextCapitalization.characters,
-            decoration: const InputDecoration(labelText: 'Shelf', hintText: 'Scan or type, like A-03-2'),
+            decoration: InputDecoration(labelText: target == null ? 'Shelf' : 'Bin label', hintText: target == null ? 'Scan or type, like A-03-2' : 'Scan $target'),
           ),
           const SizedBox(height: 12),
           TextField(
@@ -53,7 +69,17 @@ int _at(Json item, String code) =>
     asList(item['locations']).map(asJson).where((l) => l['code'] == code).fold(0, (n, l) => n + (l['qty'] as num).toInt());
 
 Future<void> _putAway(BuildContext context, Json item, Future<void> Function() reload) async {
-  final r = await _askShelf(context, 'Put away ${_what(item)}', shelf: item['pick_face'] as String? ?? '', max: _at(item, 'RECEIVING'));
+  final target = item['putaway_to'] as String?;
+  if (target == 'NONE') {
+    showNote(context, 'The planogram has no free bin for ${item['category'] ?? 'this category'} yet. Ask your Vestra lead.');
+    return;
+  }
+  final waiting = _at(item, 'RECEIVING');
+  final room = (item['putaway_room'] as num?)?.toInt();
+  final r = await _askShelf(context, 'Put away ${_what(item)}',
+      shelf: target == null ? item['pick_face'] as String? ?? '' : '',
+      max: target == null || room == null ? waiting : (room < waiting ? room : waiting),
+      target: target);
   if (r == null || !context.mounted) return;
   await attempt(context, () => api('store_putaway', {'p_sku': item['sku_id'], 'p_shelf': r.$1, 'p_qty': r.$2}));
   await reload();
@@ -128,7 +154,16 @@ class _ItemCard extends StatelessWidget {
             ),
         ]),
         Wrap(spacing: 4, children: [
-          if (waiting > 0) TextButton.icon(onPressed: () => _putAway(context, item, reload), icon: const Icon(Icons.move_to_inbox_rounded), label: Text('Put away $waiting')),
+          if (waiting > 0)
+            TextButton.icon(
+              onPressed: () => _putAway(context, item, reload),
+              icon: const Icon(Icons.move_to_inbox_rounded),
+              label: Text(switch (item['putaway_to']) {
+                null => 'Put away $waiting',
+                'NONE' => 'Put away $waiting · no bin yet',
+                final to => 'Put away $waiting → $to',
+              }),
+            ),
           if (shelves.isNotEmpty || waiting > 0) TextButton.icon(onPressed: move, icon: const Icon(Icons.swap_horiz_rounded), label: const Text('Move')),
           if (manager) TextButton.icon(onPressed: pickFace, icon: const Icon(Icons.star_outline_rounded), label: const Text('Pick from')),
         ]),
