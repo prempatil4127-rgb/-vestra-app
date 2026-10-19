@@ -199,6 +199,8 @@ class OrderTimeline extends StatelessWidget {
       'rider_offered' => 'Offered to a rider',
       'rider_passed' => data['reason'] == 'expired' ? 'Rider didn\'t answer in time' : 'Rider declined',
       'rider_assigned' => 'Rider assigned',
+      'picker_assigned' => 'Picker: ${data['name'] ?? 'assigned'}',
+      'picker_released' => 'Back in the picking queue',
       'ops_override' => 'Ops: ${_overrides[data['action']] ?? humanize(data['action'] as String?)} · "${data['reason']}"',
       'mode_changed' => 'Switched to ${humanize(data['to'] as String?)} delivery',
       'sla_breach' => 'Over the limit: ${slaSteps[data['step']] ?? humanize(data['step'] as String?)}',

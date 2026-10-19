@@ -628,7 +628,7 @@ packages:
     source: hosted
     version: "2.1.0"
   mobile_scanner:
-    dependency: "direct main"
+    dependency: transitive
     description:
       name: mobile_scanner
       sha256: "5a51ea79f0cf8293f616a5d08baae185b59b5e6bb24df01f2a63037ade0bade0"
@@ -1047,6 +1047,13 @@ packages:
       relative: true
     source: path
     version: "0.1.0"
+  vestra_scan:
+    dependency: "direct main"
+    description:
+      path: "../../packages/vestra_scan"
+      relative: true
+    source: path
+    version: "1.0.0"
   web:
     dependency: transitive
     description:

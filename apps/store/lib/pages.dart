@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:vestra_core/vestra_core.dart';
 
+import 'board.dart';
+import 'picks.dart';
+
 // Store Console's menu. Each role sees only its own pages (the plan's "what each role can do"); the server checks the
-// role again on every call. Phase 0 builds the frame: pages still to come say which phase brings them.
+// role again on every call. Pages still to come say which phase brings them.
 
 const _picker = 'store_staff';
 const _assistant = 'assistant_store_manager';
@@ -48,12 +51,20 @@ const List<_Entry> _menu = [
       'Add and remove pickers, assistant managers and fleet coordinators within your store\'s seats.'),
 ];
 
+// Pages that are built so far.
+final _built = <String, Widget Function()>{
+  'My picks': () => const MyPicksPage(),
+  'Live board': () => const BoardPage(),
+  'Orders': () => const OrdersPage(),
+  'Pickers': () => const PickersPage(),
+};
+
 List<ConsolePage> storePages(Json me) {
   final role = me['role'] as String;
   final mine = _menu.where((e) => e.$4.contains(role)).toList();
   return [
     ConsolePage('Home', Icons.home_outlined, (_) => _Home(me: me, pages: mine)),
-    for (final e in mine) ConsolePage(e.$1, e.$2, (_) => _ComingSoon(entry: e), group: e.$3),
+    for (final e in mine) ConsolePage(e.$1, e.$2, (_) => _built[e.$1]?.call() ?? _ComingSoon(entry: e), group: e.$3),
   ];
 }
 
@@ -94,7 +105,7 @@ class _Home extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 8),
-                StatusPill('Phase ${e.$5}', color: c.muted),
+                if (!_built.containsKey(e.$1)) StatusPill('Phase ${e.$5}', color: c.muted),
               ],
             ),
           ),

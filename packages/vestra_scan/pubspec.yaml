@@ -1,0 +1,17 @@
+name: vestra_scan
+description: "Barcode and QR input for the Vestra staff apps (partner, store console): a scanner-friendly text field plus the phone camera."
+publish_to: none
+version: 1.0.0
+
+environment:
+  sdk: ^3.13.5
+
+dependencies:
+  flutter:
+    sdk: flutter
+  mobile_scanner: ^7.4.2
+  vestra_core:
+    path: ../vestra_core
+
+dev_dependencies:
+  flutter_lints: ^6.0.0

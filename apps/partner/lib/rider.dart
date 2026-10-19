@@ -9,7 +9,7 @@ import 'package:vestra_core/vestra_core.dart';
 import 'kyc.dart';
 import 'rider_flow.dart';
 import 'rider_ops.dart';
-import 'scan.dart';
+import 'package:vestra_scan/vestra_scan.dart';
 
 Future<Json> _jobs() async => asJson(await api('rider_jobs'));
 

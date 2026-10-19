@@ -9,8 +9,11 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  qr_flutter: ^4.1.0
   vestra_core:
     path: ../../packages/vestra_core
+  vestra_scan:
+    path: ../../packages/vestra_scan
 
 dev_dependencies:
   flutter_lints: ^6.0.0

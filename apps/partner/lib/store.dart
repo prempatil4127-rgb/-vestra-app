@@ -6,7 +6,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 import 'package:vestra_core/vestra_core.dart';
 
 import 'main.dart';
-import 'scan.dart';
+import 'package:vestra_scan/vestra_scan.dart';
 
 class StoreHome extends StatefulWidget {
   const StoreHome({super.key, required this.me});
