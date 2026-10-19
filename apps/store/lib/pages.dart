@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:vestra_core/vestra_core.dart';
 
 import 'board.dart';
+import 'counts.dart';
 import 'picks.dart';
 import 'stock.dart';
 
@@ -61,6 +62,7 @@ final _built = <String, Widget Function(bool manager)>{
   'Receiving': (manager) => ReceivingPage(manager: manager),
   'Shelves & stock': (manager) => ShelvesPage(manager: manager),
   'Returns': (_) => const ReturnsPage(),
+  'Cycle counts': (_) => const CountsPage(),
 };
 
 List<ConsolePage> storePages(Json me) {
