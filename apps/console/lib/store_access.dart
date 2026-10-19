@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:vestra_core/vestra_core.dart';
 
+import 'riders.dart' show editLoadRules;
 
-// Store access: who can use Store Console at each store. Central sets seats per role per store code and adds or
-// removes people; every change is logged.
+// Store access: pick a store, then run it from here. Central sets its opening hours, pauses or reopens it for orders
+// and switches rider-load auto-pause (the store sees these in Store Console but can't change them), and decides who can
+// use Store Console there: seats per role and the people in them. Every change is logged.
 
 const storeRoles = {
   'store_staff': ('Picker', Icons.shopping_basket_outlined),
@@ -32,24 +34,52 @@ class _StoreAccessPageState extends State<StoreAccessPage> {
       return PageFrame(
         title: 'Store access',
         subtitle:
-            'Who can use Store Console at each store. Set how many people each role can have, then add them by phone. '
+            'Run each store from here: opening hours, pausing, rider-load auto-pause, and who can use Store Console. '
             'People not signed up yet are invited and get access on their first sign-in.',
         children: [
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final s in stores)
-                ChoiceChip(
-                  avatar: const Icon(Icons.store_mall_directory_outlined, size: 18),
-                  label: Text('${s['code']} · ${s['name']}'),
-                  selected: id == s['id'],
-                  onSelected: (_) => setState(() => _store = s['id'] as String),
+          Container(
+            padding: const EdgeInsets.fromLTRB(16, 6, 12, 6),
+            decoration: BoxDecoration(color: context.colors.surface, borderRadius: BorderRadius.circular(16)),
+            child: Row(
+              children: [
+                Icon(Icons.store_mall_directory_outlined, color: context.colors.accent),
+                const SizedBox(width: 12),
+                Text('Store', style: context.text.labelLarge),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: DropdownButtonHideUnderline(
+                    child: DropdownButton<String>(
+                      value: id,
+                      isExpanded: true,
+                      hint: const Text('No stores yet'),
+                      items: [
+                        for (final s in stores)
+                          DropdownMenuItem(
+                            value: s['id'] as String,
+                            child: Text('${s['code']} · ${s['name']}${s['is_active'] == false ? ' (closed down)' : ''}',
+                                overflow: TextOverflow.ellipsis),
+                          ),
+                      ],
+                      onChanged: (v) => setState(() => _store = v),
+                    ),
+                  ),
                 ),
-            ],
+              ],
+            ),
           ),
-          const SizedBox(height: 16),
-          if (id != null) _StoreAccess(key: ValueKey(id), storeId: id),
+          const SizedBox(height: 20),
+          if (id != null) ...[
+            const SectionLabel('Store settings'),
+            const SizedBox(height: 8),
+            StoreControls(
+              key: ValueKey('controls-$id'),
+              storeId: id,
+              editable: true,
+              onEditRules: (load) => editLoadRules(context, load),
+            ),
+            const SizedBox(height: 28),
+            _StoreAccess(key: ValueKey(id), storeId: id),
+          ],
         ],
       );
     },

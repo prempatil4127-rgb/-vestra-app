@@ -110,7 +110,7 @@ const List<_Entry> _menu = [
     Icons.tune_rounded,
     'Store',
     {_assistant, _manager},
-    'Store hours, pause and resume, and the rider-load auto-pause rules.',
+    'Store hours, whether the store is paused, and rider-load auto-pause, as Vestra has set them.',
   ),
   (
     'Team',
@@ -133,7 +133,7 @@ final _pages = <String, Widget Function(Json me)>{
   'Riders': (me) => RidersPage(role: me['role'] as String),
   'Rider cash': (_) => const RiderCashPage(),
   'Reports': (me) => ReportsPage(storeName: '${asJson(me['store'])['name']}'),
-  'Store settings': (me) => StoreSettingsPage(manager: me['role'] == _manager),
+  'Store settings': (_) => const StoreSettingsPage(),
   'Team': (me) => TeamPage(storeId: '${asJson(me['store'])['id']}'),
 };
 

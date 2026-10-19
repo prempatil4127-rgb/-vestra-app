@@ -1439,7 +1439,7 @@ class StoreLoadStrip extends StatelessWidget {
                 icon: const Icon(Icons.tune_rounded, size: 18),
                 label: Text('Pause at ${_fmt(rules['pause_above'])} · reopen at ${_fmt(rules['resume_below'])}'),
                 onPressed: () async {
-                  if (await _editRules(context, rules)) await reload();
+                  if (await editLoadRules(context, rules)) await reload();
                 },
               ),
           ],
@@ -1574,7 +1574,8 @@ class _StoreLoadCard extends StatelessWidget {
   }
 }
 
-Future<bool> _editRules(BuildContext context, Json rules) async {
+/// The rider-load auto-pause rules for every store. Returns whether they were saved.
+Future<bool> editLoadRules(BuildContext context, Json rules) async {
   final above = TextEditingController(text: _fmt(rules['pause_above']));
   final below = TextEditingController(text: _fmt(rules['resume_below']));
   final hold = TextEditingController(text: '${((rules['hold_s'] as num) / 60).round()}');

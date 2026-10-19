@@ -4,8 +4,8 @@ import 'package:vestra_core/vestra_core.dart';
 import 'pages.dart' show roleLabel;
 import 'picks.dart';
 
-// Store settings (hours, pause and resume, auto-pause) and the team. The store manager changes them; assistant
-// managers see the settings. The server checks both.
+// Store settings (read-only: central runs hours, pausing and auto-pause from the console) and the team, which the
+// store manager runs within the seats. The server checks both.
 
 String _when(dynamic at) {
   final t = parseTime(at);
@@ -17,170 +17,16 @@ String _phone(dynamic p) {
   return s.length == 12 && s.startsWith('91') ? '+91 ${s.substring(2, 7)} ${s.substring(7)}' : s;
 }
 
+/// The store's hours, pause state and auto-pause, read-only: Vestra's central team sets them from the console.
 class StoreSettingsPage extends StatelessWidget {
-  const StoreSettingsPage({super.key, required this.manager});
-  final bool manager;
+  const StoreSettingsPage({super.key});
 
   @override
-  Widget build(BuildContext context) => Live<Json>(
-        every: const Duration(seconds: 15),
-        load: () async => asJson(asList(await api('ops_store_load')).first),
-        builder: (context, s, reload) {
-          final c = context.colors;
-          final paused = s['paused_at'] != null;
-          final hoursOpen = s['hours_open'] == true;
-          final (status, color) = paused
-              ? ('Paused · ${s['pause_reason'] == 'manual' ? 'by the store' : s['pause_reason'] == 'no_riders' ? 'no rider online' : 'too many orders per rider'}', c.danger)
-              : hoursOpen
-                  ? ('Open for orders', c.ok)
-                  : ('Closed (outside hours)', c.muted);
-
-          Future<void> setHours() async {
-            final opens = TextEditingController(text: '${s['opens_at']}');
-            final closes = TextEditingController(text: '${s['closes_at']}');
-            final ok = await showDialog<bool>(
-              context: context,
-              builder: (context) => AlertDialog(
-                title: const Text('Store hours'),
-                content: SizedBox(
-                  width: 320,
-                  child: Column(mainAxisSize: MainAxisSize.min, children: [
-                    TextField(controller: opens, decoration: const InputDecoration(labelText: 'Opens (24-hour, like 08:00)')),
-                    const SizedBox(height: 12),
-                    TextField(controller: closes, decoration: const InputDecoration(labelText: 'Closes (like 23:30)')),
-                  ]),
-                ),
-                actions: [
-                  TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-                  FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Save')),
-                ],
-              ),
-            );
-            if (ok != true || !context.mounted) return;
-            await attempt(context, () => api('store_set_hours', {'p_opens': opens.text.trim(), 'p_closes': closes.text.trim()}));
-            await reload();
-          }
-
-          Future<void> pause(bool on) async {
-            String? note;
-            if (on) {
-              note = await askText(context, 'Pause ${s['name']}?', hint: 'Why: power cut, stock check, short of riders…');
-              if (note == null || !context.mounted) return;
-            } else if (!await confirm(context, 'Take orders again?', 'Customers can order from ${s['name']} straight away.', yes: 'Resume')) {
-              return;
-            }
-            if (!context.mounted) return;
-            await attempt(context, () => api('store_pause', {'p_on': on, 'p_note': note}));
-            await reload();
-          }
-
-          return PageFrame(
-            title: 'Store settings',
-            subtitle: '${s['name']} · ${s['code']}${manager ? '' : ' · only the store manager can change these'}',
-            children: [
-              Container(
-                padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(
-                  color: c.surface,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border(left: BorderSide(color: color, width: 4)),
-                ),
-                child: Row(children: [
-                  Icon(paused ? Icons.pause_circle_rounded : (hoursOpen ? Icons.storefront_rounded : Icons.nights_stay_outlined), color: color, size: 36),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(status, style: context.text.titleMedium?.copyWith(color: color)),
-                      if (paused)
-                        Text([
-                          'since ${_when(s['paused_at'])}',
-                          if (s['pause_note'] != null) '${s['pause_note']}',
-                          if (s['pause_reason'] != 'manual') 'reopens by itself once riders free up',
-                        ].join(' · '), style: context.text.bodySmall),
-                    ]),
-                  ),
-                  if (manager)
-                    paused
-                        ? FilledButton.icon(onPressed: () => pause(false), icon: const Icon(Icons.play_arrow_rounded), label: const Text('Resume'))
-                        : OutlinedButton.icon(
-                            style: OutlinedButton.styleFrom(foregroundColor: c.danger),
-                            onPressed: () => pause(true),
-                            icon: const Icon(Icons.pause_rounded),
-                            label: const Text('Pause orders')),
-                ]),
-              ),
-              const SizedBox(height: 14),
-              LayoutBuilder(builder: (context, box) {
-                final w = box.maxWidth >= 760 ? (box.maxWidth - 14) / 2 : box.maxWidth;
-                Widget card(String title, IconData icon, List<Widget> children, [Widget? action]) => SizedBox(
-                      width: w,
-                      child: Container(
-                        padding: const EdgeInsets.all(16),
-                        decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(16)),
-                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          Row(children: [
-                            Icon(icon, size: 18, color: c.accent),
-                            const SizedBox(width: 8),
-                            Expanded(child: Text(title, style: context.text.titleSmall)),
-                            ?action,
-                          ]),
-                          const SizedBox(height: 10),
-                          ...children,
-                        ]),
-                      ),
-                    );
-                return Wrap(spacing: 14, runSpacing: 14, children: [
-                  card('Opening hours', Icons.schedule_rounded, [
-                    Text('${s['opens_at']} to ${s['closes_at']}', style: mono(context, size: 24, weight: FontWeight.w800)),
-                    Text('Indian time, every day', style: context.text.bodySmall),
-                  ], manager ? TextButton(onPressed: setHours, child: const Text('Change')) : null),
-                  card('Rider-load auto-pause', Icons.speed_rounded, [
-                    Text(
-                      'Stops new orders when there are more than ${s['pause_above']} orders waiting per free rider '
-                      '${s['pause_no_riders'] == true ? 'or no rider is online ' : ''}for ${mins(s['hold_s'] as num?)}, '
-                      'and reopens below ${s['resume_below']}.',
-                      style: context.text.bodySmall,
-                    ),
-                    const SizedBox(height: 10),
-                    Wrap(spacing: 8, runSpacing: 8, children: [
-                      StatusPill('Load ${s['load_factor'] ?? '—'}', color: c.accent),
-                      StatusPill('${s['waiting'] ?? 0} waiting', color: c.warn),
-                      StatusPill('${s['free_riders'] ?? 0} free riders', color: c.ok),
-                      StatusPill('${s['online_riders'] ?? 0} online', color: c.drone),
-                      StatusPill('${s['pauses_today'] ?? 0} pauses today', color: c.muted),
-                    ]),
-                  ], Switch(
-                    value: s['auto_pause'] == true,
-                    onChanged: !manager
-                        ? null
-                        : (on) async {
-                            await attempt(context, () => api('ops_set_auto_pause', {'p_store': s['store_id'], 'p_on': on}));
-                            await reload();
-                          },
-                  )),
-                ]);
-              }),
-              const SizedBox(height: 22),
-              const SectionLabel('Recent pauses'),
-              const SizedBox(height: 8),
-              TableCard(columns: const ['When', 'What', 'Why', 'Waiting', 'Free riders'], empty: 'No pauses yet.', rows: [
-                for (final e in asList(s['recent']))
-                  DataRow(cells: [
-                    DataCell(Text(_when(e['at']))),
-                    DataCell(Text(e['kind'] == 'paused' ? 'Paused' : 'Reopened')),
-                    DataCell(Text(switch (e['reason']) {
-                      'manual' => 'By the store',
-                      'no_riders' => 'No rider online',
-                      'load' => 'Rider load ${e['load_factor']}',
-                      _ => '—',
-                    })),
-                    DataCell(Text('${e['waiting'] ?? '—'}')),
-                    DataCell(Text('${e['free_riders'] ?? '—'}')),
-                  ]),
-              ]),
-            ],
-          );
-        },
+  Widget build(BuildContext context) => const PageFrame(
+        title: 'Store settings',
+        subtitle: 'Opening hours, pausing and rider-load auto-pause are set by Vestra\'s central team. '
+            'Ask your Vestra lead to change them.',
+        children: [StoreControls()],
       );
 }
 

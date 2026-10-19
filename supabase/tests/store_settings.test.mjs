@@ -26,31 +26,35 @@ const priya = await person('9811400051', 'assistant_store_manager', 'Priya')
 const fleet = await person('9811400052', 'fleet_coordinator', 'Faisal')
 const store = async (who = manager) => (await who('ops_store_load'))[0]
 
-test('managers set hours; assistant managers only look', async () => {
-  const s = await manager('store_set_hours', { p_opens: '07:30', p_closes: '23:45' })
+test('central sets hours; the store\'s managers only look', async () => {
+  const s = await admin('ops_set_store_hours', { p_store: baner.id, p_opens: '07:30', p_closes: '23:45' })
   assert.deepEqual([s.opens_at, s.closes_at], ['07:30', '23:45'])
-  assert.equal((await store(priya)).opens_at, '07:30', 'assistant managers see the settings')
-  await fails(manager('store_set_hours', { p_opens: '23:00', p_closes: '08:00' }), 'BAD_HOURS')
-  await fails(manager('store_set_hours', { p_opens: 'soon', p_closes: '08:00' }), 'BAD_HOURS')
-  await fails(priya('store_set_hours', { p_opens: '08:00', p_closes: '23:00' }), 'NOT_ALLOWED')
-  assert.equal((await manager('ops_store_load', { p_store: hinjewadi.id })).length, 1)
+  assert.equal((await store()).opens_at, '07:30', 'the store manager sees the settings')
+  assert.equal((await store(priya)).opens_at, '07:30', 'so do assistant managers')
+  await fails(admin('ops_set_store_hours', { p_store: baner.id, p_opens: '23:00', p_closes: '08:00' }), 'BAD_HOURS')
+  await fails(admin('ops_set_store_hours', { p_store: baner.id, p_opens: 'soon', p_closes: '08:00' }), 'BAD_HOURS')
+  await fails(manager('ops_set_store_hours', { p_store: baner.id, p_opens: '08:00', p_closes: '23:00' }), 'NOT_ALLOWED')
   assert.equal((await manager('ops_store_load', { p_store: hinjewadi.id }))[0].code, 'PNQ-BAN-01', 'own store only')
 })
 
-test('a manual pause stays through the auto-pause job until the manager resumes', async () => {
+test('central pauses a store by hand; it stays paused through the auto-pause job until central resumes', async () => {
   await sql(`update stores set opens_at = '00:00', closes_at = '23:59:59' where id = $1`, [baner.id])
-  await fails(manager('store_pause', { p_on: true }), 'REASON_REQUIRED')
-  let s = await manager('store_pause', { p_on: true, p_note: 'Power cut in the store' })
+  await fails(manager('ops_pause_store', { p_store: baner.id, p_on: true, p_note: 'Power cut' }), 'NOT_ALLOWED')
+  await fails(manager('ops_set_auto_pause', { p_store: baner.id, p_on: false }), 'NOT_ALLOWED')
+  await fails(admin('ops_pause_store', { p_store: baner.id, p_on: true }), 'REASON_REQUIRED')
+  let s = await admin('ops_pause_store', { p_store: baner.id, p_on: true, p_note: 'Power cut in the store' })
   assert.equal(s.pause_reason, 'manual')
   assert.equal(s.pause_note, 'Power cut in the store')
+  const [note] = await sql(`select n.title, n.body from notifications n join profiles p on p.id = n.user_id
+                            where p.phone = '919000000002' and n.kind = 'store_paused' order by n.created_at desc limit 1`)
+  assert.deepEqual(note, { title: 'PNQ-BAN-01 paused by Vestra', body: 'Power cut in the store' })
   await service('store_load_check')
   assert.equal((await store()).pause_reason, 'manual', 'the load job leaves it alone')
-  await manager('ops_set_auto_pause', { p_store: baner.id, p_on: false })
+  await admin('ops_set_auto_pause', { p_store: baner.id, p_on: false })
   assert.equal((await store()).pause_reason, 'manual', 'turning auto-pause off doesn\'t reopen it')
-  await fails(otherManager('ops_set_auto_pause', { p_store: baner.id, p_on: true }), 'STORE_NOT_FOUND')
-  s = await manager('store_pause', { p_on: false })
+  s = await admin('ops_pause_store', { p_store: baner.id, p_on: false })
   assert.equal(s.paused_at, null)
-  await manager('ops_set_auto_pause', { p_store: baner.id, p_on: true })
+  await admin('ops_set_auto_pause', { p_store: baner.id, p_on: true })
 })
 
 test('the manager runs the team within the seats; Vestra keeps the store manager seat', async () => {
