@@ -91,9 +91,9 @@ test('removing a person signs them out of Store Console; invites can be removed 
   await fails(admin('ops_store_remove_person', { p_store: hjw.id, p_phone: '9811200003' }), 'NOT_IN_STORE')
 })
 
-test('only central can do this, riders and brand users can\'t be made store staff, phones are checked', async () => {
-  await fails(manager('ops_store_access', { p_store: baner.id }), 'NOT_ALLOWED')
-  await fails(manager('ops_store_add_person', { p_store: baner.id, p_phone: '9811200020', p_role: 'store_staff' }), 'NOT_ALLOWED')
+test('a store manager can\'t touch another store, riders and brand users can\'t be made store staff, phones are checked', async () => {
+  await fails(manager('ops_store_access', { p_store: hjw.id }), 'STORE_NOT_FOUND')
+  await fails(manager('ops_store_add_person', { p_store: hjw.id, p_phone: '9811200020', p_role: 'store_staff' }), 'STORE_NOT_FOUND')
   await fails(admin('ops_store_add_person', { p_store: baner.id, p_phone: '9000000004', p_role: 'store_staff' }), 'PERSON_HAS_ROLE')
   await fails(admin('ops_store_add_person', { p_store: baner.id, p_phone: '12345', p_role: 'store_staff' }), 'BAD_PHONE')
   await fails(admin('ops_store_add_person', { p_store: baner.id, p_phone: '9811200021', p_role: 'rider' }), 'BAD_ROLE')

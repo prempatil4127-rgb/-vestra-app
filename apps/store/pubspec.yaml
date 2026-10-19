@@ -16,6 +16,7 @@ dependencies:
     path: ../../packages/vestra_core
   vestra_scan:
     path: ../../packages/vestra_scan
+  web: ^1.1.1
 
 dev_dependencies:
   flutter_lints: ^6.0.0
