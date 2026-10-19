@@ -7,5 +7,6 @@ export 'src/api.dart';
 export 'src/format.dart';
 export 'src/glow.dart';
 export 'src/login.dart';
+export 'src/shell.dart';
 export 'src/theme.dart';
 export 'src/widgets.dart';

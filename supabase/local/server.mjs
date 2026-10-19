@@ -3,7 +3,7 @@
 //   - phone OTP login (every code is 123456), JWT sessions, and /rest/v1/rpc/* like PostgREST
 //   - photo uploads like Supabase Storage (public product photos, private KYC and complaint photos),
 //     kept in supabase/local/.data/storage
-//   - serves the built web apps: customer :3001, partner :3002, console :3003
+//   - serves the built web apps: customer :3001, partner :3002, console :3003, store console :3004
 // npm run dev:api            (add --reset to start from fresh seed data)
 import { createServer } from 'node:http'
 import { createHmac, randomBytes } from 'node:crypto'
@@ -224,7 +224,7 @@ const TYPES = {
   '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.wasm': 'application/wasm',
   '.ttf': 'font/ttf', '.otf': 'font/otf', '.woff2': 'font/woff2', '.frag': 'text/plain', '.bin': 'application/octet-stream',
 }
-const apps = { 3001: 'customer', 3002: 'partner', 3003: 'console' }
+const apps = { 3001: 'customer', 3002: 'partner', 3003: 'console', 3004: 'store' }
 for (const [port, name] of Object.entries(apps)) {
   const root = join(here, '..', '..', 'apps', name, 'build', 'web')
   createServer(async (req, res) => {

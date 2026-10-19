@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:vestra_core/vestra_core.dart';
 
-import 'ui.dart';
 
 // Catalogs: catalog > category > sub-category, side by side. Pick a node to set its rules (size type, GST),
 // its catalog manager and its search words, switch it on or off, or add what goes under it.

@@ -3,7 +3,6 @@ import 'package:intl/intl.dart';
 import 'package:vestra_core/vestra_core.dart';
 
 import 'ops.dart' show showOrder;
-import 'ui.dart';
 
 /// What each step means to the people who act on it. Keys match the backend's SLA steps.
 const slaSteps = <String, String>{

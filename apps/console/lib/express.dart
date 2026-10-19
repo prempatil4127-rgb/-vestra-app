@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:vestra_core/vestra_core.dart';
 
-import 'ui.dart';
 
 /// The Express shelf: which live products every store keeps for 10–15 minute delivery, and which Express sizes
 /// are running low.

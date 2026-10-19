@@ -8,7 +8,6 @@ import 'package:intl/intl.dart';
 import 'package:vestra_core/vestra_core.dart';
 import 'package:web/web.dart' as web;
 
-import 'ui.dart';
 
 /// Documents a brand uploads before Vestra approves it: label, what it should show, icon.
 /// Keys match brand_documents.doc_type.

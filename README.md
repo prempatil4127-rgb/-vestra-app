@@ -9,6 +9,7 @@ One repository, three apps, one backend:
 | `apps/customer` | Vestra, the shopping app | Android, iOS, web |
 | `apps/partner` | Vestra Partner: rider mode and store mode (picked by the account's role) | Android, web |
 | `apps/console` | Vestra Console: ops & admin pages, and the brand portal | Web |
+| `apps/store` | Vestra Store Console: one dark store's work for its pickers, assistant managers, store manager and fleet coordinators (being built in phases; see `docs/store-console-plan.pdf`) | Web, Android |
 | `packages/vestra_core` | Shared theme, fonts, login screen, backend calls, widgets | — |
 | `supabase/migrations` | The database: 35 tables, access rules, and every business rule as SQL functions | Supabase |
 | `supabase/functions` | Edge Functions that hold secret keys (Razorpay) | Supabase |
@@ -31,6 +32,7 @@ That starts the backend on http://localhost:54321 and serves the built apps:
 | Customer | http://localhost:3001 |
 | Partner (rider / store) | http://localhost:3002 |
 | Console | http://localhost:3003 |
+| Store Console | http://localhost:3004 |
 
 Build an app after changing it (once per app): `cd apps/customer && flutter build web`.
 Start over with fresh sample data: `node supabase/local/server.mjs --reset`.
@@ -54,7 +56,7 @@ The sample data has two stores (Baner, Hinjewadi), a drone pad at Megapolis Hinj
 
 ```bash
 npm run test:db            # 99 backend checks: orders, stock, payments, refunds, returns, complaints, offers, rider KYC, skips, cash, brand sign-up and team, payouts, push, calls, access rules, setup
-cd apps/customer && flutter analyze   # same for apps/partner and apps/console
+cd apps/customer && flutter analyze   # same for apps/partner, apps/console and apps/store
 ```
 
 ## How it fits together
@@ -68,6 +70,7 @@ cd apps/customer && flutter analyze   # same for apps/partner and apps/console
 - **Surge**: when a store's free riders can't cover the orders already waiting for one, rider deliveries from it pay a high demand fee on top of delivery (`surge_fee`, ₹15 by default; switch off with `surge_enabled`). The customer app shows an "on high demand" banner, and the console dashboard shows which stores are surging. Drone orders never surge. Checkout refuses a total that changed since the customer saw it.
 - **Rider cash**: customers can pay the rider cash at the door. A rider may hold up to ₹500 in their first 50 deliveries and ₹1000 after (`cash_limit_new`, `cash_limit`, `cash_new_rider_deliveries`). Over the limit they finish the order in hand but get no new offers until they deposit at their store counter (store app → Cash) or by UPI from the rider app's Cash screen. Console → Riders → Cash shows who holds what. If a customer pays cash and then the UPI QR too, the UPI payment is refunded automatically.
 - **Rider skips**: tapping Skip on an offer counts (offers left to time out don't). Riders get 3 free skips a day (`rejection_limit`); past that they lose bonuses for the rest of the day (and any target bonus whose window includes that day) and pay ₹10 per extra skip (`rejection_fee`, 0 turns it off). Counts reset at midnight. Console → Riders → Skips sets both and can waive a rider's day. While the rider app can't reach Vestra (or answers take over 8 seconds) it hides offers and shows an animated "No internet" logo.
+- **Store Console access**: Console → Stores → Store access sets, per store code, how many pickers, assistant managers, store managers and fleet coordinators a store can have (seats; defaults 25 / 2 / 1 / 2) and who they are. A person not signed up yet is invited and gets access on first sign-in; an invite takes a seat. Adding past the seats is refused, moving someone ends their access at the old store, and every change is logged. Only these people can open Store Console, which shows their own store and the pages their role allows.
 - **Console drill-down**: every dashboard number opens what's behind it. Orders, Sales, Delivered and Cancelled open today's matching orders; Avg delivery opens delivery times by rider (order to door, ride, pickup, late, skips); the Needs action chips open their pages; a store row opens that store's day (orders, sales, late, waiting for a rider, live orders with promised times, its riders), whose numbers open the orders too.
 - **Emergency order controls**: Console → Orders → an order → Emergency controls lets ops (not store teams) move a stuck order on: start picking, mark packed, assign / change / take off the rider (even mid-route), mark dispatched, arrived, settle a try-on (which pieces came back), mark delivered (saying whether the customer paid the rider cash or by UPI), or cancel (after dispatch the store gets the bag back through Returns). Each button runs the real store or rider step, skipping only the scans, GPS check and delivery code, and asks for a reason that shows in the order timeline.
 - **Rider profile**: riders upload a profile photo, Aadhaar, PAN, driving licence, vehicle RC, a vehicle photo and bank proof, and fill in their bio data (date of birth, address, emergency contact, blood group). Console → Riders shows it all for approve or send back; a rider is approved only once every document and the bio data are in. Approved riders see it all under Profile.
