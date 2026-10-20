@@ -32,10 +32,11 @@ Decided with Prem on 2026-10-20. Builds on the cycle counts in `supabase/migrati
 2. **Wrong-shelf scan** in the count screen.
 3. **Loss / gain summary** after hand-in.
 4. **Approve / Decline / Count again** for the store manager and assistant store manager, with auto-close at zero. Each decision writes the variance and its history.
-5. **Store variance page** in Store Console:
-   - every variance from every source, with filters and each one's history;
-   - Mark damaged on the shelf, plus picker and rider damage with the deduction;
-   - riders see the charge in the partner app and can dispute it.
+5. **Store variance page** in Store Console, in two parts:
+   - 5a, done: every variance with filters and each one's history; Mark damaged on the shelf; approving damage can
+     charge a picker or rider (riders' charges go into their earnings).
+   - 5b: automatic variances from damage at receiving, return write-offs and missing at pick; pickers and riders see
+     their charges (Store Console and the partner app) and can dispute once.
 6. **Vestra Console**: a Counts & variances page for India, city, cluster or store:
    - search by ID and see each one's history;
    - approve or decline what is still waiting, reverse a decision, decide disputes;

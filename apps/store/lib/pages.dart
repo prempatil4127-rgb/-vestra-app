@@ -8,6 +8,7 @@ import 'reports.dart';
 import 'riders.dart';
 import 'settings.dart';
 import 'stock.dart';
+import 'variance.dart';
 
 // Store Console's menu. Each role sees only its own pages (the plan's "what each role can do"); the server checks the
 // role again on every call.
@@ -78,6 +79,13 @@ const List<_Entry> _menu = [
     'Today\'s shelves to count, blind counts, recounts and approving differences.',
   ),
   (
+    'Store variance',
+    Icons.difference_outlined,
+    'Stock',
+    {_assistant, _manager},
+    'Every count difference and damage by its VAR ID: approve or decline, and charge damage to a picker or rider.',
+  ),
+  (
     'Returns',
     Icons.assignment_return_outlined,
     'Stock',
@@ -130,6 +138,7 @@ final _pages = <String, Widget Function(Json me)>{
   'Shelves & stock': (me) => ShelvesPage(manager: me['role'] == _manager),
   'Returns': (_) => const ReturnsPage(),
   'Cycle counts': (_) => const CountsPage(),
+  'Store variance': (_) => const VariancePage(),
   'Riders': (me) => RidersPage(role: me['role'] as String),
   'Rider cash': (_) => const RiderCashPage(),
   'Reports': (me) => ReportsPage(storeName: '${asJson(me['store'])['name']}'),

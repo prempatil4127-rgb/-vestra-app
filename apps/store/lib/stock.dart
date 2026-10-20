@@ -116,6 +116,25 @@ class _ItemCard extends StatelessWidget {
       await reload();
     }
 
+    // Report pieces damaged on a shelf; a manager approves it in Store variance.
+    Future<void> damaged() async {
+      final on = shelves.length == 1
+          ? shelves.first
+          : await showDialog<Json>(
+              context: context,
+              builder: (context) => SimpleDialog(title: const Text('Damaged on which shelf?'), children: [
+                for (final l in shelves) SimpleDialogOption(onPressed: () => Navigator.pop(context, l), child: Text('${l['code']} · ${l['qty']}')),
+              ]),
+            );
+      if (on == null || !context.mounted) return;
+      final got = await showDialog<(int, String)>(
+          context: context, builder: (_) => _DamageDialog(item: item, shelf: on['code'] as String, max: (on['qty'] as num).toInt()));
+      if (got == null || !context.mounted) return;
+      final r = await attempt(context, () async => asJson(await api('store_damage_report',
+          {'p_sku': item['sku_id'], 'p_shelf': on['code'], 'p_qty': got.$1, 'p_note': got.$2})));
+      if (r != null && context.mounted) showNote(context, '${r['code']} raised. A manager approves it in Store variance.');
+    }
+
     Future<void> pickFace() async {
       final code = await askText(context, 'Pick ${_what(item)} from', initial: item['pick_face'] as String? ?? '');
       if (code == null || code.trim().isEmpty || !context.mounted) return;
@@ -166,6 +185,8 @@ class _ItemCard extends StatelessWidget {
             ),
           if (shelves.isNotEmpty || waiting > 0) TextButton.icon(onPressed: move, icon: const Icon(Icons.swap_horiz_rounded), label: const Text('Move')),
           if (manager) TextButton.icon(onPressed: pickFace, icon: const Icon(Icons.star_outline_rounded), label: const Text('Pick from')),
+          if (shelves.isNotEmpty)
+            TextButton.icon(onPressed: damaged, icon: Icon(Icons.broken_image_outlined, color: c.danger), label: const Text('Damaged')),
         ]),
       ]),
     );
@@ -725,4 +746,51 @@ class _Photo extends StatelessWidget {
       ),
     );
   }
+}
+
+/// How many pieces of an item on a shelf are damaged, and what happened. Returns (pieces, note).
+class _DamageDialog extends StatefulWidget {
+  const _DamageDialog({required this.item, required this.shelf, required this.max});
+  final Json item;
+  final String shelf;
+  final int max;
+
+  @override
+  State<_DamageDialog> createState() => _DamageDialogState();
+}
+
+class _DamageDialogState extends State<_DamageDialog> {
+  int _qty = 1;
+  final _note = TextEditingController();
+
+  @override
+  void dispose() {
+    _note.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: Text('Damaged on ${widget.shelf}'),
+        content: SizedBox(
+          width: 420,
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              _Photo(item: widget.item, width: 44, height: 56),
+              const SizedBox(width: 12),
+              Expanded(child: Text(_what(widget.item), style: context.text.titleSmall)),
+              IconButton(tooltip: 'One less', onPressed: _qty > 1 ? () => setState(() => _qty--) : null, icon: const Icon(Icons.remove_rounded)),
+              Text('$_qty', style: mono(context, size: 16, weight: FontWeight.w800)),
+              IconButton(
+                  tooltip: 'One more', onPressed: _qty < widget.max ? () => setState(() => _qty++) : null, icon: const Icon(Icons.add_rounded)),
+            ]),
+            const SizedBox(height: 12),
+            TextField(controller: _note, decoration: const InputDecoration(labelText: 'What happened?', hintText: 'e.g. torn seam, stained')),
+          ]),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(context, (_qty, _note.text.trim())), child: Text('Report $_qty damaged')),
+        ],
+      );
 }
