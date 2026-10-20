@@ -88,7 +88,6 @@ class _Review extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    final diff = asJson(r['diff']);
     Future<void> decide(bool approve) async {
       await attempt(context, () => api('store_count_decide', {'p_task': r['id'], 'p_approve': approve}));
       await reload();
@@ -103,11 +102,13 @@ class _Review extends StatelessWidget {
           Text(r['shelf'] as String, style: mono(context, size: 16, weight: FontWeight.w800)),
           const SizedBox(width: 10),
           Expanded(
-            child: Text('Off by ${diff['pieces']} pieces, ${rupees(diff['value'] as num)} · counted by ${r['first_by']}, '
-                'recounted by ${r['recount_by']}', style: context.text.bodySmall),
+            child: Text('${r['variance'] ?? ''} · ${r['code']} · counted by ${r['first_by']}, recounted by ${r['recount_by']}',
+                style: context.text.bodySmall),
           ),
         ]),
-        const SizedBox(height: 8),
+        const SizedBox(height: 10),
+        _LossGain(summary: asJson(r['summary'])),
+        const SizedBox(height: 10),
         for (final l in asList(r['lines']))
           Padding(
             padding: const EdgeInsets.only(bottom: 4),
@@ -227,12 +228,23 @@ class _CountScreenState extends State<_CountScreen> {
                               'p_counts': [for (final i in _items) {'sku_id': i['sku_id'], 'qty': _n[i['sku_id']] ?? 0}],
                             }));
                             if (!context.mounted) return;
-                            showNote(context, switch (r['status']) {
-                              'done' => 'Shelf counted. It matches.',
-                              'recount' => 'It doesn\'t match. Someone else will recount it.',
-                              _ => 'The recount differs too. It\'s waiting for approval.',
-                            });
-                            Navigator.pop(context);
+                            await showDialog<void>(
+                              context: context,
+                              builder: (context) => AlertDialog(
+                                title: Text(switch (r['status']) {
+                                  'done' => 'Shelf counted. It matches.',
+                                  'recount' => 'It doesn\'t match. Someone else will recount it.',
+                                  _ => 'The recount differs too. It\'s waiting for approval.',
+                                }),
+                                content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                  Text('${r['code']} · ${t['shelf']}', style: mono(context, weight: FontWeight.w700)),
+                                  const SizedBox(height: 12),
+                                  _LossGain(summary: asJson(r['summary'])),
+                                ]),
+                                actions: [FilledButton(onPressed: () => Navigator.pop(context), child: const Text('Done'))],
+                              ),
+                            );
+                            if (context.mounted) Navigator.pop(context);
                           },
                           child: const Text('Hand in the count'),
                         ),
@@ -289,5 +301,22 @@ class _WrongShelf extends StatelessWidget {
         FilledButton(onPressed: () => Navigator.pop(context, ''), child: Text('Add to $shelf')),
       ],
     );
+  }
+}
+
+/// What a count leaves the shelf short of (loss) and over (gain) against the system, in pieces and money.
+class _LossGain extends StatelessWidget {
+  const _LossGain({required this.summary});
+  final Json summary;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final loss = (summary['loss_pieces'] as num).toInt();
+    final gain = (summary['gain_pieces'] as num).toInt();
+    return Wrap(spacing: 10, runSpacing: 10, children: [
+      StatTile('Loss', loss == 0 ? 'None' : '-$loss pc · ${rupees(summary['loss_value'] as num)}', tone: loss > 0 ? c.danger : null),
+      StatTile('Gain', gain == 0 ? 'None' : '+$gain pc · ${rupees(summary['gain_value'] as num)}', tone: gain > 0 ? c.ok : null),
+    ]);
   }
 }
