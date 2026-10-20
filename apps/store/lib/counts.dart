@@ -88,8 +88,13 @@ class _Review extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    Future<void> decide(bool approve) async {
-      await attempt(context, () => api('store_count_decide', {'p_task': r['id'], 'p_approve': approve}));
+    Future<void> decide(String action) async {
+      String? note;
+      if (action == 'decline') {
+        note = (await askText(context, 'Why decline? Stock stays as it is.', hint: 'e.g. pieces from another shelf were here'))?.trim();
+        if (note == null || note.isEmpty || !context.mounted) return;
+      }
+      await attempt(context, () => api('store_count_decide', {'p_task': r['id'], 'p_action': action, 'p_note': note}));
       await reload();
     }
 
@@ -121,9 +126,13 @@ class _Review extends StatelessWidget {
           ),
         const SizedBox(height: 8),
         Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
-          FilledButton(onPressed: r['can_approve'] == true ? () => decide(true) : null, child: const Text('Approve, change stock')),
-          OutlinedButton(onPressed: r['can_approve'] == true ? () => decide(false) : null, child: const Text('Count again')),
-          if (r['can_approve'] != true) Text('Too big for an assistant manager: the store manager decides.', style: context.text.bodySmall),
+          FilledButton(onPressed: () => decide('approve'), child: const Text('Approve, change stock')),
+          OutlinedButton(
+            onPressed: () => decide('decline'),
+            style: OutlinedButton.styleFrom(foregroundColor: c.danger),
+            child: const Text('Decline, keep stock'),
+          ),
+          TextButton(onPressed: () => decide('count_again'), child: const Text('Count again')),
         ]),
       ]),
     );

@@ -80,10 +80,10 @@ test('a mismatch goes to a recount by someone else, then to approval; small ones
   const review = (await priya('store_counts')).review.find((r) => r.id === t.id)
   assert.deepEqual(review.diff, { pieces: 2, value: 2 * Number(item.price), small: 2 * Number(item.price) <= 200000 })
   assert.deepEqual(review.lines.map((l) => l.diff), [-2])
-  await fails(asha('store_count_decide', { p_task: t.id, p_approve: true }), 'NOT_ALLOWED')
+  await fails(asha('store_count_decide', { p_task: t.id, p_action: 'approve' }), 'NOT_ALLOWED')
 
   const stock = await onHand()
-  await priya('store_count_decide', { p_task: t.id, p_approve: true })
+  await priya('store_count_decide', { p_task: t.id, p_action: 'approve' })
   assert.equal(await qtyHere(), before - 2)
   assert.equal(await onHand(), stock - 2)
   const [m] = await sql(`select change, reason from inventory_movements where ref_id = $1`, [t.id])
@@ -91,7 +91,7 @@ test('a mismatch goes to a recount by someone else, then to approval; small ones
   await balanced()
 })
 
-test('big differences need the store manager; rejecting sends the shelf back for a recount', async () => {
+test('counting again sends the shelf back for a recount', async () => {
   await sql(`update count_tasks set done_at = now() - interval '40 days' where location_id =
              (select id from store_locations where store_id = $1 and code = $2)`, [baner.id, shelf])
   await sql(`update count_tasks set status = 'done', done_at = now() where status <> 'done'`)
@@ -101,14 +101,13 @@ test('big differences need the store manager; rejecting sends the shelf back for
   await asha('store_count_submit', { p_task: t.id, p_counts: counts })
   await dev('store_count_start', { p_task: t.id })
   await dev('store_count_submit', { p_task: t.id, p_counts: counts })
-  await fails(priya('store_count_decide', { p_task: t.id, p_approve: true }), 'NEEDS_MANAGER')
 
-  await manager('store_count_decide', { p_task: t.id, p_approve: false })
+  await manager('store_count_decide', { p_task: t.id, p_action: 'count_again' })
   assert.equal((await task(dev)).status, 'recount')
   await dev('store_count_start', { p_task: t.id })
   await dev('store_count_submit', { p_task: t.id, p_counts: counts })
   const before = await qtyHere()
-  await manager('store_count_decide', { p_task: t.id, p_approve: true })
+  await manager('store_count_decide', { p_task: t.id, p_action: 'approve' })
   assert.equal(await qtyHere(), before + 6)
   await balanced()
   const acc = (await manager('store_counts')).accuracy
