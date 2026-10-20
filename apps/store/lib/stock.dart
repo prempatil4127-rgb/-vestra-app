@@ -335,6 +335,83 @@ class _ShelvesPageState extends State<ShelvesPage> {
     await reload();
   }
 
+  // Empty a whole shelf: onto another shelf, or each item into its planogram bins. Shows what would move first.
+  Future<void> _moveShelf(String? from, Future<void> Function() reload) async {
+    from ??= (await askText(context, 'Move everything off which shelf?', hint: 'Scan or type the shelf code'))?.trim().toUpperCase();
+    if (from == null || from.isEmpty || !mounted) return;
+    final where = await showDialog<String>(
+      context: context,
+      builder: (context) => SimpleDialog(title: Text('Move everything on $from to'), children: [
+        SimpleDialogOption(
+          onPressed: () => Navigator.pop(context, ''),
+          child: const ListTile(
+            leading: Icon(Icons.view_module_outlined),
+            title: Text('Each item\'s planogram bin'),
+            subtitle: Text('The bin the planogram picks for each item, using more bins when one fills up'),
+          ),
+        ),
+        SimpleDialogOption(
+          onPressed: () => Navigator.pop(context, '?'),
+          child: const ListTile(
+            leading: Icon(Icons.shelves),
+            title: Text('Another shelf'),
+            subtitle: Text('Everything onto one shelf you choose'),
+          ),
+        ),
+      ]),
+    );
+    if (where == null || !mounted) return;
+    final to = where == '?' ? (await askText(context, 'Move everything on $from to', hint: 'Scan or type the shelf code'))?.trim() : null;
+    if (where == '?' && (to == null || to.isEmpty)) return;
+    if (!mounted) return;
+    Future<Json?> run(bool apply) => attempt(context, () async => asJson(await api('store_move_shelf', {'p_from': from, 'p_to': to, 'p_apply': apply})));
+    final plan = await run(false);
+    if (plan == null || !mounted) return;
+    final moved = [for (final m in asList(plan['moved'])) asJson(m)];
+    final stayed = [for (final m in asList(plan['stayed'])) asJson(m)];
+    final pieces = moved.fold<num>(0, (n, m) => n + (m['qty'] as num));
+    final go = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(moved.isEmpty ? 'Nothing can move off $from' : 'Move $pieces pieces off $from?'),
+        content: SizedBox(
+          width: 520,
+          child: ListView(shrinkWrap: true, children: [
+            for (final m in moved)
+              ListTile(
+                dense: true,
+                leading: Icon(Icons.arrow_forward_rounded, color: context.colors.ok),
+                title: Text('${m['item']}'),
+                trailing: Text('${m['qty']} → ${m['to']}', style: mono(context, weight: FontWeight.w700)),
+              ),
+            if (stayed.isNotEmpty) ...[
+              const Divider(),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Text('Stays on $from', style: context.text.titleSmall),
+              ),
+              for (final m in stayed)
+                ListTile(
+                  dense: true,
+                  leading: Icon(Icons.block_rounded, color: context.colors.warn),
+                  title: Text('${m['item']} · ${m['qty']}'),
+                  subtitle: Text('${m['why']}'),
+                ),
+            ],
+          ]),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: Text(moved.isEmpty ? 'Close' : 'Cancel')),
+          if (moved.isNotEmpty) FilledButton(onPressed: () => Navigator.pop(context, true), child: Text('Move $pieces pieces')),
+        ],
+      ),
+    );
+    if (go != true || !mounted) return;
+    final done = await run(true);
+    if (done != null && mounted) showNote(context, 'Moved $pieces pieces off $from.');
+    await reload();
+  }
+
   void _label(Json shelf, Future<void> Function() reload) => showDialog<void>(
         context: context,
         builder: (context) => AlertDialog(
@@ -357,6 +434,14 @@ class _ShelvesPageState extends State<ShelvesPage> {
                   await reload();
                 },
                 child: const Text('Retire shelf'),
+              ),
+            if (shelf['pieces'] != 0)
+              TextButton(
+                onPressed: () {
+                  Navigator.pop(context);
+                  _moveShelf(shelf['code'] as String, reload);
+                },
+                child: const Text('Move everything'),
               ),
             TextButton(
               onPressed: () {
@@ -385,6 +470,7 @@ class _ShelvesPageState extends State<ShelvesPage> {
             subtitle: '${shelves.where((s) => s['kind'] == 'shelf').length} shelves · '
                 '${shelves.fold<num>(0, (n, s) => n + (s['pieces'] as num))} pieces in store',
             actions: [
+              FilledButton.icon(onPressed: () => _moveShelf(null, reload), icon: const Icon(Icons.move_up_rounded), label: const Text('Move shelf')),
               if (widget.manager) OutlinedButton.icon(onPressed: () => _addShelves(reload), icon: const Icon(Icons.add_rounded), label: const Text('Add shelves')),
             ],
             children: [
