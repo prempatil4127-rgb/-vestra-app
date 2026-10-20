@@ -853,8 +853,8 @@ class EarningsScreen extends StatelessWidget {
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: const Text('Earnings')),
         body: Live<Json>(
-          load: () async => asJson(await api('rider_earnings_summary')),
-          builder: (context, e, _) => ListView(padding: const EdgeInsets.all(16), children: [
+          load: () async => {...asJson(await api('rider_earnings_summary')), 'charges': await api('my_charges')},
+          builder: (context, e, reload) => ListView(padding: const EdgeInsets.all(16), children: [
             Row(children: [
               Expanded(child: StatTile('Today', rupees(e['today'] as num))),
               const SizedBox(width: 12),
@@ -872,10 +872,17 @@ class EarningsScreen extends StatelessWidget {
                 subtitle: Text(dayAndTime(r['at'])),
                 trailing: Text(rupees(r['amount'] as num), style: mono(context, weight: FontWeight.w700)),
               ),
-            if (asList(e['fees']).isNotEmpty) ...[
+            if (asList(e['charges']).isNotEmpty) ...[
+              const SizedBox(height: 20),
+              const SectionLabel('Damage charges'),
+              const SizedBox(height: 8),
+              ChargesList(charges: asList(e['charges']).map(asJson).toList(), onChanged: reload),
+            ],
+            // Damage charges are penalties too; they're listed above with their dispute, not here.
+            if (asList(e['fees']).any((f) => !'${f['note']}'.startsWith('Damage VAR-'))) ...[
               const SizedBox(height: 20),
               const SectionLabel('Skip fees'),
-              for (final f in asList(e['fees']))
+              for (final f in asList(e['fees']).where((f) => !'${f['note']}'.startsWith('Damage VAR-')))
                 ListTile(
                   contentPadding: EdgeInsets.zero,
                   title: Text(f['note'] as String? ?? 'Skip fee'),

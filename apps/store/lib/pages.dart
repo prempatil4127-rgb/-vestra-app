@@ -127,6 +127,13 @@ const List<_Entry> _menu = [
     {_manager},
     'Add and remove pickers, assistant managers and fleet coordinators within your store\'s seats.',
   ),
+  (
+    'My charges',
+    Icons.receipt_outlined,
+    'Store',
+    {_picker, _assistant, _manager},
+    'What you\'ve been charged for damage, by VAR ID, and disputing a charge.',
+  ),
 ];
 
 final _pages = <String, Widget Function(Json me)>{
@@ -139,6 +146,7 @@ final _pages = <String, Widget Function(Json me)>{
   'Returns': (_) => const ReturnsPage(),
   'Cycle counts': (_) => const CountsPage(),
   'Store variance': (_) => const VariancePage(),
+  'My charges': (_) => const ChargesPage(),
   'Riders': (me) => RidersPage(role: me['role'] as String),
   'Rider cash': (_) => const RiderCashPage(),
   'Reports': (me) => ReportsPage(storeName: '${asJson(me['store'])['name']}'),

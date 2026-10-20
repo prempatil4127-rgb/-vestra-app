@@ -15,7 +15,7 @@ const _sources = {
   'missing_at_pick': 'Missing at pick',
 };
 
-const _statuses = {'pending': 'Waiting', 'auto_approved': 'Matched', 'approved': 'Approved', 'declined': 'Declined', 'reversed': 'Reversed'};
+const _statuses = {'pending': 'Waiting', 'auto_approved': 'Auto-approved', 'approved': 'Approved', 'declined': 'Declined', 'reversed': 'Reversed'};
 
 Color _statusColor(BuildContext context, String s) {
   final c = context.colors;
@@ -181,7 +181,11 @@ class _VarianceScreenState extends State<VarianceScreen> {
                           const SizedBox(height: 10),
                           Text('${v['note']}', style: context.text.bodyMedium),
                         ],
-                        if (v['status'] == 'pending') ...[
+                        if (v['status'] == 'pending' && v['source'] == 'missing_at_pick') ...[
+                          const SizedBox(height: 14),
+                          Text('The shelf\'s next cycle count settles this.', style: context.text.bodySmall),
+                        ],
+                        if (v['status'] == 'pending' && v['source'] != 'missing_at_pick') ...[
                           const SizedBox(height: 14),
                           Wrap(spacing: 8, runSpacing: 8, children: [
                             FilledButton(onPressed: () => _decide(v, 'approve'), child: const Text('Approve, change stock')),
@@ -314,4 +318,20 @@ class _ChargeDialogState extends State<_ChargeDialog> {
       ],
     );
   }
+}
+
+/// What the signed-in person has been charged for damage, and disputing a charge.
+class ChargesPage extends StatelessWidget {
+  const ChargesPage({super.key});
+
+  @override
+  Widget build(BuildContext context) => Live<List<Json>>(
+        every: const Duration(seconds: 60),
+        load: () async => asList(await api('my_charges')).map(asJson).toList(),
+        builder: (context, charges, reload) => PageFrame(
+          title: 'My charges',
+          subtitle: 'Damage you\'ve been charged for. You can dispute a charge once; Vestra\'s team decides.',
+          children: [ChargesList(charges: charges, onChanged: reload)],
+        ),
+      );
 }

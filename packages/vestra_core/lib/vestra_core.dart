@@ -4,6 +4,7 @@ library;
 export 'package:supabase_flutter/supabase_flutter.dart' show Supabase, AuthState, AuthChangeEvent;
 
 export 'src/api.dart';
+export 'src/charges.dart';
 export 'src/format.dart';
 export 'src/glow.dart';
 export 'src/login.dart';
