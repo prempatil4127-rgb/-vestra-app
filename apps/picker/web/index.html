@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <base href="$FLUTTER_BASE_HREF">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="The shop-floor app for Vestra store teams.">
+  <meta name="theme-color" content="#150D19">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-title" content="Vestra Picker">
+  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+  <link rel="icon" type="image/png" href="favicon.png">
+  <link rel="manifest" href="manifest.json">
+  <title>Vestra Picker</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #150D19; }
+    #splash { position: fixed; inset: 0; display: grid; place-items: center; color: #F5ECF2;
+              font: 800 34px/1 system-ui, -apple-system, "Segoe UI", sans-serif; letter-spacing: -1px; }
+    #splash span { color: #FF4F93; }
+    #splash small { font-weight: 600; color: #AD9CB0; letter-spacing: 0; }
+  </style>
+</head>
+<body>
+  <div id="splash" role="status" aria-label="Loading Vestra Picker">
+    <div>vestra<span>.</span><small> picker</small></div>
+  </div>
+  <script src="flutter_bootstrap.js" async></script>
+</body>
+</html>

@@ -10,6 +10,7 @@ One repository, three apps, one backend:
 | `apps/partner` | Vestra Partner: rider mode and store mode (picked by the account's role) | Android, web |
 | `apps/console` | Vestra Console: ops & admin pages, and the brand portal | Web |
 | `apps/store` | Vestra Store Console: one dark store's work for its pickers, assistant managers, store manager and fleet coordinators (see `docs/store-console-plan.pdf`) | Web, Android |
+| `apps/picker` | Vestra Picker: the shop-floor app for pickers and store managers: shifts, attendance, orders and store tasks (see `docs/picker-app-plan.pdf`) | Android, web |
 | `packages/vestra_core` | Shared theme, fonts, login screen, backend calls, widgets | — |
 | `supabase/migrations` | The database: 35 tables, access rules, and every business rule as SQL functions | Supabase |
 | `supabase/functions` | Edge Functions that hold secret keys (Razorpay) | Supabase |
@@ -33,6 +34,7 @@ That starts the backend on http://localhost:54321 and serves the built apps:
 | Partner (rider / store) | http://localhost:3002 |
 | Console | http://localhost:3003 |
 | Store Console | http://localhost:3004 |
+| Picker | http://localhost:3005 |
 
 Build an app after changing it (once per app): `cd apps/customer && flutter build web`.
 Start over with fresh sample data: `node supabase/local/server.mjs --reset`.
