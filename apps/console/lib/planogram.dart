@@ -1,5 +1,11 @@
+import 'dart:js_interop';
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:vestra_core/vestra_core.dart';
+import 'package:web/web.dart' as web;
+
+import 'planogram_excel.dart';
 
 // Planogram: each store's racks and their bins (VS-A1-01-1A …), which catalog goes in which series (A clothing, B
 // beauty, S footwear, J jewellery …), and which category sits on which rack columns. Store Console puts stock away only
@@ -9,6 +15,16 @@ const _palette = [
   Color(0xFF6C8CFF), Color(0xFF39B98A), Color(0xFFE59A3B), Color(0xFFD45B9C), Color(0xFF8E6CF0),
   Color(0xFF3DB2D6), Color(0xFFCF6B4E), Color(0xFF9BBF3C), Color(0xFFB9852F), Color(0xFF5E9E9B),
 ];
+
+void _download(String name, List<int> bytes) {
+  final url = web.URL.createObjectURL(web.Blob([Uint8List.fromList(bytes).toJS].toJS,
+      web.BlobPropertyBag(type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')));
+  (web.HTMLAnchorElement()
+        ..href = url
+        ..download = name)
+      .click();
+  web.URL.revokeObjectURL(url);
+}
 
 Color _catColor(String? id) => id == null ? Colors.transparent : _palette[id.hashCode.abs() % _palette.length];
 
@@ -57,7 +73,9 @@ class _PlanogramPageState extends State<PlanogramPage> {
                 ]),
               ),
               const SizedBox(height: 20),
-              if (id != null) _Plan(key: ValueKey(id), storeId: id),
+              if (id != null)
+                _Plan(key: ValueKey(id), storeId: id,
+                    storeCode: '${stores.firstWhere((s) => s['id'] == id)['code']}'),
             ],
           );
         },
@@ -65,8 +83,9 @@ class _PlanogramPageState extends State<PlanogramPage> {
 }
 
 class _Plan extends StatelessWidget {
-  const _Plan({super.key, required this.storeId});
+  const _Plan({super.key, required this.storeId, required this.storeCode});
   final String storeId;
+  final String storeCode;
 
   @override
   Widget build(BuildContext context) => Live<Json>(
@@ -142,6 +161,70 @@ class _Plan extends StatelessWidget {
             await run(() => api('ops_planogram_auto', {'p_store': storeId, 'p_apply': true}));
           }
 
+          // Upload: read the workbook, show what would change (or each problem with its sheet and row), apply on yes.
+          Future<void> upload() async {
+            final picked = await attempt(context, readPlanogramFile);
+            if (picked == null || !context.mounted) return;
+            final (name, sheet) = picked;
+            final check = await attempt(context, () async => asJson(await api('ops_planogram_import', {'p_store': storeId, 'p': sheet})));
+            if (check == null || !context.mounted) return;
+            final ok = check['ok'] == true;
+            final errors = [for (final e in asList(check['errors'])) asJson(e)];
+            final sum = asJson(check['summary'] ?? {});
+            final apply = await showDialog<bool>(
+              context: context,
+              builder: (context) => AlertDialog(
+                title: Text(ok ? 'Upload $name?' : 'Fix ${errors.length} problem${errors.length == 1 ? '' : 's'} in $name'),
+                content: SizedBox(
+                  width: 560,
+                  child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    if (ok) ...[
+                      for (final (label, n) in [
+                        ('New racks', sum['racks_added']),
+                        ('Racks with a new bin size', sum['racks_resized']),
+                        ('Series changed', sum['series_changed']),
+                        ('Placements (they replace the ${sum['placements_before']} there now)', sum['placements']),
+                      ])
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 4),
+                          child: Row(children: [
+                            Expanded(child: Text(label)),
+                            Text('$n', style: mono(context, weight: FontWeight.w800)),
+                          ]),
+                        ),
+                      const SizedBox(height: 8),
+                      Text('Stock already on bins stays where it is; new stock follows the new plan.', style: context.text.bodySmall),
+                    ] else ...[
+                      Text('Nothing was saved. Fix these rows in the file and upload it again.', style: context.text.bodySmall),
+                      const SizedBox(height: 8),
+                      Flexible(
+                        child: ListView(shrinkWrap: true, children: [
+                          for (final e in errors)
+                            ListTile(
+                              dense: true,
+                              leading: Icon(Icons.error_outline_rounded, color: context.colors.danger),
+                              title: Text('${e['message']}'),
+                              subtitle: Text('${e['sheet']} sheet, row ${e['row']}'),
+                            ),
+                        ]),
+                      ),
+                    ],
+                  ]),
+                ),
+                actions: [
+                  TextButton(onPressed: () => Navigator.pop(context), child: Text(ok ? 'Cancel' : 'Close')),
+                  if (ok) FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Save these changes')),
+                ],
+              ),
+            );
+            if (apply != true || !context.mounted) return;
+            final done = await attempt(context, () async => asJson(await api('ops_planogram_import', {'p_store': storeId, 'p': sheet, 'p_apply': true})));
+            if (done != null && context.mounted) {
+              showNote(context, done['applied'] == true ? 'Planogram updated from $name.' : 'Nothing saved: the store changed meanwhile. Upload again.');
+            }
+            await reload();
+          }
+
           final bins = racks.fold<int>(0, (n, r) => n + asList(r['bins']).length);
           final used = racks.fold<int>(0, (n, r) => n + asList(r['bins']).where((b) => (b['qty'] as num) > 0).length);
 
@@ -154,6 +237,12 @@ class _Plan extends StatelessWidget {
               const SizedBox(width: 8),
               FilledButton.icon(onPressed: addRack, icon: const Icon(Icons.add_rounded, size: 18), label: const Text('Add rack')),
               OutlinedButton.icon(onPressed: autoPlan, icon: const Icon(Icons.auto_awesome_rounded, size: 18), label: const Text('Auto-plan')),
+              OutlinedButton.icon(
+                onPressed: () => _download(planogramFileName(storeCode), planogramWorkbook(p, storeCode)),
+                icon: const Icon(Icons.download_rounded, size: 18),
+                label: const Text('Export Excel'),
+              ),
+              OutlinedButton.icon(onPressed: upload, icon: const Icon(Icons.upload_file_rounded, size: 18), label: const Text('Upload Excel')),
             ]),
             const SizedBox(height: 20),
             const SectionLabel('Series · tap a catalog to change its letter'),

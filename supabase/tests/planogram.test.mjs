@@ -133,3 +133,54 @@ test('auto-plan shares each series\' columns by demand, with no gaps or overlaps
   }
   assert.ok(applied.planogram.unplaced.every((u) => u.series === 'H' && !u.has_racks), 'only home decor, which has no racks yet')
 })
+
+test('a spreadsheet import checks every row, previews, then applies all at once', async () => {
+  const sheet = {
+    racks: [
+      { row: 2, series: 'A', number: 1, columns: 7, levels: 1, positions: 4, capacity: 25 },
+      { row: 3, series: 'S', number: 1, columns: 5, levels: 1, positions: 4, capacity: 10 },
+    ],
+    series: [{ row: 2, catalog: 'footwear', series: 'S' }, { row: 3, catalog: 'beauty', series: '' }],
+    placements: [
+      { row: 2, rack: 'VS-A1', col_from: 1, col_to: 3, category: 'women-tops' },
+      { row: 3, rack: 'vs-s1', col_from: 1, col_to: 5, category: 'footwear' },
+    ],
+  }
+  const preview = await admin('ops_planogram_import', { p_store: baner.id, p: sheet })
+  assert.equal(preview.ok, true)
+  assert.equal(preview.applied, false)
+  assert.equal(preview.summary.racks_added, 1)
+  assert.equal(preview.summary.racks_resized, 1)
+  assert.equal(preview.summary.placements, 2)
+  let now = await admin('ops_planogram', { p_store: baner.id })
+  assert.ok(!now.racks.some((r) => r.code === 'VS-S1'), 'a preview changes nothing')
+
+  const done = await admin('ops_planogram_import', { p_store: baner.id, p: sheet, p_apply: true })
+  assert.deepEqual([done.ok, done.applied], [true, true])
+  now = await admin('ops_planogram', { p_store: baner.id })
+  assert.equal(now.racks.find((r) => r.code === 'VS-S1').bins.length, 20)
+  assert.equal(now.racks.find((r) => r.code === 'VS-A1').bin_capacity, 25)
+  assert.deepEqual(now.racks.flatMap((r) => r.slots.map((s) => `${r.code} ${s.col_from}-${s.col_to} ${s.category}`)).sort(),
+    ['VS-A1 1-3 Tops', 'VS-S1 1-5 Footwear'])
+
+  const bad = await admin('ops_planogram_import', { p_store: baner.id, p_apply: true, p: {
+    racks: [{ row: 2, series: 'AA', number: 1, columns: 7, levels: 1, positions: 4, capacity: 20 },
+            { row: 3, series: 'A', number: 1, columns: 6, levels: 1, positions: 4, capacity: 20 }],
+    series: [{ row: 2, catalog: 'women-tops', series: 'A' }],
+    placements: [{ row: 2, rack: 'VS-A1', col_from: 1, col_to: 2, category: 'nope' }],
+  } })
+  assert.equal(bad.ok, false)
+  assert.deepEqual(bad.errors.map((e) => `${e.sheet}:${e.row}`), ['Racks:2', 'Racks:3', 'Series:2', 'Placements:2'])
+
+  const clash = await admin('ops_planogram_import', { p_store: baner.id, p_apply: true, p: {
+    placements: [{ row: 2, rack: 'VS-A1', col_from: 1, col_to: 3, category: 'women-tops' },
+                 { row: 3, rack: 'VS-A1', col_from: 3, col_to: 4, category: 'men' },
+                 { row: 4, rack: 'VS-S1', col_from: 1, col_to: 2, category: 'women-tops' },
+                 { row: 5, rack: 'VS-Z9', col_from: 1, col_to: 1, category: 'men' }],
+  } })
+  assert.deepEqual(clash.errors.map((e) => e.row), [3, 4, 5])
+  assert.equal(clash.applied, false)
+  now = await admin('ops_planogram', { p_store: baner.id })
+  assert.equal(now.racks.flatMap((r) => r.slots).length, 2, 'nothing changed')
+  await fails(manager('ops_planogram_import', { p_store: baner.id, p: sheet }), 'NOT_ALLOWED')
+})
