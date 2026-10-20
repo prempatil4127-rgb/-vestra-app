@@ -335,13 +335,47 @@ class _ShelvesPageState extends State<ShelvesPage> {
     await reload();
   }
 
-  // Empty a whole shelf: onto another shelf, or each item into its planogram bins. Shows what would move first.
+  // Move stock off a shelf: everything, or chosen items and pieces; onto another shelf or bin, or each item into its
+  // planogram bins. Shows what would move first.
   Future<void> _moveShelf(String? from, Future<void> Function() reload) async {
-    from ??= (await askText(context, 'Move everything off which shelf?', hint: 'Scan or type the shelf code'))?.trim().toUpperCase();
+    from ??= (await askText(context, 'Move stock off which shelf?', hint: 'Scan or type the shelf code'))?.trim().toUpperCase();
     if (from == null || from.isEmpty || !mounted) return;
+    final what = await showDialog<String>(
+      context: context,
+      builder: (context) => SimpleDialog(title: Text('What to move off $from'), children: [
+        SimpleDialogOption(
+          onPressed: () => Navigator.pop(context, 'all'),
+          child: const ListTile(leading: Icon(Icons.select_all_rounded), title: Text('Everything'), subtitle: Text('Every item on the shelf')),
+        ),
+        SimpleDialogOption(
+          onPressed: () => Navigator.pop(context, 'pick'),
+          child: const ListTile(
+            leading: Icon(Icons.checklist_rounded),
+            title: Text('Choose items'),
+            subtitle: Text('Pick the items and how many pieces of each'),
+          ),
+        ),
+      ]),
+    );
+    if (what == null || !mounted) return;
+    List<Json>? chosen;
+    if (what == 'pick') {
+      final here = await attempt(context, () async => asList(await api('store_stock', {'p_query': from})).map(asJson).toList());
+      if (here == null || !mounted) return;
+      final items = [
+        for (final i in here)
+          if (_at(i, from) > 0) (i, _at(i, from)),
+      ];
+      if (items.isEmpty) {
+        showNote(context, 'Nothing on $from to move.');
+        return;
+      }
+      chosen = await showDialog<List<Json>>(context: context, builder: (_) => _ChooseItems(shelf: from!, items: items));
+      if (chosen == null || !mounted) return;
+    }
     final where = await showDialog<String>(
       context: context,
-      builder: (context) => SimpleDialog(title: Text('Move everything on $from to'), children: [
+      builder: (context) => SimpleDialog(title: Text('Move ${chosen == null ? 'everything on $from' : 'the chosen pieces'} to'), children: [
         SimpleDialogOption(
           onPressed: () => Navigator.pop(context, ''),
           child: const ListTile(
@@ -354,17 +388,18 @@ class _ShelvesPageState extends State<ShelvesPage> {
           onPressed: () => Navigator.pop(context, '?'),
           child: const ListTile(
             leading: Icon(Icons.shelves),
-            title: Text('Another shelf'),
-            subtitle: Text('Everything onto one shelf you choose'),
+            title: Text('Another shelf or bin'),
+            subtitle: Text('All of it onto one shelf or bin you choose'),
           ),
         ),
       ]),
     );
     if (where == null || !mounted) return;
-    final to = where == '?' ? (await askText(context, 'Move everything on $from to', hint: 'Scan or type the shelf code'))?.trim() : null;
+    final to = where == '?' ? (await askText(context, chosen == null ? 'Move everything on $from to' : 'Move the chosen pieces to', hint: 'Scan or type the shelf code'))?.trim() : null;
     if (where == '?' && (to == null || to.isEmpty)) return;
     if (!mounted) return;
-    Future<Json?> run(bool apply) => attempt(context, () async => asJson(await api('store_move_shelf', {'p_from': from, 'p_to': to, 'p_apply': apply})));
+    Future<Json?> run(bool apply) => attempt(context,
+        () async => asJson(await api('store_move_shelf', {'p_from': from, 'p_to': to, 'p_apply': apply, 'p_items': ?chosen})));
     final plan = await run(false);
     if (plan == null || !mounted) return;
     final moved = [for (final m in asList(plan['moved'])) asJson(m)];
@@ -441,7 +476,7 @@ class _ShelvesPageState extends State<ShelvesPage> {
                   Navigator.pop(context);
                   _moveShelf(shelf['code'] as String, reload);
                 },
-                child: const Text('Move everything'),
+                child: const Text('Move stock'),
               ),
             TextButton(
               onPressed: () {
@@ -581,6 +616,86 @@ class _ReturnCardState extends State<_ReturnCard> {
           ),
         ]),
       ),
+    );
+  }
+}
+
+/// Choose items on a shelf and how many pieces of each to move. Returns [{sku_id, qty}].
+class _ChooseItems extends StatefulWidget {
+  const _ChooseItems({required this.shelf, required this.items});
+  final String shelf;
+  final List<(Json, int)> items;
+
+  @override
+  State<_ChooseItems> createState() => _ChooseItemsState();
+}
+
+class _ChooseItemsState extends State<_ChooseItems> {
+  final Map<String, int> _qty = {}; // chosen items only
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final pieces = _qty.values.fold<int>(0, (n, q) => n + q);
+    return AlertDialog(
+      title: Text('Choose what to move off ${widget.shelf}'),
+      content: SizedBox(
+        width: 560,
+        child: ListView(shrinkWrap: true, children: [
+          for (final (item, here) in widget.items)
+            Builder(builder: (context) {
+              final id = item['sku_id'] as String;
+              final on = _qty.containsKey(id);
+              final q = _qty[id] ?? here;
+              return Container(
+                margin: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.fromLTRB(4, 6, 8, 6),
+                decoration: BoxDecoration(
+                  color: on ? c.accent.withValues(alpha: 0.08) : c.bg,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: on ? c.accent.withValues(alpha: 0.6) : Colors.transparent),
+                ),
+                child: Row(children: [
+                  Checkbox(
+                    value: on,
+                    onChanged: (v) => setState(() => v == true ? _qty[id] = here : _qty.remove(id)),
+                  ),
+                  SizedBox(width: 26, height: 34, child: ProductSwatch(hex: item['colour_hex'] as String?, radius: 6)),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(_what(item), style: context.text.titleSmall, overflow: TextOverflow.ellipsis),
+                      Text('${item['sku_code']} · $here here', style: context.text.bodySmall),
+                    ]),
+                  ),
+                  IconButton(
+                    tooltip: 'One less',
+                    onPressed: on && q > 1 ? () => setState(() => _qty[id] = q - 1) : null,
+                    icon: const Icon(Icons.remove_rounded),
+                  ),
+                  SizedBox(
+                    width: 34,
+                    child: Text('${on ? q : 0}', textAlign: TextAlign.center, style: mono(context, size: 16, weight: FontWeight.w800)),
+                  ),
+                  IconButton(
+                    tooltip: 'One more',
+                    onPressed: q < here || !on ? () => setState(() => _qty[id] = on ? q + 1 : 1) : null,
+                    icon: const Icon(Icons.add_rounded),
+                  ),
+                ]),
+              );
+            }),
+        ]),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        FilledButton(
+          onPressed: _qty.isEmpty
+              ? null
+              : () => Navigator.pop(context, [for (final e in _qty.entries) <String, dynamic>{'sku_id': e.key, 'qty': e.value}]),
+          child: Text(_qty.isEmpty ? 'Choose items' : 'Next · $pieces piece${pieces == 1 ? '' : 's'}'),
+        ),
+      ],
     );
   }
 }

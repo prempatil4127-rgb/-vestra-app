@@ -67,3 +67,22 @@ test('a planogram bin only takes items that belong there', async () => {
   assert.match(r.stayed[0].why, /Doesn't belong on VS-B1-/)
   await balanced()
 })
+
+test('by the piece: only the chosen items, and only that many of each', async () => {
+  await manager('store_add_shelves', { p_codes: ['M-02-1', 'M-02-2'] })
+  const [a, b] = await sql(`select s.id from skus s join products p on p.id = s.product_id
+                            where p.title in ('Satin Slip Dress', 'Linen Co-ord Set') order by p.title, s.sku_code limit 2`)
+  for (const x of [a, b]) {
+    await manager('store_count', { p_sku: x.id, p_counted: 40 })
+    await manager('store_move_stock', { p_sku: x.id, p_from: 'RECEIVING', p_to: 'M-02-1', p_qty: 5 })
+  }
+  await fails(manager('store_move_shelf', { p_from: 'M-02-1', p_to: 'M-02-2', p_items: [] }), 'NO_ITEMS')
+  await fails(manager('store_move_shelf', { p_from: 'M-02-1', p_to: 'M-02-2', p_items: [{ sku_id: a.id, qty: 6 }] }), 'NOT_ENOUGH_HERE')
+  await fails(manager('store_move_shelf', { p_from: 'M-02-1', p_to: 'M-02-2', p_items: [{ sku_id: a.id, qty: 0 }] }), 'BAD_QTY')
+  const r = await manager('store_move_shelf', { p_from: 'M-02-1', p_to: 'M-02-2', p_apply: true, p_items: [{ sku_id: a.id, qty: 3 }] })
+  assert.deepEqual(r.moved.map((m) => [m.qty, m.to]), [[3, 'M-02-2']])
+  const left = Object.fromEntries((await onShelf('M-02-1')).map((x) => [x.sku_id, x.qty]))
+  assert.deepEqual([left[a.id], left[b.id]], [2, 5], 'two of the first stay, the other item untouched')
+  assert.deepEqual((await onShelf('M-02-2')).map((x) => [x.sku_id, x.qty]), [[a.id, 3]])
+  await balanced()
+})
