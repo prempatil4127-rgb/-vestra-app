@@ -11,6 +11,7 @@ import 'express.dart';
 import 'riders.dart';
 import 'sla.dart';
 import 'inventory.dart';
+import 'variance.dart';
 import 'planogram.dart';
 import 'store_access.dart';
 import 'storefront.dart';
@@ -40,6 +41,7 @@ List<ConsolePage> opsPages({required bool admin}) => [
   ConsolePage('Store access', Icons.admin_panel_settings_outlined, (_) => const StoreAccessPage(), group: 'Stores'),
   ConsolePage('Planogram', Icons.view_module_outlined, (_) => const PlanogramPage(), group: 'Stores'),
   ConsolePage('Inventory & performance', Icons.inventory_2_outlined, (_) => const InventoryPage(), group: 'Stores'),
+  ConsolePage('Counts & variances', Icons.difference_outlined, (_) => const VarianceCentralPage(), group: 'Stores'),
   ConsolePage('Coverage planner', Icons.grid_on_rounded, (_) => const CoveragePage(), group: 'Stores'),
   ConsolePage('Express shelf', Icons.bolt_rounded, (_) => const ExpressPage(), group: 'Stores'),
   // What we sell and who sells it
