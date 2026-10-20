@@ -4,6 +4,7 @@ import 'api.dart';
 import 'format.dart';
 import 'shell.dart';
 import 'theme.dart';
+import 'tickets_view.dart';
 import 'widgets.dart';
 
 // One variance as Store Console and Vestra Console show it: items with photos, history, any charge, and the
@@ -50,12 +51,13 @@ class VarianceAmounts extends StatelessWidget {
   }
 }
 
-/// One variance. [central] is Vestra Console: it decides through the ops functions and can also reverse an approved
-/// count or damage and waive or keep a charge.
+/// One variance and its tickets. [central] is Vestra Console: it decides through the ops functions and can also
+/// reverse an approved count or damage. [onRaiseTicket] (Store Console) opens the ticket form for this variance.
 class VarianceScreen extends StatefulWidget {
-  const VarianceScreen({super.key, required this.id, this.central = false});
+  const VarianceScreen({super.key, required this.id, this.central = false, this.onRaiseTicket});
   final String id;
   final bool central;
+  final Future<void> Function(Json variance)? onRaiseTicket;
 
   @override
   State<VarianceScreen> createState() => _VarianceScreenState();
@@ -81,28 +83,10 @@ class _VarianceScreenState extends State<VarianceScreen> {
         {'p_variance': widget.id, 'p_action': action, 'p_note': note});
   }
 
-  Future<void> _raiseCase(Json v) async {
-    final args = await showDialog<Json>(context: context, builder: (_) => _CaseDialog(v: v));
-    if (args == null || !mounted) return;
-    await _run('store_case_raise', {'p_variance': widget.id, ...args});
-  }
-
-  Future<void> _judge(Json c, bool genuine) async {
-    final note = (await askText(context, genuine ? 'Genuine: it\'s deducted now. Why?' : 'Not genuine: the case is dropped. Why?'))?.trim();
-    if (note == null || note.isEmpty || !mounted) return;
-    await _run('ops_case_decide', {'p_case': c['id'], 'p_genuine': genuine, 'p_note': note});
-  }
-
   Future<void> _reverse() async {
-    final why = (await askText(context, 'Why reverse? Stock goes back and any charge is waived.'))?.trim();
+    final why = (await askText(context, 'Why reverse? Stock goes back and its tickets close.'))?.trim();
     if (why == null || why.isEmpty || !mounted) return;
     await _run('ops_variance_reverse', {'p_variance': widget.id, 'p_note': why});
-  }
-
-  Future<void> _waive(Json c) async {
-    final note = (await askText(context, 'Waive the deduction: why?'))?.trim();
-    if (note == null || note.isEmpty || !mounted) return;
-    await _run('ops_charge_decide', {'p_charge': c['id'], 'p_waive': true, 'p_note': note});
   }
 
   @override
@@ -111,7 +95,7 @@ class _VarianceScreenState extends State<VarianceScreen> {
         builder: (context, snap) {
           final c = context.colors;
           final v = snap.data;
-          final cases = [for (final x in asList(v?['cases'])) asJson(x)];
+          final tickets = asList(v?['tickets']);
           return Scaffold(
             appBar: AppBar(title: Text(v == null ? 'Variance' : '${v['code']} · ${varianceSources[v['source']] ?? v['source']}')),
             body: snap.hasError
@@ -162,29 +146,21 @@ class _VarianceScreenState extends State<VarianceScreen> {
                           const SizedBox(height: 14),
                           OutlinedButton.icon(onPressed: _reverse, icon: const Icon(Icons.undo_rounded), label: const Text('Reverse')),
                         ],
-                        if (cases.isNotEmpty || (!widget.central && v['can_raise_case'] == true)) ...[
+                        if (tickets.isNotEmpty || (widget.onRaiseTicket != null && v['can_raise_ticket'] == true)) ...[
                           const SizedBox(height: 20),
-                          const SectionLabel('Damage cases'),
+                          const SectionLabel('Tickets'),
                           const SizedBox(height: 8),
-                          for (final x in cases)
-                            _CaseCard(
-                              c: x,
-                              actions: [
-                                if (widget.central && x['status'] == 'review') ...[
-                                  FilledButton(onPressed: () => _judge(x, true), child: const Text('Genuine, deduct')),
-                                  OutlinedButton(onPressed: () => _judge(x, false), child: const Text('Not genuine')),
-                                ],
-                                if (widget.central && x['status'] == 'charged')
-                                  OutlinedButton(onPressed: () => _waive(x), child: const Text('Waive deduction')),
-                              ],
-                            ),
-                          if (!widget.central && v['can_raise_case'] == true)
+                          for (final t in tickets) TicketCard(t: t),
+                          if (widget.onRaiseTicket != null && v['can_raise_ticket'] == true)
                             Align(
                               alignment: Alignment.centerLeft,
                               child: OutlinedButton.icon(
-                                onPressed: () => _raiseCase(v),
-                                icon: const Icon(Icons.report_outlined),
-                                label: const Text('Raise a damage case'),
+                                onPressed: () async {
+                                  await widget.onRaiseTicket!(v);
+                                  if (mounted) setState(() => _v = _load());
+                                },
+                                icon: const Icon(Icons.confirmation_number_outlined),
+                                label: const Text('Raise a ticket'),
                               ),
                             ),
                         ],
@@ -243,226 +219,3 @@ class _VarianceScreenState extends State<VarianceScreen> {
       );
 }
 
-/// What a damage case's status means to the people involved.
-String caseStatusLabel(String? s) => switch (s) {
-      'review' => 'Under review by Vestra',
-      'charged' => 'Deducted',
-      'rejected' => 'Not genuine, no deduction',
-      'waived' => 'Waived',
-      'disputed' => 'Disputed',
-      _ => 'Kept',
-    };
-
-Color caseStatusColor(BuildContext context, String? s) {
-  final c = context.colors;
-  return switch (s) { 'review' => c.warn, 'charged' => c.danger, 'rejected' || 'waived' => c.ok, _ => c.muted };
-}
-
-/// Damage photos in a row; tap one to see it full size.
-class DamagePhotos extends StatelessWidget {
-  const DamagePhotos({super.key, required this.paths, this.size = 64});
-  final List<String> paths;
-  final double size;
-
-  @override
-  Widget build(BuildContext context) => Wrap(spacing: 8, runSpacing: 8, children: [
-        for (final path in paths)
-          InkWell(
-            borderRadius: BorderRadius.circular(10),
-            onTap: () => showPhoto(context, PrivateImage(bucket: 'damage', path: path, fit: BoxFit.contain)),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(10),
-              child: SizedBox.square(dimension: size, child: PrivateImage(bucket: 'damage', path: path)),
-            ),
-          ),
-      ]);
-}
-
-class _CaseCard extends StatelessWidget {
-  const _CaseCard({required this.c, this.actions = const []});
-  final Json c;
-  final List<Widget> actions;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    final status = c['status'] as String?;
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(color: colors.surface, borderRadius: BorderRadius.circular(14)),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          Expanded(
-            child: Wrap(spacing: 8, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
-              Text('${c['code'] ?? ''}', style: mono(context, weight: FontWeight.w800)),
-              Text('${c['name'] ?? ''} · ${c['role']}', style: context.text.titleSmall),
-              StatusPill(caseStatusLabel(status), color: caseStatusColor(context, status)),
-            ]),
-          ),
-          Text(rupees(c['amount'] as num), style: mono(context, size: 16, weight: FontWeight.w800, color: caseStatusColor(context, status))),
-        ]),
-        const SizedBox(height: 4),
-        Text([
-          if (c['mode'] == 'pct') '${c['pct']}% of the selling price' else 'Fixed amount',
-          'raised by ${c['raised_by']} · ${dayAndTime(c['at'])}',
-        ].join(' · '), style: context.text.bodySmall),
-        const SizedBox(height: 6),
-        Text('${c['details']}', style: context.text.bodyMedium),
-        const SizedBox(height: 8),
-        DamagePhotos(paths: [...?(c['photos'] as List?)?.cast<String>()]),
-        if (c['reply_note'] != null) ...[
-          const SizedBox(height: 8),
-          Text('Their side: ${c['reply_note']}', style: context.text.bodyMedium?.copyWith(color: colors.warn)),
-        ],
-        if (c['decision_note'] != null) ...[
-          const SizedBox(height: 4),
-          Text('Vestra: ${c['decision_note']}', style: context.text.bodySmall),
-        ],
-        if (actions.isNotEmpty) ...[
-          const SizedBox(height: 10),
-          Wrap(spacing: 8, runSpacing: 8, children: actions),
-        ],
-      ]),
-    );
-  }
-}
-
-/// Raising a damage case: who (by staff code), a % of the selling price or a rupee amount up to the cost, 1 to 3
-/// photos and what happened. Returns store_case_raise's arguments.
-class _CaseDialog extends StatefulWidget {
-  const _CaseDialog({required this.v});
-  final Json v;
-
-  @override
-  State<_CaseDialog> createState() => _CaseDialogState();
-}
-
-class _CaseDialogState extends State<_CaseDialog> {
-  String? _person;
-  String _mode = 'pct';
-  late final _value = TextEditingController(text: '${widget.v['default_pct'] ?? 50}');
-  final _details = TextEditingController();
-  final _photos = <String>[];
-  bool _uploading = false;
-
-  @override
-  void dispose() {
-    _value.dispose();
-    _details.dispose();
-    super.dispose();
-  }
-
-  // The charge in paise, or null when the number isn't valid.
-  int? get _charge {
-    final n = num.tryParse(_value.text.trim());
-    if (n == null || n <= 0) return null;
-    return _mode == 'pct' ? ((widget.v['loss_value'] as num) * n / 100).round() : (n * 100).round();
-  }
-
-  Future<void> _addPhoto() async {
-    setState(() => _uploading = true);
-    final path = await attempt(context, () => pickPrivatePhoto(context, 'damage'));
-    if (!mounted) return;
-    setState(() {
-      _uploading = false;
-      if (path != null) _photos.add(path);
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    final people = asList(widget.v['people']).map(asJson).toList();
-    final cost = widget.v['loss_cost'] as num;
-    final charge = _charge;
-    final over = charge != null && charge > cost;
-    final ready = _person != null && charge != null && !over && _photos.isNotEmpty && _details.text.trim().isNotEmpty;
-    return AlertDialog(
-      title: const Text('Raise a damage case'),
-      content: SizedBox(
-        width: 460,
-        child: SingleChildScrollView(
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            DropdownButtonFormField<String>(
-              initialValue: _person,
-              isExpanded: true,
-              decoration: const InputDecoration(labelText: 'Picker or rider'),
-              items: [
-                for (final p in people)
-                  DropdownMenuItem(
-                    value: p['id'] as String,
-                    child: Text('${p['code'] ?? '-'} · ${p['name'] ?? 'No name'} · ${p['kind'] == 'rider' ? 'rider' : 'store team'}',
-                        overflow: TextOverflow.ellipsis),
-                  ),
-              ],
-              onChanged: (v) => setState(() => _person = v),
-            ),
-            const SizedBox(height: 14),
-            SegmentedButton<String>(
-              segments: const [
-                ButtonSegment(value: 'pct', label: Text('% of price')),
-                ButtonSegment(value: 'amount', label: Text('₹ amount')),
-              ],
-              selected: {_mode},
-              onSelectionChanged: (s) => setState(() {
-                _mode = s.first;
-                _value.text = _mode == 'pct' ? '${widget.v['default_pct'] ?? 50}' : '';
-              }),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: _value,
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              onChanged: (_) => setState(() {}),
-              decoration: InputDecoration(
-                labelText: _mode == 'pct' ? 'Percent of ${rupees(widget.v['loss_value'] as num)}' : 'Amount (₹)',
-                helperText: charge == null ? 'Up to the cost, ${rupees(cost)}' : 'Charge ${rupees(charge)} · up to ${rupees(cost)}',
-                errorText: over ? 'More than the cost, ${rupees(cost)}' : null,
-              ),
-            ),
-            const SizedBox(height: 14),
-            Text('Photos of the damage (1 to 3)', style: context.text.labelLarge),
-            const SizedBox(height: 8),
-            Row(children: [
-              DamagePhotos(paths: _photos, size: 56),
-              if (_photos.isNotEmpty) const SizedBox(width: 8),
-              if (_photos.length < 3)
-                OutlinedButton.icon(
-                  onPressed: _uploading ? null : _addPhoto,
-                  icon: _uploading
-                      ? const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                      : const Icon(Icons.add_a_photo_outlined),
-                  label: const Text('Add photo'),
-                ),
-            ]),
-            const SizedBox(height: 14),
-            TextField(
-              controller: _details,
-              maxLines: 3,
-              onChanged: (_) => setState(() {}),
-              decoration: const InputDecoration(labelText: 'What happened?', hintText: 'Where, when and how it was damaged'),
-            ),
-            const SizedBox(height: 8),
-            Text('Vestra reviews the case and the person\'s reply. Nothing is deducted until Vestra finds it genuine.',
-                style: context.text.bodySmall?.copyWith(color: c.muted)),
-          ]),
-        ),
-      ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-        FilledButton(
-          onPressed: !ready
-              ? null
-              : () => Navigator.pop(context, <String, dynamic>{
-                    'p_person': _person,
-                    'p_photos': _photos,
-                    'p_details': _details.text.trim(),
-                    if (_mode == 'pct') 'p_pct': num.parse(_value.text.trim()) else 'p_amount': charge,
-                  }),
-          child: const Text('Send to Vestra'),
-        ),
-      ],
-    );
-  }
-}

@@ -30,6 +30,19 @@ Decided with Prem on 2026-10-20. Builds on the cycle counts in `supabase/migrati
 | Central review | Vestra Console marks a case genuine (the deduction lands in the rider's earnings or the picker's charges) or not genuine (dropped). No dispute afterwards. A later reversal of the variance waives a charged case. |
 | Photo access | The uploader, the store's managers, Vestra Console and the person the case is against. |
 
+## Tickets (decided 2026-10-20, replaces damage cases)
+
+| Topic | Decision |
+|---|---|
+| One system | Damage cases become tickets; existing cases carry over. Store variance keeps a **Raise a ticket** button that opens the form pre-filled with its VAR ID and item. |
+| Who raises | The store manager or assistant store manager, from a new **Tickets** page in Store Console. |
+| What a ticket holds | The central team it goes to (Store operations, Rider operations, Customer support, Finance); what happened (Damaged, Torn, Missing, Used / worn, Customer not genuine, Something else); the product (scan or search) and pieces; optionally a VAR ID or an order number; optionally a rider or picker by code, and then optionally a charge (% of the selling price or ₹, never more than the pieces' cost); 1 to 3 photos; details. ID `TKT-BAN01-000001`. |
+| Their side | A rider or picker named on a ticket sees it under review with the photos and can reply once. |
+| Central | A new **Tickets** page in Vestra Console. Every ops/admin user sees every ticket and filters by team, status, reason and store. Approve (genuine; any charge is deducted then) or reject (not genuine, dropped), both with a note; a deducted ticket can be waived later. Exports, including deductions for payroll. |
+| Counts & variances | Loses ticket approval (tickets show read-only, linking to Tickets). Central still approves, declines or reverses variances there. |
+
+Build steps: (1) database and tests, (2) Store Console Tickets page, form and the rider's and picker's view, (3) Vestra Console Tickets page and the Counts & variances clean-up.
+
 ## Phases
 
 1. **Database.** These tables:

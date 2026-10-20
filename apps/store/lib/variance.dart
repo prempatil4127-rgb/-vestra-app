@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:vestra_core/vestra_core.dart';
 import 'package:vestra_scan/vestra_scan.dart';
 
+import 'tickets.dart';
+
 // Store variance: every difference between the system and the shelves, from counts and damage, each with its VAR ID,
 // items, history and any charge to a picker or rider. Managers decide the pending ones; the server checks everything.
 
@@ -54,7 +56,7 @@ class _VariancePageState extends State<VariancePage> {
                   margin: const EdgeInsets.only(bottom: 8),
                   child: ListTile(
                     onTap: () async {
-                      await Navigator.push(context, MaterialPageRoute(builder: (_) => VarianceScreen(id: v['id'] as String)));
+                      await Navigator.push(context, MaterialPageRoute(builder: (_) => VarianceScreen(id: v['id'] as String, onRaiseTicket: (v) => raiseTicket(context, variance: v))));
                       await reload();
                     },
                     title: Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
@@ -76,21 +78,5 @@ class _VariancePageState extends State<VariancePage> {
             ],
           );
         },
-      );
-}
-
-/// What the signed-in person has been charged for damage, and disputing a charge.
-class ChargesPage extends StatelessWidget {
-  const ChargesPage({super.key});
-
-  @override
-  Widget build(BuildContext context) => Live<List<Json>>(
-        every: const Duration(seconds: 60),
-        load: () async => asList(await api('my_charges')).map(asJson).toList(),
-        builder: (context, charges, reload) => PageFrame(
-          title: 'My charges',
-          subtitle: 'Damage cases raised against you. Reply once with your side; nothing is deducted until Vestra finds a case genuine.',
-          children: [ChargesList(charges: charges, onChanged: reload)],
-        ),
       );
 }

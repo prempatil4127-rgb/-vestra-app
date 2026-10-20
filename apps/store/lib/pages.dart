@@ -8,6 +8,7 @@ import 'reports.dart';
 import 'riders.dart';
 import 'settings.dart';
 import 'stock.dart';
+import 'tickets.dart';
 import 'variance.dart';
 
 // Store Console's menu. Each role sees only its own pages (the plan's "what each role can do"); the server checks the
@@ -79,6 +80,13 @@ const List<_Entry> _menu = [
     'Today\'s shelves to count, blind counts, recounts and approving differences.',
   ),
   (
+    'Tickets',
+    Icons.confirmation_number_outlined,
+    'Stock',
+    {_assistant, _manager},
+    'Raise a ticket to Vestra about what really happened with a product: damage, missing, used, a customer not genuine.',
+  ),
+  (
     'Store variance',
     Icons.difference_outlined,
     'Stock',
@@ -128,11 +136,11 @@ const List<_Entry> _menu = [
     'Add and remove pickers, assistant managers and fleet coordinators within your store\'s seats.',
   ),
   (
-    'My charges',
+    'My tickets',
     Icons.receipt_outlined,
     'Store',
     {_picker, _assistant, _manager},
-    'What you\'ve been charged for damage, by VAR ID, and disputing a charge.',
+    'Tickets that name you, and replying with your side.',
   ),
 ];
 
@@ -146,7 +154,8 @@ final _pages = <String, Widget Function(Json me)>{
   'Returns': (_) => const ReturnsPage(),
   'Cycle counts': (_) => const CountsPage(),
   'Store variance': (_) => const VariancePage(),
-  'My charges': (_) => const ChargesPage(),
+  'Tickets': (_) => const TicketsPage(),
+  'My tickets': (_) => const MyTicketsPage(),
   'Riders': (me) => RidersPage(role: me['role'] as String),
   'Rider cash': (_) => const RiderCashPage(),
   'Reports': (me) => ReportsPage(storeName: '${asJson(me['store'])['name']}'),

@@ -1,5 +1,5 @@
 // Store variance phase 6: Vestra Console sees every store's variances, decides waiting ones and reverses approved
-// counts and damage (stock goes back, open cases are dropped).
+// counts and damage (stock goes back, open tickets are dropped).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createDb, rpc } from '../local/pglite.mjs'
@@ -38,18 +38,18 @@ test('central sees every store\'s variances with stores to group by; stores can\
   assert.equal((await admin('ops_variance', { p_variance: id })).store.code, 'PNQ-BAN-01')
 })
 
-test('reversing approved damage puts the piece back and drops its case', async () => {
+test('reversing approved damage puts the piece back and drops its open ticket', async () => {
   const id = await damage()
   const [stock, shelf] = [await onHand(), await here()]
   await admin('ops_variance_decide', { p_variance: id, p_action: 'approve' })
   assert.equal(await onHand(), stock - 1)
-  await manager('store_case_raise', { p_variance: id, p_person: riderId, p_amount: 5000, p_details: 'Dropped it',
-                                      p_photos: [`${managerId}/a.jpg`] })
+  await manager('store_ticket_raise', { p_team: 'rider_ops', p_reason: 'damaged', p_sku: spot.sku_id, p_qty: 1, p_variance: id,
+                                        p_person: riderId, p_amount: 100, p_details: 'Dropped it', p_photos: [`${managerId}/a.jpg`] })
   await fails(admin('ops_variance_reverse', { p_variance: id, p_note: ' ' }), 'NOTE_NEEDED')
   const back = await admin('ops_variance_reverse', { p_variance: id, p_note: 'Piece was fine after steaming' })
   assert.equal(back.status, 'reversed')
   assert.deepEqual([await onHand(), await here()], [stock, shelf])
-  assert.equal(back.cases[0].status, 'rejected', 'never deducted, so dropped')
+  assert.equal(back.tickets[0].status, 'rejected', 'never deducted, so dropped')
   assert.deepEqual(back.events.map((e) => e.kind), ['raised', 'approved', 'case_raised', 'reversed', 'not_genuine'])
   await fails(admin('ops_variance_reverse', { p_variance: id, p_note: 'again' }), 'CANT_REVERSE')
   await balanced()

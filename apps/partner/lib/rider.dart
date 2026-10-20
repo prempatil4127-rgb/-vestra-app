@@ -853,7 +853,7 @@ class EarningsScreen extends StatelessWidget {
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: const Text('Earnings')),
         body: Live<Json>(
-          load: () async => {...asJson(await api('rider_earnings_summary')), 'charges': await api('my_charges')},
+          load: () async => {...asJson(await api('rider_earnings_summary')), 'tickets': asJson(await api('my_charges'))},
           builder: (context, e, reload) => ListView(padding: const EdgeInsets.all(16), children: [
             Row(children: [
               Expanded(child: StatTile('Today', rupees(e['today'] as num))),
@@ -872,17 +872,17 @@ class EarningsScreen extends StatelessWidget {
                 subtitle: Text(dayAndTime(r['at'])),
                 trailing: Text(rupees(r['amount'] as num), style: mono(context, weight: FontWeight.w700)),
               ),
-            if (asList(e['charges']).isNotEmpty) ...[
+            if (asList(asJson(e['tickets'])['tickets']).isNotEmpty) ...[
               const SizedBox(height: 20),
-              const SectionLabel('Damage charges'),
+              const SectionLabel('Tickets about you'),
               const SizedBox(height: 8),
-              ChargesList(charges: asList(e['charges']).map(asJson).toList(), onChanged: reload),
+              MyTicketsList(data: asJson(e['tickets']), onChanged: reload),
             ],
-            // Damage deductions are penalties too; they're listed above with their cases, not here.
-            if (asList(e['fees']).any((f) => !'${f['note']}'.startsWith('Damage VAR-'))) ...[
+            // Ticket deductions are penalties too; they're listed above with their tickets, not here.
+            if (asList(e['fees']).any((f) => !isTicketEarning(f['note']))) ...[
               const SizedBox(height: 20),
               const SectionLabel('Skip fees'),
-              for (final f in asList(e['fees']).where((f) => !'${f['note']}'.startsWith('Damage VAR-')))
+              for (final f in asList(e['fees']).where((f) => !isTicketEarning(f['note'])))
                 ListTile(
                   contentPadding: EdgeInsets.zero,
                   title: Text(f['note'] as String? ?? 'Skip fee'),

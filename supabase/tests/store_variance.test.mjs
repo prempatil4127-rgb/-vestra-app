@@ -47,8 +47,7 @@ test('anyone at the store reports damage; it waits for a manager with its loss',
   const v = await manager('store_variance', { p_variance: id })
   assert.equal(v.lines[0].change, -2)
   assert.deepEqual(v.events.map((e) => [e.kind, e.note]), [['raised', 'Torn while unpacking']])
-  assert.equal(v.people, null, 'people to charge come once it\'s approved')
-  assert.equal(v.can_raise_case, false)
+  assert.equal(v.can_raise_ticket, false, 'tickets come once it\'s decided')
 })
 
 test('approving takes the pieces out of stock and charges nobody', async () => {
@@ -56,10 +55,8 @@ test('approving takes the pieces out of stock and charges nobody', async () => {
   const [stock, shelf] = [await onHand(), await here()]
   await fails(manager('store_variance_decide', { p_variance: id, p_action: 'approve', p_person: ashaId }), 'RAISE_A_CASE')
   const done = await manager('store_variance_decide', { p_variance: id, p_action: 'approve' })
-  assert.deepEqual([done.status, done.source, done.cases], ['approved', 'shelf_damage', []])
-  assert.equal(done.can_raise_case, true)
-  assert.ok(done.people.some((p) => p.id === ashaId && p.kind === 'picker' && /^EMP-BAN01-\d{3}$/.test(p.code)))
-  if (rider) assert.ok(done.people.some((p) => p.id === rider.user_id && p.kind === 'rider' && /^RDR-PNQ-\d{4}$/.test(p.code)))
+  assert.deepEqual([done.status, done.source, done.tickets], ['approved', 'shelf_damage', []])
+  assert.equal(done.can_raise_ticket, true)
   assert.deepEqual([await onHand(), await here()], [stock - 2, shelf - 2])
   assert.deepEqual(done.events.map((e) => e.kind), ['raised', 'approved'])
   const [m] = await sql(`select change, reason from inventory_movements where ref_id = $1`, [id])
