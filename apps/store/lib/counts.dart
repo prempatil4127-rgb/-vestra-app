@@ -142,6 +142,7 @@ class _CountScreenState extends State<_CountScreen> {
   late final Future<Json> _task = api('store_count_start', {'p_task': widget.taskId}).then(asJson);
   final List<Json> _items = [];
   final Map<String, int> _n = {};
+  String _shelf = '';
   String? _message;
 
   bool _matches(Json i, String code) =>
@@ -155,16 +156,27 @@ class _CountScreenState extends State<_CountScreen> {
   Future<void> _scan(String code) async {
     final hit = _items.where((i) => _matches(i, code)).firstOrNull;
     if (hit != null) return _add(hit, 1);
-    // Not expected on this shelf: still count it, it may belong here or have been put away wrong.
+    // Not expected on this shelf: count it here, or send it back to the shelf the system has it on.
     final found = await attempt(context, () async => asList(await api('store_stock', {'p_query': code})).map(asJson).toList());
     final i = found?.where((i) => _matches(i, code)).firstOrNull;
     if (i == null) {
       setState(() => _message = '$code isn\'t an item this store stocks. Keep it aside for the manager.');
       return;
     }
-    _items.add(i);
-    _add(i, 1);
+    if (!mounted) return;
+    final from = await showDialog<String>(context: context, builder: (_) => _WrongShelf(item: i, shelf: _shelf));
+    if (from == null || !mounted) {
+      setState(() => _message = 'Kept aside: ${i['title']} isn\'t counted.');
+    } else if (from == '') {
+      _items.add(i);
+      _add(i, 1);
+    } else {
+      final moved = await attempt(context,
+          () => api('store_move_stock', {'p_sku': i['sku_id'], 'p_from': from, 'p_to': 'RECEIVING', 'p_qty': 1}));
+      if (moved != null) setState(() => _message = 'Not counted here. $from has one less; take the piece to put-away.');
+    }
   }
+
 
   @override
   Widget build(BuildContext context) => FutureBuilder<Json>(
@@ -173,6 +185,7 @@ class _CountScreenState extends State<_CountScreen> {
           final c = context.colors;
           final t = snap.data;
           if (t != null && _items.isEmpty && asList(t['items']).isNotEmpty) _items.addAll(asList(t['items']).map(asJson));
+          if (t != null) _shelf = t['shelf'] as String;
           return Scaffold(
             appBar: AppBar(title: Text(t == null ? 'Count' : 'Count ${t['shelf']}${t['status'] == 'recount' ? ' · recount' : ''}')),
             body: snap.hasError
@@ -227,4 +240,54 @@ class _CountScreenState extends State<_CountScreen> {
           );
         },
       );
+}
+
+/// A scanned item the shelf isn't meant to hold: its photo, where the system has it, and what to do. Returns '' to
+/// count it on this shelf, a shelf code to send it back from there, or null to keep it aside.
+class _WrongShelf extends StatelessWidget {
+  const _WrongShelf({required this.item, required this.shelf});
+  final Json item;
+  final String shelf;
+
+  @override
+  Widget build(BuildContext context) {
+    final homes = [
+      for (final l in asList(item['locations']).map(asJson))
+        if (l['kind'] == 'shelf' && (l['qty'] as num) > 0 && l['code'] != shelf) l,
+    ];
+    return AlertDialog(
+      title: Text('Not expected on $shelf'),
+      content: SizedBox(
+        width: 460,
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            SizedBox(
+              width: 72,
+              height: 92,
+              child: ProductSwatch(hex: item['colour_hex'] as String?, category: item['category_slug'] as String?,
+                  image: item['image'] as String?, radius: 10),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('${item['title']}', style: context.text.titleMedium),
+                Text('${item['size']} · ${item['colour']} · ${item['sku_code']}', style: context.text.bodySmall),
+                const SizedBox(height: 8),
+                Text(homes.isEmpty
+                    ? 'The system doesn\'t have it on any shelf.'
+                    : 'The system has it on ${homes.map((l) => '${l['code']} (${l['qty']})').join(', ')}.',
+                    style: context.text.bodyMedium),
+              ]),
+            ),
+          ]),
+        ]),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Keep aside')),
+        for (final l in homes.take(3))
+          OutlinedButton(onPressed: () => Navigator.pop(context, l['code'] as String), child: Text('It\'s from ${l['code']}')),
+        FilledButton(onPressed: () => Navigator.pop(context, ''), child: Text('Add to $shelf')),
+      ],
+    );
+  }
 }
