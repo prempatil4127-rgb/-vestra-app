@@ -1,5 +1,5 @@
 // Store variance phase 5b: variances from damage on arrival, written-off returns and items missing at pick (settled by
-// the shelf's count), and charges people see and can dispute once.
+// the shelf's count).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createDb, rpc } from '../local/pglite.mjs'
@@ -72,23 +72,4 @@ test('missing at pick opens a variance that the shelf\'s count settles', async (
   assert.equal(v.loss_pieces, 1)
   assert.match(v.note, /^Settled by count CC-BAN01-\d{6} \(VAR-BAN01-\d{6}\)\.$/)
   assert.deepEqual(v.events.map((e) => e.kind), ['raised', 'settled'])
-})
-
-test('a charged picker sees the charge and can dispute it once', async () => {
-  const [spot] = await sql(`select l.code from shelf_stock ss join store_locations l on l.id = ss.location_id
-                            where l.store_id = $1 and l.kind = 'shelf' and ss.sku_id = $2 and ss.qty > 0 limit 1`, [baner.id, item.id])
-  const { id } = await meera('store_damage_report', { p_sku: item.id, p_shelf: spot.code, p_qty: 1 })
-  await manager('store_variance_decide', { p_variance: id, p_action: 'approve', p_person: meeraId, p_amount: 5000 })
-  const [charge] = await meera('my_charges')
-  assert.deepEqual([charge.amount, charge.status, charge.can_dispute, charge.item.pieces], [5000, 'charged', true, 1])
-  assert.equal((await manager('my_charges')).length, 0)
-
-  await fails(meera('my_charge_dispute', { p_charge: charge.id, p_note: ' ' }), 'NOTE_NEEDED')
-  await fails(manager('my_charge_dispute', { p_charge: charge.id, p_note: 'x' }), 'CHARGE_NOT_FOUND')
-  const [after] = await meera('my_charge_dispute', { p_charge: charge.id, p_note: 'It was torn when it arrived' })
-  assert.deepEqual([after.status, after.dispute_note, after.can_dispute], ['disputed', 'It was torn when it arrived', false])
-  await fails(meera('my_charge_dispute', { p_charge: charge.id, p_note: 'again' }), 'ALREADY_DISPUTED')
-  const v = await manager('store_variance', { p_variance: id })
-  assert.equal(v.events.at(-1).kind, 'disputed')
-  assert.equal(v.charged.status, 'disputed')
 })

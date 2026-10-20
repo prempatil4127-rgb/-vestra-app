@@ -1,5 +1,5 @@
-// Store variance phase 6: Vestra Console sees every store's variances, decides waiting ones, reverses approved counts
-// and damage (stock goes back, charges are waived) and settles disputed charges.
+// Store variance phase 6: Vestra Console sees every store's variances, decides waiting ones and reverses approved
+// counts and damage (stock goes back, open cases are dropped).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createDb, rpc } from '../local/pglite.mjs'
@@ -14,9 +14,9 @@ const fails = (p, code) => assert.rejects(p, (e) => {
 })
 
 const admin = as(await user('919000000001'))
-const manager = as(await user('919000000002'))
+const managerId = await user('919000000002')
+const manager = as(managerId)
 const riderId = await user('919000000004')  // an invited rider at Baner
-const rider = as(riderId)
 const [baner] = await sql(`select id from stores where code = 'PNQ-BAN-01'`)
 await admin('ops_store_add_person', { p_store: baner.id, p_phone: '9811400081', p_role: 'store_staff', p_name: 'Kiran' })
 const kiran = as(await user('919811400081'))
@@ -38,33 +38,19 @@ test('central sees every store\'s variances with stores to group by; stores can\
   assert.equal((await admin('ops_variance', { p_variance: id })).store.code, 'PNQ-BAN-01')
 })
 
-test('central approves damage with a rider charge; a dispute is waived and the rider is paid back', async () => {
-  const id = await damage()
-  const done = await admin('ops_variance_decide', { p_variance: id, p_action: 'approve', p_person: riderId, p_amount: 10000 })
-  assert.deepEqual([done.status, done.source, done.charged.amount], ['approved', 'rider_damage', 10000])
-  const [charge] = await rider('my_charges')
-  await fails(admin('ops_charge_decide', { p_charge: charge.id, p_waive: false }), 'NOT_DISPUTED')
-  await rider('my_charge_dispute', { p_charge: charge.id, p_note: 'Not me' })
-  assert.equal((await admin('ops_variances', {})).charges[0].status, 'disputed', 'disputes come first')
-
-  await admin('ops_charge_decide', { p_charge: charge.id, p_waive: true, p_note: 'CCTV shows it arrived torn' })
-  const [net] = await sql(`select sum(amount)::int as n from rider_earnings where rider_id = $1 and note like $2`, [riderId, `Damage ${done.code}%`])
-  assert.equal(net.n, 0)
-  assert.equal((await rider('my_charges'))[0].status, 'waived')
-  await fails(admin('ops_charge_decide', { p_charge: charge.id, p_waive: true }), 'CHARGE_SETTLED')
-})
-
-test('reversing approved damage puts the piece back and waives the charge', async () => {
+test('reversing approved damage puts the piece back and drops its case', async () => {
   const id = await damage()
   const [stock, shelf] = [await onHand(), await here()]
-  await manager('store_variance_decide', { p_variance: id, p_action: 'approve', p_person: riderId, p_amount: 5000 })
+  await admin('ops_variance_decide', { p_variance: id, p_action: 'approve' })
   assert.equal(await onHand(), stock - 1)
+  await manager('store_case_raise', { p_variance: id, p_person: riderId, p_amount: 5000, p_details: 'Dropped it',
+                                      p_photos: [`${managerId}/a.jpg`] })
   await fails(admin('ops_variance_reverse', { p_variance: id, p_note: ' ' }), 'NOTE_NEEDED')
   const back = await admin('ops_variance_reverse', { p_variance: id, p_note: 'Piece was fine after steaming' })
   assert.equal(back.status, 'reversed')
   assert.deepEqual([await onHand(), await here()], [stock, shelf])
-  assert.equal(back.charged.status, 'waived')
-  assert.deepEqual(back.events.map((e) => e.kind), ['raised', 'approved', 'charged', 'reversed', 'waived'])
+  assert.equal(back.cases[0].status, 'rejected', 'never deducted, so dropped')
+  assert.deepEqual(back.events.map((e) => e.kind), ['raised', 'approved', 'case_raised', 'reversed', 'not_genuine'])
   await fails(admin('ops_variance_reverse', { p_variance: id, p_note: 'again' }), 'CANT_REVERSE')
   await balanced()
 })

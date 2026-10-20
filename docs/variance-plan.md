@@ -20,6 +20,16 @@ Decided with Prem on 2026-10-20. Builds on the cycle counts in `supabase/migrati
 | Dispute | The picker or rider can dispute once, with a note. Central waives or keeps the charge in Vestra Console. |
 | Central (Vestra Console) | View and track (by India, city, cluster or store; search by CC or VAR ID; history; export). Also approve or decline anything still waiting, and reverse a store's decision later with a reason. Reversing undoes the stock change. |
 
+## Damage cases (decided 2026-10-20, replaces charging on approval)
+
+| Topic | Decision |
+|---|---|
+| Staff codes | Every picker and manager gets an employee code (`EMP-BAN01-001`), every rider a rider code (`RDR-PNQ-0001`). Shown in the person dropdown, their apps and Vestra Console. |
+| Raising a case | A store manager or assistant raises a case on any approved damage or written-off return: who (dropdown by code), charge by % of the selling price or a ₹ amount (never more than the pieces' cost), 1 to 3 photos (at least one), and details. Approving damage still takes the pieces out of stock at once. |
+| Their side | The picker or rider sees the case as Under review, with the photos, and can reply once. |
+| Central review | Vestra Console marks a case genuine (the deduction lands in the rider's earnings or the picker's charges) or not genuine (dropped). No dispute afterwards. A later reversal of the variance waives a charged case. |
+| Photo access | The uploader, the store's managers, Vestra Console and the person the case is against. |
+
 ## Phases
 
 1. **Database.** These tables:

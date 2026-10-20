@@ -73,21 +73,24 @@ class _VarianceScreenState extends State<VarianceScreen> {
 
   Future<void> _decide(Json v, String action) async {
     String? note;
-    String? person;
-    int? amount;
     if (action == 'decline') {
       note = (await askText(context, 'Why decline? Stock stays as it is.'))?.trim();
-      if (note == null || note.isEmpty) return;
+      if (note == null || note.isEmpty || !mounted) return;
     }
-    if (!mounted) return;
-    if (action == 'approve' && v['source'] != 'cycle_count') {
-      final charge = await showDialog<(String?, int?, String?)>(context: context, builder: (_) => _ChargeDialog(v: v));
-      if (charge == null) return;
-      (person, amount, note) = charge;
-    }
-    if (!mounted) return;
     await _run(widget.central ? 'ops_variance_decide' : 'store_variance_decide',
-        {'p_variance': widget.id, 'p_action': action, 'p_note': note, 'p_person': person, 'p_amount': amount});
+        {'p_variance': widget.id, 'p_action': action, 'p_note': note});
+  }
+
+  Future<void> _raiseCase(Json v) async {
+    final args = await showDialog<Json>(context: context, builder: (_) => _CaseDialog(v: v));
+    if (args == null || !mounted) return;
+    await _run('store_case_raise', {'p_variance': widget.id, ...args});
+  }
+
+  Future<void> _judge(Json c, bool genuine) async {
+    final note = (await askText(context, genuine ? 'Genuine: it\'s deducted now. Why?' : 'Not genuine: the case is dropped. Why?'))?.trim();
+    if (note == null || note.isEmpty || !mounted) return;
+    await _run('ops_case_decide', {'p_case': c['id'], 'p_genuine': genuine, 'p_note': note});
   }
 
   Future<void> _reverse() async {
@@ -96,10 +99,10 @@ class _VarianceScreenState extends State<VarianceScreen> {
     await _run('ops_variance_reverse', {'p_variance': widget.id, 'p_note': why});
   }
 
-  Future<void> _settle(Json charged, bool waive) async {
-    final note = (await askText(context, waive ? 'Waive the charge: why?' : 'Keep the charge: why?'))?.trim();
+  Future<void> _waive(Json c) async {
+    final note = (await askText(context, 'Waive the deduction: why?'))?.trim();
     if (note == null || note.isEmpty || !mounted) return;
-    await _run('ops_charge_decide', {'p_charge': charged['id'], 'p_waive': waive, 'p_note': note});
+    await _run('ops_charge_decide', {'p_charge': c['id'], 'p_waive': true, 'p_note': note});
   }
 
   @override
@@ -108,7 +111,7 @@ class _VarianceScreenState extends State<VarianceScreen> {
         builder: (context, snap) {
           final c = context.colors;
           final v = snap.data;
-          final charged = v?['charged'] == null ? null : asJson(v!['charged']);
+          final cases = [for (final x in asList(v?['cases'])) asJson(x)];
           return Scaffold(
             appBar: AppBar(title: Text(v == null ? 'Variance' : '${v['code']} · ${varianceSources[v['source']] ?? v['source']}')),
             body: snap.hasError
@@ -132,17 +135,10 @@ class _VarianceScreenState extends State<VarianceScreen> {
                           StatTile('Gain', '+${v['gain_pieces']} pc · ${rupees(v['gain_value'] as num)}',
                               tone: (v['gain_pieces'] as num) > 0 ? c.ok : null),
                           StatTile('Cost of the loss', rupees(v['loss_cost'] as num)),
-                          if (charged != null)
-                            StatTile('Charged to ${charged['name']} · ${humanize(charged['status'] as String)}',
-                                rupees(charged['amount'] as num), tone: charged['status'] == 'waived' ? c.muted : c.warn),
                         ]),
                         if (v['note'] != null) ...[
                           const SizedBox(height: 10),
                           Text('${v['note']}', style: context.text.bodyMedium),
-                        ],
-                        if (charged?['dispute_note'] != null) ...[
-                          const SizedBox(height: 6),
-                          Text('Dispute: ${charged!['dispute_note']}', style: context.text.bodyMedium?.copyWith(color: c.warn)),
                         ],
                         if (v['status'] == 'pending' && v['source'] == 'missing_at_pick') ...[
                           const SizedBox(height: 14),
@@ -161,17 +157,36 @@ class _VarianceScreenState extends State<VarianceScreen> {
                               TextButton(onPressed: () => _decide(v, 'count_again'), child: const Text('Count again')),
                           ]),
                         ],
-                        if (widget.central) ...[
+                        if (widget.central && v['status'] == 'approved' &&
+                            const {'cycle_count', 'shelf_damage', 'picker_damage', 'rider_damage'}.contains(v['source'])) ...[
                           const SizedBox(height: 14),
-                          Wrap(spacing: 8, runSpacing: 8, children: [
-                            if (v['status'] == 'approved' &&
-                                const {'cycle_count', 'shelf_damage', 'picker_damage', 'rider_damage'}.contains(v['source']))
-                              OutlinedButton.icon(onPressed: _reverse, icon: const Icon(Icons.undo_rounded), label: const Text('Reverse')),
-                            if (charged != null && const {'charged', 'disputed'}.contains(charged['status']))
-                              OutlinedButton(onPressed: () => _settle(charged, true), child: const Text('Waive charge')),
-                            if (charged?['status'] == 'disputed')
-                              TextButton(onPressed: () => _settle(charged!, false), child: const Text('Keep charge')),
-                          ]),
+                          OutlinedButton.icon(onPressed: _reverse, icon: const Icon(Icons.undo_rounded), label: const Text('Reverse')),
+                        ],
+                        if (cases.isNotEmpty || (!widget.central && v['can_raise_case'] == true)) ...[
+                          const SizedBox(height: 20),
+                          const SectionLabel('Damage cases'),
+                          const SizedBox(height: 8),
+                          for (final x in cases)
+                            _CaseCard(
+                              c: x,
+                              actions: [
+                                if (widget.central && x['status'] == 'review') ...[
+                                  FilledButton(onPressed: () => _judge(x, true), child: const Text('Genuine, deduct')),
+                                  OutlinedButton(onPressed: () => _judge(x, false), child: const Text('Not genuine')),
+                                ],
+                                if (widget.central && x['status'] == 'charged')
+                                  OutlinedButton(onPressed: () => _waive(x), child: const Text('Waive deduction')),
+                              ],
+                            ),
+                          if (!widget.central && v['can_raise_case'] == true)
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: OutlinedButton.icon(
+                                onPressed: () => _raiseCase(v),
+                                icon: const Icon(Icons.report_outlined),
+                                label: const Text('Raise a damage case'),
+                              ),
+                            ),
                         ],
                         const SizedBox(height: 20),
                         const SectionLabel('Items'),
@@ -213,7 +228,10 @@ class _VarianceScreenState extends State<VarianceScreen> {
                               'charged' => Icons.currency_rupee_rounded,
                               'count_again' || 'recounted' => Icons.replay_rounded,
                               'reversed' => Icons.undo_rounded,
-                              'disputed' => Icons.gavel_rounded,
+                              'disputed' || 'replied' => Icons.gavel_rounded,
+                              'case_raised' => Icons.report_outlined,
+                              'genuine' => Icons.currency_rupee_rounded,
+                              'not_genuine' || 'waived' => Icons.money_off_rounded,
                               _ => Icons.flag_outlined,
                             }),
                             title: Text('${humanize(e['kind'] as String)}${e['by'] != null ? ' by ${e['by']}' : ''}'),
@@ -225,72 +243,224 @@ class _VarianceScreenState extends State<VarianceScreen> {
       );
 }
 
-/// Approving damage: who damaged it, if anyone, and how much they're charged (default: a set share of the price, at
-/// most the cost). Returns (person, amount in paise, note).
-class _ChargeDialog extends StatefulWidget {
-  const _ChargeDialog({required this.v});
+/// What a damage case's status means to the people involved.
+String caseStatusLabel(String? s) => switch (s) {
+      'review' => 'Under review by Vestra',
+      'charged' => 'Deducted',
+      'rejected' => 'Not genuine, no deduction',
+      'waived' => 'Waived',
+      'disputed' => 'Disputed',
+      _ => 'Kept',
+    };
+
+Color caseStatusColor(BuildContext context, String? s) {
+  final c = context.colors;
+  return switch (s) { 'review' => c.warn, 'charged' => c.danger, 'rejected' || 'waived' => c.ok, _ => c.muted };
+}
+
+/// Damage photos in a row; tap one to see it full size.
+class DamagePhotos extends StatelessWidget {
+  const DamagePhotos({super.key, required this.paths, this.size = 64});
+  final List<String> paths;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => Wrap(spacing: 8, runSpacing: 8, children: [
+        for (final path in paths)
+          InkWell(
+            borderRadius: BorderRadius.circular(10),
+            onTap: () => showPhoto(context, PrivateImage(bucket: 'damage', path: path, fit: BoxFit.contain)),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(10),
+              child: SizedBox.square(dimension: size, child: PrivateImage(bucket: 'damage', path: path)),
+            ),
+          ),
+      ]);
+}
+
+class _CaseCard extends StatelessWidget {
+  const _CaseCard({required this.c, this.actions = const []});
+  final Json c;
+  final List<Widget> actions;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final status = c['status'] as String?;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(color: colors.surface, borderRadius: BorderRadius.circular(14)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Expanded(
+            child: Wrap(spacing: 8, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
+              Text('${c['code'] ?? ''}', style: mono(context, weight: FontWeight.w800)),
+              Text('${c['name'] ?? ''} · ${c['role']}', style: context.text.titleSmall),
+              StatusPill(caseStatusLabel(status), color: caseStatusColor(context, status)),
+            ]),
+          ),
+          Text(rupees(c['amount'] as num), style: mono(context, size: 16, weight: FontWeight.w800, color: caseStatusColor(context, status))),
+        ]),
+        const SizedBox(height: 4),
+        Text([
+          if (c['mode'] == 'pct') '${c['pct']}% of the selling price' else 'Fixed amount',
+          'raised by ${c['raised_by']} · ${dayAndTime(c['at'])}',
+        ].join(' · '), style: context.text.bodySmall),
+        const SizedBox(height: 6),
+        Text('${c['details']}', style: context.text.bodyMedium),
+        const SizedBox(height: 8),
+        DamagePhotos(paths: [...?(c['photos'] as List?)?.cast<String>()]),
+        if (c['reply_note'] != null) ...[
+          const SizedBox(height: 8),
+          Text('Their side: ${c['reply_note']}', style: context.text.bodyMedium?.copyWith(color: colors.warn)),
+        ],
+        if (c['decision_note'] != null) ...[
+          const SizedBox(height: 4),
+          Text('Vestra: ${c['decision_note']}', style: context.text.bodySmall),
+        ],
+        if (actions.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          Wrap(spacing: 8, runSpacing: 8, children: actions),
+        ],
+      ]),
+    );
+  }
+}
+
+/// Raising a damage case: who (by staff code), a % of the selling price or a rupee amount up to the cost, 1 to 3
+/// photos and what happened. Returns store_case_raise's arguments.
+class _CaseDialog extends StatefulWidget {
+  const _CaseDialog({required this.v});
   final Json v;
 
   @override
-  State<_ChargeDialog> createState() => _ChargeDialogState();
+  State<_CaseDialog> createState() => _CaseDialogState();
 }
 
-class _ChargeDialogState extends State<_ChargeDialog> {
+class _CaseDialogState extends State<_CaseDialog> {
   String? _person;
-  late final _amount = TextEditingController(text: ((widget.v['default_charge'] as num? ?? 0) / 100).floor().toString());
-  final _note = TextEditingController();
+  String _mode = 'pct';
+  late final _value = TextEditingController(text: '${widget.v['default_pct'] ?? 50}');
+  final _details = TextEditingController();
+  final _photos = <String>[];
+  bool _uploading = false;
 
   @override
   void dispose() {
-    _amount.dispose();
-    _note.dispose();
+    _value.dispose();
+    _details.dispose();
     super.dispose();
+  }
+
+  // The charge in paise, or null when the number isn't valid.
+  int? get _charge {
+    final n = num.tryParse(_value.text.trim());
+    if (n == null || n <= 0) return null;
+    return _mode == 'pct' ? ((widget.v['loss_value'] as num) * n / 100).round() : (n * 100).round();
+  }
+
+  Future<void> _addPhoto() async {
+    setState(() => _uploading = true);
+    final path = await attempt(context, () => pickPrivatePhoto(context, 'damage'));
+    if (!mounted) return;
+    setState(() {
+      _uploading = false;
+      if (path != null) _photos.add(path);
+    });
   }
 
   @override
   Widget build(BuildContext context) {
+    final c = context.colors;
     final people = asList(widget.v['people']).map(asJson).toList();
     final cost = widget.v['loss_cost'] as num;
+    final charge = _charge;
+    final over = charge != null && charge > cost;
+    final ready = _person != null && charge != null && !over && _photos.isNotEmpty && _details.text.trim().isNotEmpty;
     return AlertDialog(
-      title: const Text('Approve: the pieces leave stock'),
+      title: const Text('Raise a damage case'),
       content: SizedBox(
-        width: 420,
-        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          DropdownButtonFormField<String?>(
-            initialValue: _person,
-            decoration: const InputDecoration(labelText: 'Who damaged it?'),
-            items: [
-              const DropdownMenuItem(value: null, child: Text('Nobody to charge (store\'s loss)')),
-              for (final p in people)
-                DropdownMenuItem(value: p['id'] as String, child: Text('${p['name'] ?? 'No name'} · ${p['kind'] == 'rider' ? 'rider' : 'store team'}')),
-            ],
-            onChanged: (v) => setState(() => _person = v),
-          ),
-          if (_person != null) ...[
-            const SizedBox(height: 12),
-            TextField(
-              controller: _amount,
-              keyboardType: TextInputType.number,
-              decoration: InputDecoration(labelText: 'Charge (₹)', helperText: 'From ₹0 up to the cost, ${rupees(cost)}'),
+        width: 460,
+        child: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            DropdownButtonFormField<String>(
+              initialValue: _person,
+              isExpanded: true,
+              decoration: const InputDecoration(labelText: 'Picker or rider'),
+              items: [
+                for (final p in people)
+                  DropdownMenuItem(
+                    value: p['id'] as String,
+                    child: Text('${p['code'] ?? '-'} · ${p['name'] ?? 'No name'} · ${p['kind'] == 'rider' ? 'rider' : 'store team'}',
+                        overflow: TextOverflow.ellipsis),
+                  ),
+              ],
+              onChanged: (v) => setState(() => _person = v),
             ),
-          ],
-          const SizedBox(height: 12),
-          TextField(controller: _note, decoration: const InputDecoration(labelText: 'Note (optional)')),
-        ]),
+            const SizedBox(height: 14),
+            SegmentedButton<String>(
+              segments: const [
+                ButtonSegment(value: 'pct', label: Text('% of price')),
+                ButtonSegment(value: 'amount', label: Text('₹ amount')),
+              ],
+              selected: {_mode},
+              onSelectionChanged: (s) => setState(() {
+                _mode = s.first;
+                _value.text = _mode == 'pct' ? '${widget.v['default_pct'] ?? 50}' : '';
+              }),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _value,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              onChanged: (_) => setState(() {}),
+              decoration: InputDecoration(
+                labelText: _mode == 'pct' ? 'Percent of ${rupees(widget.v['loss_value'] as num)}' : 'Amount (₹)',
+                helperText: charge == null ? 'Up to the cost, ${rupees(cost)}' : 'Charge ${rupees(charge)} · up to ${rupees(cost)}',
+                errorText: over ? 'More than the cost, ${rupees(cost)}' : null,
+              ),
+            ),
+            const SizedBox(height: 14),
+            Text('Photos of the damage (1 to 3)', style: context.text.labelLarge),
+            const SizedBox(height: 8),
+            Row(children: [
+              DamagePhotos(paths: _photos, size: 56),
+              if (_photos.isNotEmpty) const SizedBox(width: 8),
+              if (_photos.length < 3)
+                OutlinedButton.icon(
+                  onPressed: _uploading ? null : _addPhoto,
+                  icon: _uploading
+                      ? const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                      : const Icon(Icons.add_a_photo_outlined),
+                  label: const Text('Add photo'),
+                ),
+            ]),
+            const SizedBox(height: 14),
+            TextField(
+              controller: _details,
+              maxLines: 3,
+              onChanged: (_) => setState(() {}),
+              decoration: const InputDecoration(labelText: 'What happened?', hintText: 'Where, when and how it was damaged'),
+            ),
+            const SizedBox(height: 8),
+            Text('Vestra reviews the case and the person\'s reply. Nothing is deducted until Vestra finds it genuine.',
+                style: context.text.bodySmall?.copyWith(color: c.muted)),
+          ]),
+        ),
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
         FilledButton(
-          onPressed: () {
-            final rupee = num.tryParse(_amount.text.trim());
-            if (_person != null && rupee == null) return;
-            Navigator.pop(context, (
-              _person,
-              _person == null ? null : (rupee! * 100).round(),
-              _note.text.trim().isEmpty ? null : _note.text.trim(),
-            ));
-          },
-          child: const Text('Approve'),
+          onPressed: !ready
+              ? null
+              : () => Navigator.pop(context, <String, dynamic>{
+                    'p_person': _person,
+                    'p_photos': _photos,
+                    'p_details': _details.text.trim(),
+                    if (_mode == 'pct') 'p_pct': num.parse(_value.text.trim()) else 'p_amount': charge,
+                  }),
+          child: const Text('Send to Vestra'),
         ),
       ],
     );

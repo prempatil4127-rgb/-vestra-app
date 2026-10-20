@@ -111,7 +111,7 @@ async function api(req, res) {
   const chunks = []
   for await (const chunk of req) chunks.push(chunk)
   const raw = Buffer.concat(chunks)
-  const photo = url.pathname.match(/^\/storage\/v1\/object\/(public\/)?(product-images|kyc|complaints)\/([\w.\/-]+)$/)
+  const photo = url.pathname.match(/^\/storage\/v1\/object\/(public\/)?(product-images|kyc|complaints|damage)\/([\w.\/-]+)$/)
   if (photo) {
     return storage(req, res, cors, send, photo, raw).catch((e) => {
       console.error(e)
@@ -151,8 +151,9 @@ async function api(req, res) {
   }
 }
 
-// Storage like Supabase's. "product-images" is public. "kyc" and "complaints" are private: each person uploads into
-// a folder named after their user id, and only they or ops can open it.
+// Storage like Supabase's. "product-images" is public. "kyc", "complaints" and "damage" are private: each person
+// uploads into a folder named after their user id, and only they or ops can open it ("damage" photos also open for
+// the person a damage case is against and the case's store managers).
 // ponytail: product-images skips the per-brand folder check; production storage policies (migration 07) enforce it.
 async function storage(req, res, cors, send, [, isPublic, bucket, key], raw) {
   const root = join(dataDir, 'storage', bucket)
@@ -169,7 +170,8 @@ async function storage(req, res, cors, send, [, isPublic, bucket, key], raw) {
   if (!claims) return send(401, { message: 'Please sign in again.' })
   const own = key.split('/')[0] === claims.sub
   if (req.method === 'GET') {
-    const ops = isPrivate && !own && await rpc(db, { role: 'authenticated', sub: claims.sub }, 'is_ops', {})
+    const ops = isPrivate && !own && await rpc(db, { role: 'authenticated', sub: claims.sub },
+      bucket === 'damage' ? 'can_see_damage_photo' : 'is_ops', bucket === 'damage' ? { p_path: key } : {})
     return !isPrivate || own || ops ? serve() : send(403, { message: 'Not allowed' })
   }
   if (isPrivate && !own) return send(403, { message: 'Upload into your own folder.' })

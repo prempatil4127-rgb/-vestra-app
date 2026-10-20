@@ -6,7 +6,7 @@ import 'package:vestra_core/vestra_core.dart';
 import 'package:web/web.dart' as web;
 
 // Counts & variances: every store's cycle-count differences, damage and losses by VAR or CC ID, for all of India, a
-// city, a cluster or one store. Central decides what's waiting, reverses approved counts and damage, settles disputed
+// city, a cluster or one store. Central decides what's waiting, reverses approved counts and damage, decides damage cases
 // charges, and exports variances and staff charges (for payroll). The server gives every store; this page narrows.
 
 const _scopes = {'india': 'All of India', 'city': 'City', 'cluster': 'Cluster', 'store': 'Store'};
@@ -66,7 +66,7 @@ class _VarianceCentralPageState extends State<VarianceCentralPage> {
           final stores = {for (final s in all) if (_scope == 'india' || _key(s) == pick) s['id']: s};
           final rows = [for (final v in asList(d['variances']).map(asJson)) if (stores.containsKey(v['store_id'])) v];
           final charges = [for (final ch in asList(d['charges']).map(asJson)) if (stores.containsKey(ch['store_id'])) ch];
-          final disputes = charges.where((ch) => ch['status'] == 'disputed').toList();
+          final disputes = charges.where((ch) => ch['status'] == 'review').toList();
           num sum(String key, [bool Function(Json)? where]) =>
               rows.where(where ?? (_) => true).fold<num>(0, (n, v) => n + (v[key] as num? ?? 0));
           bool decided(Json v) => v['status'] == 'approved' || v['status'] == 'auto_approved';
@@ -95,9 +95,10 @@ class _VarianceCentralPageState extends State<VarianceCentralPage> {
               ),
               OutlinedButton.icon(
                 onPressed: () => _saveCsv('vestra-staff-charges.csv', [
-                  ['VAR ID', 'Store', 'Name', 'Role', 'Charge (₹)', 'Status', 'Dispute', 'Charged at', 'Settled at'],
+                  ['VAR ID', 'Store', 'Staff code', 'Name', 'Role', 'Charge (₹)', 'Status', 'What happened', 'Their side', 'Raised at', 'Decided at'],
                   for (final ch in charges)
-                    [ch['code'], store(ch['store_id']), ch['name'], ch['role'], _money(ch['amount']), ch['status'], ch['dispute_note'],
+                    [ch['code'], store(ch['store_id']), ch['staff_code'], ch['name'], ch['role'], _money(ch['amount']),
+                     caseStatusLabel(ch['status'] as String?), ch['details'], ch['reply_note'],
                      ch['at'], ch['decided_at']],
                 ]),
                 icon: const Icon(Icons.badge_outlined, size: 18),
@@ -153,21 +154,25 @@ class _VarianceCentralPageState extends State<VarianceCentralPage> {
                 StatTile('Loss at cost', rupees(sum('loss_cost', decided))),
                 StatTile('Gain', rupees(sum('gain_value', decided)), tone: c.ok),
                 StatTile('Charged to staff',
-                    rupees(charges.where((ch) => ch['status'] != 'waived').fold<num>(0, (n, ch) => n + (ch['amount'] as num)))),
-                StatTile('Disputes to decide', '${disputes.length}', tone: disputes.isEmpty ? null : c.warn),
+                    rupees(charges.where((ch) => ch['status'] == 'charged').fold<num>(0, (n, ch) => n + (ch['amount'] as num)))),
+                StatTile('Cases to review', '${disputes.length}', tone: disputes.isEmpty ? null : c.warn),
               ]),
               if (disputes.isNotEmpty) ...[
                 const SizedBox(height: 20),
-                const SectionLabel('Disputed charges'),
+                const SectionLabel('Damage cases to review'),
                 const SizedBox(height: 8),
                 for (final ch in disputes)
                   Card(
                     margin: const EdgeInsets.only(bottom: 8),
                     child: ListTile(
                       onTap: () => open(ch['variance_id'] as String),
-                      leading: const Icon(Icons.gavel_rounded),
-                      title: Text('${ch['code']} · ${ch['name']} (${ch['role']}) · ${store(ch['store_id'])}'),
-                      subtitle: Text('"${ch['dispute_note']}"'),
+                      leading: const Icon(Icons.report_outlined),
+                      title: Text('${ch['code']} · ${ch['staff_code'] ?? ''} ${ch['name']} (${ch['role']}) · ${store(ch['store_id'])}'),
+                      subtitle: Text([
+                        '${ch['details'] ?? ''}',
+                        '${ch['photos']} photo${ch['photos'] == 1 ? '' : 's'}',
+                        ch['reply_note'] == null ? 'no reply yet' : 'their side: "${ch['reply_note']}"',
+                      ].join(' · '), maxLines: 2, overflow: TextOverflow.ellipsis),
                       trailing: Text(rupees(ch['amount'] as num), style: mono(context, weight: FontWeight.w700, color: c.warn)),
                     ),
                   ),

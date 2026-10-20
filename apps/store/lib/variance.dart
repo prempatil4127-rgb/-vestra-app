@@ -89,7 +89,7 @@ class ChargesPage extends StatelessWidget {
         load: () async => asList(await api('my_charges')).map(asJson).toList(),
         builder: (context, charges, reload) => PageFrame(
           title: 'My charges',
-          subtitle: 'Damage you\'ve been charged for. You can dispute a charge once; Vestra\'s team decides.',
+          subtitle: 'Damage cases raised against you. Reply once with your side; nothing is deducted until Vestra finds a case genuine.',
           children: [ChargesList(charges: charges, onChanged: reload)],
         ),
       );

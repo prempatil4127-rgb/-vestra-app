@@ -744,8 +744,11 @@ class BonusList extends StatelessWidget {
   Widget build(BuildContext context) => Live<Json>(
     load: () async => asJson(await api('rider_today')),
     builder: (context, t, _) {
-      // Skip fees are earnings without an order too; they're listed under Skip fees, not here.
-      final bonuses = asList(t['bonuses']).where((b) => (b['amount'] as num) > 0).toList();
+      // Skip fees and damage deductions (and their waivers) are earnings without an order too; they're listed under
+      // Skip fees and Damage charges, not here.
+      final bonuses = asList(t['bonuses'])
+          .where((b) => (b['amount'] as num) > 0 && !'${b['note']}'.startsWith('Damage VAR-'))
+          .toList();
       if (bonuses.isEmpty) return const SizedBox.shrink();
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -878,7 +878,7 @@ class EarningsScreen extends StatelessWidget {
               const SizedBox(height: 8),
               ChargesList(charges: asList(e['charges']).map(asJson).toList(), onChanged: reload),
             ],
-            // Damage charges are penalties too; they're listed above with their dispute, not here.
+            // Damage deductions are penalties too; they're listed above with their cases, not here.
             if (asList(e['fees']).any((f) => !'${f['note']}'.startsWith('Damage VAR-'))) ...[
               const SizedBox(height: 20),
               const SectionLabel('Skip fees'),
