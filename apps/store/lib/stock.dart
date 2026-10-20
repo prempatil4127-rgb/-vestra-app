@@ -129,7 +129,7 @@ class _ItemCard extends StatelessWidget {
       decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(14)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          SizedBox(width: 30, height: 38, child: ProductSwatch(hex: item['colour_hex'] as String?, radius: 6)),
+          _Photo(item: item, width: 44, height: 56),
           const SizedBox(width: 12),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -660,7 +660,7 @@ class _ChooseItemsState extends State<_ChooseItems> {
                     value: on,
                     onChanged: (v) => setState(() => v == true ? _qty[id] = here : _qty.remove(id)),
                   ),
-                  SizedBox(width: 26, height: 34, child: ProductSwatch(hex: item['colour_hex'] as String?, radius: 6)),
+                  _Photo(item: item, width: 34, height: 44),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -696,6 +696,33 @@ class _ChooseItemsState extends State<_ChooseItems> {
           child: Text(_qty.isEmpty ? 'Choose items' : 'Next · $pieces piece${pieces == 1 ? '' : 's'}'),
         ),
       ],
+    );
+  }
+}
+
+/// An item's catalog photo (its colour swatch when it has none). Tap a photo to see it full size.
+class _Photo extends StatelessWidget {
+  const _Photo({required this.item, required this.width, required this.height});
+  final Json item;
+  final double width;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    final image = item['image'] as String?;
+    final swatch = SizedBox(
+      width: width,
+      height: height,
+      child: ProductSwatch(hex: item['colour_hex'] as String?, category: item['category_slug'] as String?, image: image, radius: 8),
+    );
+    if (image == null) return swatch;
+    return Tooltip(
+      message: 'See the photo',
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: () => showPhoto(context, Image.network(imageUrl(image), fit: BoxFit.contain)),
+        child: swatch,
+      ),
     );
   }
 }

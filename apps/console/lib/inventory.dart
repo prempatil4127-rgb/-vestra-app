@@ -354,7 +354,11 @@ class _InventoryPageState extends State<InventoryPage> {
               TableCard(columns: const ['Item', 'Size · colour', 'Pieces asked', 'Orders', 'Left in stock', 'Stores'], empty: 'No orders in these days.', rows: [
                 for (final d in asked.take(15))
                   DataRow(cells: [
-                    DataCell(Text('${d['title']}')),
+                    DataCell(Row(mainAxisSize: MainAxisSize.min, children: [
+                      SizedBox(width: 30, height: 38, child: ProductSwatch(image: d['image'] as String?, radius: 6)),
+                      const SizedBox(width: 10),
+                      Text('${d['title']}'),
+                    ])),
                     DataCell(Text('${d['size']} · ${d['colour']}')),
                     monoCell(context, '${d['units']}'),
                     monoCell(context, '${d['orders']}'),

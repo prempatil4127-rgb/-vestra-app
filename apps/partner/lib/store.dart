@@ -271,7 +271,7 @@ class _PickScreenState extends State<PickScreen> {
                       child: Text(i['bin_code'] as String? ?? '—', textAlign: TextAlign.center, style: mono(context, color: c.bg, weight: FontWeight.w700)),
                     ),
                     const SizedBox(width: 12),
-                    SizedBox(width: 36, height: 44, child: ProductSwatch(hex: i['colour_hex'] as String?, radius: 6)),
+                    SizedBox(width: 36, height: 44, child: ProductSwatch(hex: i['colour_hex'] as String?, category: i['category'] as String?, image: i['image'] as String?, radius: 6)),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

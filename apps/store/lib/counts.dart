@@ -191,7 +191,7 @@ class _CountScreenState extends State<_CountScreen> {
                             padding: const EdgeInsets.fromLTRB(12, 6, 6, 6),
                             decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(14)),
                             child: Row(children: [
-                              SizedBox(width: 28, height: 36, child: ProductSwatch(hex: i['colour_hex'] as String?, radius: 6)),
+                              SizedBox(width: 36, height: 46, child: ProductSwatch(hex: i['colour_hex'] as String?, image: i['image'] as String?, radius: 6)),
                               const SizedBox(width: 12),
                               Expanded(
                                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

@@ -242,7 +242,7 @@ Future<void> showOrderDetail(BuildContext context, String orderId, {void Functio
                     Padding(
                       padding: const EdgeInsets.symmetric(vertical: 6),
                       child: Row(children: [
-                        SizedBox(width: 30, height: 38, child: ProductSwatch(hex: i['colour_hex'] as String?, radius: 6)),
+                        SizedBox(width: 40, height: 50, child: ProductSwatch(hex: i['colour_hex'] as String?, category: i['category'] as String?, image: i['image'] as String?, radius: 6)),
                         const SizedBox(width: 12),
                         Expanded(
                           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
