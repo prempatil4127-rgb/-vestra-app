@@ -22,6 +22,14 @@ class PickerApp extends StatelessWidget {
     theme: vestraTheme(Brightness.dark),
     darkTheme: vestraTheme(Brightness.dark),
     themeMode: ThemeMode.dark,
+    // Phones and handheld scanners first: on a tablet or browser the whole app, dialogs included, is a phone-shaped
+    // column in the middle.
+    builder: (context, child) => ColoredBox(
+      color: Colors.black,
+      child: Center(
+        child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 430), child: child),
+      ),
+    ),
     home: const Root(),
   );
 }

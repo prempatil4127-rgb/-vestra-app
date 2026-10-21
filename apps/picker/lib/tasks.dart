@@ -1,0 +1,540 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:vestra_core/vestra_core.dart';
+import 'package:vestra_scan/vestra_scan.dart';
+
+// Store work on the floor: rider returns, brand shipments, putaway and counts. The server keeps the task queue in step
+// with the work, so each view does the work through the store's own functions and then refreshes; a finished task
+// simply disappears. [onMe] takes the refreshed state.
+
+IconData taskIcon(dynamic kind) => switch (kind) {
+  'return' => Icons.assignment_return_rounded,
+  'receiving' => Icons.local_shipping_rounded,
+  'putaway' => Icons.move_to_inbox_rounded,
+  _ => Icons.fact_check_rounded,
+};
+
+const _grades = {'resell': 'Resell', 'refresh': 'Steam & resell', 'back_to_brand': 'Back to brand', 'write_off': 'Write off'};
+
+String _what(Json i) => '${i['title']} · ${i['size'] == 'Free' ? '' : '${i['size']} · '}${i['colour']}';
+
+bool _matches(Json i, String code) {
+  final c = code.trim().toUpperCase();
+  return c == '${i['barcode'] ?? ''}'.toUpperCase() || c == '${i['sku_code']}'.toUpperCase();
+}
+
+/// The task on offer to a free person.
+class NextTaskCard extends StatelessWidget {
+  const NextTaskCard({super.key, required this.task, required this.onStart});
+  final Json task;
+  final VoidCallback? onStart;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: c.surface,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: c.accent.withValues(alpha: 0.45)),
+      ),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(color: c.accent.withValues(alpha: 0.16), borderRadius: BorderRadius.circular(14)),
+            child: Icon(taskIcon(task['kind']), color: c.accent, size: 26),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'NEXT TASK',
+                  style: context.text.labelSmall?.copyWith(color: c.accent, letterSpacing: 1.5, fontWeight: FontWeight.w800),
+                ),
+                Text('${task['title']}', style: context.text.titleMedium),
+                Text('${task['detail'] ?? ''}', style: context.text.bodySmall?.copyWith(color: c.muted)),
+              ],
+            ),
+          ),
+          const SizedBox(width: 10),
+          FilledButton(onPressed: onStart, child: const Text('Start')),
+        ],
+      ),
+    );
+  }
+}
+
+/// The task in hand, full screen.
+class TaskView extends StatelessWidget {
+  const TaskView({super.key, required this.task, required this.onMe});
+  final Json task;
+  final void Function(Json me) onMe;
+
+  Future<void> _release(BuildContext context) async {
+    final me = await attempt(context, () async => asJson(await api('floor_task_release', {'p_task': task['id']})));
+    if (me != null) onMe(me);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 8, 4),
+          child: Row(
+            children: [
+              Icon(taskIcon(task['kind']), color: c.accent),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text('${task['title']}', style: context.text.titleLarge, overflow: TextOverflow.ellipsis),
+              ),
+              TextButton(onPressed: () => _release(context), child: const Text('Hand back')),
+            ],
+          ),
+        ),
+        Expanded(
+          child: switch (task['kind']) {
+            'putaway' => _Putaway(task: task, onMe: onMe),
+            'count' => _Count(task: task, onMe: onMe),
+            'receiving' => _Receive(task: task, onMe: onMe),
+            _ => _Return(task: task, onMe: onMe),
+          },
+        ),
+      ],
+    );
+  }
+}
+
+Future<void> _refresh(BuildContext context, void Function(Json) onMe) async {
+  final me = await attempt(context, () async => asJson(await api('floor_me')));
+  if (me != null) onMe(me);
+}
+
+/// Putaway: the item, how many are waiting, the bin the planogram picks; scan the bin and put them there.
+class _Putaway extends StatefulWidget {
+  const _Putaway({required this.task, required this.onMe});
+  final Json task;
+  final void Function(Json) onMe;
+
+  @override
+  State<_Putaway> createState() => _PutawayState();
+}
+
+class _PutawayState extends State<_Putaway> {
+  late Future<Json?> _item = _load();
+  int _qty = 0;
+
+  Future<Json?> _load() async {
+    final rows = asList(await api('store_stock', {'p_query': widget.task['code']}));
+    final i = rows.where((r) => r['sku_id'] == widget.task['ref_id']).firstOrNull;
+    if (i != null) {
+      final waiting = asList(i['locations']).where((l) => l['code'] == 'RECEIVING').fold<num>(0, (n, l) => n + (l['qty'] as num)).toInt();
+      final room = (i['putaway_room'] as num?)?.toInt();
+      _qty = room != null && room < waiting ? room : waiting;
+    }
+    return i;
+  }
+
+  Future<void> _put(String bin) async {
+    final ok = await attempt(
+      context,
+      () => api('store_putaway', {'p_sku': widget.task['ref_id'], 'p_shelf': bin.trim().toUpperCase(), 'p_qty': _qty}),
+    );
+    if (ok == null || !mounted) return;
+    HapticFeedback.mediumImpact();
+    showNote(context, '$_qty put on ${bin.trim().toUpperCase()}.');
+    setState(() => _item = _load());
+    await _refresh(context, widget.onMe);
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<Json?>(
+    future: _item,
+    builder: (context, snap) {
+      if (snap.connectionState != ConnectionState.done) return const Loader();
+      final i = snap.data;
+      if (i == null) return const MessagePanel(icon: Icons.check_circle_outline_rounded, title: 'Nothing left to put away', body: '');
+      final c = context.colors;
+      final to = i['putaway_to'] == null || i['putaway_to'] == 'NONE' ? i['pick_face'] : i['putaway_to'];
+      return ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Container(
+            height: 64,
+            padding: const EdgeInsets.symmetric(horizontal: 18),
+            alignment: Alignment.centerLeft,
+            decoration: BoxDecoration(borderRadius: BorderRadius.circular(18), color: c.accent),
+            child: Text(
+              to == null ? 'Any shelf' : 'PUT ON  $to',
+              style: mono(context, size: 24, weight: FontWeight.w800, color: c.onAccent),
+            ),
+          ),
+          const SizedBox(height: 12),
+          _ItemHero(item: i, trailing: '$_qty', trailingLabel: 'to put away'),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              IconButton(
+                tooltip: 'One less',
+                onPressed: _qty > 1 ? () => setState(() => _qty--) : null,
+                icon: const Icon(Icons.remove_rounded),
+              ),
+              Text('$_qty pieces', style: mono(context, size: 18, weight: FontWeight.w800)),
+              IconButton(tooltip: 'One more', onPressed: () => setState(() => _qty++), icon: const Icon(Icons.add_rounded)),
+            ],
+          ),
+          // No tap-to-put button: scanning the bin label is what proves the pieces went on the right shelf.
+          ScanField(hint: to == null ? 'Scan the bin you put them on' : 'Scan $to\'s label', onScan: _put),
+        ],
+      );
+    },
+  );
+}
+
+/// A blind cycle count: scan every piece on the shelf, then hand it in.
+class _Count extends StatefulWidget {
+  const _Count({required this.task, required this.onMe});
+  final Json task;
+  final void Function(Json) onMe;
+
+  @override
+  State<_Count> createState() => _CountState();
+}
+
+class _CountState extends State<_Count> {
+  late final Future<Json> _count = api('store_count_start', {'p_task': widget.task['ref_id']}).then(asJson);
+  final List<Json> _extra = [];
+  final Map<String, int> _n = {};
+  String? _flash;
+
+  Future<void> _scan(List<Json> items, String code) async {
+    var hit = [...items, ..._extra].where((i) => _matches(i, code)).firstOrNull;
+    if (hit == null) {
+      final found = await attempt(context, () async => asList(await api('store_stock', {'p_query': code})));
+      hit = found?.where((i) => _matches(i, code)).firstOrNull;
+      if (hit == null) {
+        setState(() => _flash = '$code isn\'t an item this store stocks. Keep it aside.');
+        return;
+      }
+      _extra.add(hit);
+    }
+    HapticFeedback.selectionClick();
+    setState(() {
+      _n[hit!['sku_id'] as String] = (_n[hit['sku_id']] ?? 0) + 1;
+      _flash = '${_what(hit)}: ${_n[hit['sku_id']]}';
+    });
+  }
+
+  Future<void> _submit(List<Json> items) async {
+    final r = await attempt(
+      context,
+      () async => asJson(
+        await api('store_count_submit', {
+          'p_task': widget.task['ref_id'],
+          'p_counts': [
+            for (final i in [...items, ..._extra]) {'sku_id': i['sku_id'], 'qty': _n[i['sku_id']] ?? 0},
+          ],
+        }),
+      ),
+    );
+    if (r == null || !mounted) return;
+    showNote(context, switch (r['status']) {
+      'done' => 'Shelf counted. It matches.',
+      'recount' => 'It doesn\'t match. Someone else will recount it.',
+      _ => 'The recount differs too. It\'s waiting for approval.',
+    });
+    await _refresh(context, widget.onMe);
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<Json>(
+    future: _count,
+    builder: (context, snap) {
+      if (snap.hasError) return MessagePanel(icon: Icons.block_rounded, title: 'Can\'t count this shelf', body: '${snap.error}');
+      final t = snap.data;
+      if (t == null) return const Loader();
+      final items = asList(t['items']);
+      final c = context.colors;
+      return ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Text(
+            'Scan every piece on ${t['shelf']}. You won\'t see the expected numbers.',
+            style: context.text.bodyMedium?.copyWith(color: c.muted),
+          ),
+          const SizedBox(height: 10),
+          ScanField(hint: 'Scan each piece', onScan: (code) => _scan(items, code)),
+          if (_flash != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(_flash!)),
+          const SizedBox(height: 12),
+          for (final i in [...items, ..._extra])
+            _Line(
+              item: i,
+              trailing: Text('${_n[i['sku_id']] ?? 0}', style: mono(context, size: 18, weight: FontWeight.w800)),
+            ),
+          const SizedBox(height: 8),
+          Text('Items you didn\'t find count as none.', style: context.text.bodySmall?.copyWith(color: c.muted)),
+          const SizedBox(height: 10),
+          BusyButton(onPressed: () => _submit(items), child: const Text('Hand in the count')),
+        ],
+      );
+    },
+  );
+}
+
+/// Receiving a brand shipment: scan each piece, mark damaged ones, take it in.
+class _Receive extends StatefulWidget {
+  const _Receive({required this.task, required this.onMe});
+  final Json task;
+  final void Function(Json) onMe;
+
+  @override
+  State<_Receive> createState() => _ReceiveState();
+}
+
+class _ReceiveState extends State<_Receive> {
+  late final Future<Json?> _ship = api('store_pending_shipments')
+      .then((r) => asList(r).where((s) => s['id'] == widget.task['ref_id']).firstOrNull);
+  final Map<String, int> _got = {}, _bad = {};
+  String? _flash;
+
+  void _scan(List<Json> items, String code) {
+    final i = items.where((i) => _matches(i, code)).firstOrNull;
+    setState(() {
+      if (i == null) {
+        _flash = 'That isn\'t on this shipment.';
+        HapticFeedback.heavyImpact();
+      } else {
+        _got[i['sku_id'] as String] = (_got[i['sku_id']] ?? 0) + 1;
+        _flash = '${_what(i)}: ${_got[i['sku_id']]} of ${i['qty_expected']}';
+        HapticFeedback.selectionClick();
+      }
+    });
+  }
+
+  Future<void> _take(List<Json> items) async {
+    final r = await attempt(
+      context,
+      () => api('store_receive_shipment', {
+        'p_shipment': widget.task['ref_id'],
+        'p_items': [
+          for (final i in items) {'sku_id': i['sku_id'], 'received': _got[i['sku_id']] ?? 0, 'damaged': _bad[i['sku_id']] ?? 0},
+        ],
+      }),
+    );
+    if (r == null || !mounted) return;
+    showNote(context, 'Received. The pieces wait in Receiving for putaway.');
+    await _refresh(context, widget.onMe);
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<Json?>(
+    future: _ship,
+    builder: (context, snap) {
+      if (snap.connectionState != ConnectionState.done) return const Loader();
+      final s = snap.data;
+      if (s == null) return const MessagePanel(icon: Icons.check_circle_outline_rounded, title: 'Already received', body: '');
+      final items = asList(s['items']);
+      final c = context.colors;
+      return ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Text(
+            '${s['brand']} · ${items.fold<num>(0, (n, i) => n + (i['qty_expected'] as num))} pieces expected',
+            style: context.text.bodyMedium?.copyWith(color: c.muted),
+          ),
+          const SizedBox(height: 10),
+          ScanField(hint: 'Scan each piece as you unpack', onScan: (code) => _scan(items, code)),
+          if (_flash != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(_flash!)),
+          const SizedBox(height: 12),
+          for (final i in items)
+            _Line(
+              item: i,
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text('${_got[i['sku_id']] ?? 0}/${i['qty_expected']}', style: mono(context, size: 16, weight: FontWeight.w800)),
+                  IconButton(
+                    tooltip: 'One damaged',
+                    onPressed: () => setState(() => _bad[i['sku_id'] as String] = (_bad[i['sku_id']] ?? 0) + 1),
+                    icon: Icon(Icons.broken_image_outlined, color: (_bad[i['sku_id']] ?? 0) > 0 ? c.danger : c.muted),
+                  ),
+                  if ((_bad[i['sku_id']] ?? 0) > 0) Text('${_bad[i['sku_id']]}', style: mono(context, color: c.danger)),
+                ],
+              ),
+            ),
+          const SizedBox(height: 10),
+          BusyButton(onPressed: () => _take(items), child: const Text('Take in the shipment')),
+        ],
+      );
+    },
+  );
+}
+
+/// A rider return: grade every piece; resell ones go to putaway.
+class _Return extends StatefulWidget {
+  const _Return({required this.task, required this.onMe});
+  final Json task;
+  final void Function(Json) onMe;
+
+  @override
+  State<_Return> createState() => _ReturnState();
+}
+
+class _ReturnState extends State<_Return> {
+  late final Future<Json?> _ret = api('store_pending_returns')
+      .then((r) => asList(r).where((x) => x['id'] == widget.task['ref_id']).firstOrNull);
+  final Map<String, String> _grade = {};
+
+  Future<void> _save(List<Json> items) async {
+    final r = await attempt(
+      context,
+      () => api('store_receive_return', {
+        'p_return': widget.task['ref_id'],
+        'p_grades': [
+          for (final i in items) {'return_item_id': i['id'], 'grade': _grade[i['id']]},
+        ],
+      }),
+    );
+    if (r == null || !mounted) return;
+    showNote(context, 'Return taken in. Resell pieces wait in Receiving for putaway.');
+    await _refresh(context, widget.onMe);
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<Json?>(
+    future: _ret,
+    builder: (context, snap) {
+      if (snap.connectionState != ConnectionState.done) return const Loader();
+      final r = snap.data;
+      if (r == null) return const MessagePanel(icon: Icons.check_circle_outline_rounded, title: 'Already taken in', body: '');
+      final items = asList(r['items']);
+      final c = context.colors;
+      return ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Text('${r['order_no']} · ${r['reason']}', style: context.text.bodyMedium?.copyWith(color: c.muted)),
+          const SizedBox(height: 12),
+          for (final i in items) ...[
+            _Line(
+              item: i,
+              trailing: Text('× ${i['qty']}', style: mono(context, weight: FontWeight.w800)),
+            ),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final g in _grades.entries)
+                  ChoiceChip(
+                    label: Text(g.value),
+                    selected: _grade[i['id']] == g.key,
+                    onSelected: (_) => setState(() => _grade[i['id'] as String] = g.key),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 12),
+          ],
+          BusyButton(
+            onPressed: items.every((i) => _grade[i['id']] != null) ? () => _save(items) : null,
+            child: const Text('Take in the return'),
+          ),
+        ],
+      );
+    },
+  );
+}
+
+class _ItemHero extends StatelessWidget {
+  const _ItemHero({required this.item, required this.trailing, required this.trailingLabel});
+  final Json item;
+  final String trailing, trailingLabel;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Container(
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(22)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(
+            height: 220,
+            child: ProductSwatch(
+              hex: item['colour_hex'] as String?,
+              category: item['category_slug'] as String?,
+              image: item['image'] as String?,
+              radius: 0,
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(14),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('${item['title']}', style: context.text.titleLarge),
+                      Text(
+                        '${item['size']} · ${item['colour']} · ${item['sku_code']}',
+                        style: context.text.bodySmall?.copyWith(color: c.muted),
+                      ),
+                    ],
+                  ),
+                ),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(trailing, style: mono(context, size: 26, weight: FontWeight.w800)),
+                    Text(trailingLabel, style: context.text.labelSmall?.copyWith(color: c.muted)),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Line extends StatelessWidget {
+  const _Line({required this.item, required this.trailing});
+  final Json item;
+  final Widget trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(14)),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 40,
+            height: 50,
+            child: ProductSwatch(hex: item['colour_hex'] as String?, image: item['image'] as String?, radius: 8),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('${item['title']}', style: context.text.titleSmall, overflow: TextOverflow.ellipsis),
+                Text('${item['size']} · ${item['colour']} · ${item['sku_code']}', style: context.text.bodySmall?.copyWith(color: c.muted)),
+              ],
+            ),
+          ),
+          trailing,
+        ],
+      ),
+    );
+  }
+}

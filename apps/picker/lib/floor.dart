@@ -7,6 +7,8 @@ import 'package:vestra_core/vestra_core.dart';
 import 'alarm.dart';
 import 'order.dart';
 import 'profile.dart';
+import 'stock.dart';
+import 'tasks.dart';
 
 // The floor app's frame: who's signed in, their shift, and the heartbeat that fills the 9-hour bar. The server decides
 // everything (time credited, auto-break, full / half / absent); this only reports how long since the last touch and
@@ -90,6 +92,8 @@ class _FloorShellState extends State<FloorShell> {
 
   void _setMe(Json me) {
     if (!mounted) return;
+    final offered = asJson(me['next_task'] ?? {})['id'];
+    if (offered != null && offered != asJson(_me?['next_task'] ?? {})['id']) alertOnce();
     setState(() {
       _me = me;
       _error = null;
@@ -106,6 +110,16 @@ class _FloorShellState extends State<FloorShell> {
       _setMe(me);
     } else {
       await _load('floor_jobs'); // e.g. it went to someone else
+    }
+  }
+
+  Future<void> _startTask(String task) async {
+    _touched = DateTime.now();
+    final me = await attempt(context, () async => asJson(await api('floor_task_start', {'p_task': task})));
+    if (me != null) {
+      _setMe(me);
+    } else {
+      await _load('floor_me'); // e.g. someone else took it
     }
   }
 
@@ -144,34 +158,32 @@ class _FloorShellState extends State<FloorShell> {
       );
     }
     final order = me['order'] == null ? null : asJson(me['order']);
+    final task = me['task'] == null ? null : asJson(me['task']);
     return Listener(
       behavior: HitTestBehavior.translucent,
       onPointerDown: (_) => _touched = DateTime.now(),
       child: Scaffold(
-        // Phones and handheld scanners first; on a tablet or browser it stays phone-width in the middle.
         body: SafeArea(
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 560),
-              child: Column(
-                children: [
-                  ShiftBar(me: me, onlineToday: _onlineToday),
-                  Expanded(
-                    child: switch (order?['status']) {
-                      'confirmed' => NewOrderView(order: order!, skew: _skew, onStart: () => _start('${order['id']}')),
-                      'picking' => PickingView(key: ValueKey(order!['id']), order: order, skew: _skew, onMe: _setMe),
-                      _ => IndexedStack(
-                        index: _tab,
-                        children: [
-                          _HomeTab(me: me, busy: _busy, onShift: _shift),
-                          ProfileTab(me: me, onlineToday: _onlineToday, onShift: _shift),
-                        ],
-                      ),
-                    },
+          child: Column(
+            children: [
+              ShiftBar(me: me, onlineToday: _onlineToday),
+              Expanded(
+                child: switch (order?['status']) {
+                  'confirmed' => NewOrderView(order: order!, skew: _skew, onStart: () => _start('${order['id']}')),
+                  'picking' => PickingView(key: ValueKey(order!['id']), order: order, skew: _skew, onMe: _setMe),
+                  _ => IndexedStack(
+                    index: _tab,
+                    children: [
+                      task != null
+                          ? TaskView(key: ValueKey(task['id']), task: task, onMe: _setMe)
+                          : _HomeTab(me: me, busy: _busy, onShift: _shift, onStartTask: _startTask),
+                      const StockTab(),
+                      ProfileTab(me: me, onlineToday: _onlineToday, onShift: _shift),
+                    ],
                   ),
-                ],
+                },
               ),
-            ),
+            ],
           ),
         ),
         bottomNavigationBar: order != null
@@ -181,6 +193,7 @@ class _FloorShellState extends State<FloorShell> {
                 onDestinationSelected: (i) => setState(() => _tab = i),
                 destinations: const [
                   NavigationDestination(icon: Icon(Icons.bolt_outlined), selectedIcon: Icon(Icons.bolt_rounded), label: 'Floor'),
+                  NavigationDestination(icon: Icon(Icons.shelves), label: 'Stock'),
                   NavigationDestination(
                     icon: Icon(Icons.person_outline_rounded),
                     selectedIcon: Icon(Icons.person_rounded),
@@ -308,10 +321,11 @@ class ShiftBar extends StatelessWidget {
 }
 
 class _HomeTab extends StatelessWidget {
-  const _HomeTab({required this.me, required this.busy, required this.onShift});
+  const _HomeTab({required this.me, required this.busy, required this.onShift, required this.onStartTask});
   final Json me;
   final bool busy;
   final Future<void> Function(String action) onShift;
+  final Future<void> Function(String task) onStartTask;
 
   @override
   Widget build(BuildContext context) {
@@ -353,6 +367,10 @@ class _HomeTab extends StatelessWidget {
             primary: ('Go online', busy ? null : () => onShift('online')),
           ),
         },
+        if (me['next_task'] != null) ...[
+          const SizedBox(height: 16),
+          NextTaskCard(task: asJson(me['next_task']), onStart: () => onStartTask('${asJson(me['next_task'])['id']}')),
+        ],
         const SizedBox(height: 16),
         Row(
           children: [
