@@ -1,6 +1,7 @@
 node_modules/
 supabase/local/.data/
 supabase/local/.data.bak*
+graphify-out/
 build/
 .dart_tool/
 .flutter-plugins*
@@ -9,3 +10,4 @@ build/
 .env
 .env.*
 !.env.example
+.context/compound-engineering/
