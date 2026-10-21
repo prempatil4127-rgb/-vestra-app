@@ -30,7 +30,7 @@ test('an active order carries its promised time and keeps the rider online', asy
   const jobs = await rider('rider_jobs')
   assert.equal(jobs.offer.order_id, first)
   assert.equal(jobs.returning, false)
-  assert.equal(jobs.back_at_store_m, 200)
+  assert.equal(jobs.back_at_store_m, 150, 'the picker plan\'s cash radius (20261021000067)')
   await rider('rider_accept', { p_order: first })
   assert.ok((await rider('rider_jobs')).active[0].eta_at)
   await fails(rider('rider_set_online', { p_online: false }), 'FINISH_ACTIVE')

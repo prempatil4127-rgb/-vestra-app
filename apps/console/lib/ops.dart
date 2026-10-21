@@ -1739,7 +1739,7 @@ const _settingHelp = {
   'cash_new_rider_deliveries': 'Deliveries a rider needs before the experienced cash limit applies',
   'rejection_limit': 'Skips a rider gets free each day. Over it they lose that day\'s bonuses (Riders → Skips)',
   'rejection_fee': 'Fee in paise for each skip over the free limit (1000 = ₹10; 0 turns fees off)',
-  'back_at_store_m': 'After a delivery, how close (metres) a rider must be to their store to slide "Back at store" and get new orders',
+  'back_at_store_m': 'After a delivery, how close (metres) a rider must be to their store to slide "Back at store", get new orders and hand in their cash on the floor',
   'payment_timeout_min': 'Minutes before an unpaid online order is cancelled',
   'gst_tcs_pct': 'GST TCS rate on brand sales (%). Confirm with your CA',
   'tds_194o_pct': 'Income tax TDS (194-O) rate on brand sales (%). Confirm with your CA',

@@ -8,6 +8,7 @@ import 'package:vestra_scan/vestra_scan.dart';
 // simply disappears. [onMe] takes the refreshed state.
 
 IconData taskIcon(dynamic kind) => switch (kind) {
+  'cash' => Icons.payments_rounded,
   'return' => Icons.assignment_return_rounded,
   'receiving' => Icons.local_shipping_rounded,
   'putaway' => Icons.move_to_inbox_rounded,
@@ -99,6 +100,7 @@ class TaskView extends StatelessWidget {
         ),
         Expanded(
           child: switch (task['kind']) {
+            'cash' => _Cash(task: task, onMe: onMe),
             'putaway' => _Putaway(task: task, onMe: onMe),
             'count' => _Count(task: task, onMe: onMe),
             'receiving' => _Receive(task: task, onMe: onMe),
@@ -373,6 +375,87 @@ class _ReceiveState extends State<_Receive> {
       );
     },
   );
+}
+
+/// Cash from a rider back at the store, counted blind: the picker isn't told the amount, so the count is a real check.
+class _Cash extends StatefulWidget {
+  const _Cash({required this.task, required this.onMe});
+  final Json task;
+  final void Function(Json) onMe;
+
+  @override
+  State<_Cash> createState() => _CashState();
+}
+
+class _CashState extends State<_Cash> {
+  final _amount = TextEditingController();
+
+  @override
+  void dispose() {
+    _amount.dispose();
+    super.dispose();
+  }
+
+  Future<void> _confirm() async {
+    final rs = double.tryParse(_amount.text.trim());
+    if (rs == null || rs <= 0) {
+      showNote(context, 'Enter the rupees you counted.');
+      return;
+    }
+    final r = await attempt(
+      context,
+      () async => asJson(await api('floor_cash_collect', {'p_task': widget.task['id'], 'p_amount': (rs * 100).round()})),
+    );
+    if (r == null || !mounted) return;
+    final short = r['short'] as num;
+    HapticFeedback.mediumImpact();
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        icon: Icon(
+          short > 0 ? Icons.report_rounded : Icons.check_circle_rounded,
+          size: 40,
+          color: short > 0 ? context.colors.danger : context.colors.ok,
+        ),
+        title: Text(short > 0 ? '${rupees(short)} short' : '${rupees(r['collected'] as num)} collected'),
+        content: Text(
+          short > 0
+              ? '${rupees(r['collected'] as num)} recorded. The rider still holds ${rupees(short)}, and your managers have been told.'
+              : 'It matches. Put it in the cash box.',
+        ),
+        actions: [FilledButton(onPressed: () => Navigator.pop(context), child: const Text('OK'))],
+      ),
+    );
+    widget.onMe(asJson(r['me']));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Text('${widget.task['detail']}', style: context.text.bodyMedium?.copyWith(color: c.muted)),
+        const SizedBox(height: 16),
+        TextField(
+          controller: _amount,
+          autofocus: true,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}'))],
+          style: mono(context, size: 32, weight: FontWeight.w800),
+          decoration: const InputDecoration(prefixText: '₹ ', labelText: 'Cash you counted'),
+          onSubmitted: (_) => _confirm(),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          'Count notes and coins with the rider watching. Only what you count is taken off what they hold.',
+          style: context.text.bodySmall?.copyWith(color: c.muted),
+        ),
+        const SizedBox(height: 16),
+        BusyButton(onPressed: _confirm, child: const Text('Confirm cash')),
+      ],
+    );
+  }
 }
 
 /// A rider return: grade every piece; resell ones go to putaway.

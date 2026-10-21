@@ -587,11 +587,27 @@ class CashScreen extends StatelessWidget {
                     Icon(Icons.storefront_rounded, color: c.accent),
                     const SizedBox(width: 12),
                     Expanded(
-                      child: Text('Or hand the cash to the manager at ${store['name'] ?? 'your store'}. '
-                          'It shows here as soon as they record it.'),
+                      child: Text(cash['at_store'] == true
+                          ? 'The floor team at ${store['name'] ?? 'your store'} has been told you\'re here. Hand your cash '
+                              'to whoever comes; it shows here as soon as they count it.'
+                          : 'Or hand it in at ${store['name'] ?? 'your store'}: once you\'re there, tap below and the floor '
+                              'team comes to count it.'),
                     ),
                   ]),
                 ),
+                if (cash['at_store'] != true) ...[
+                  const SizedBox(height: 10),
+                  BusyButton(
+                    outlined: true,
+                    onPressed: () async {
+                      final p = await riderPosition();
+                      if (!context.mounted) return;
+                      await attempt(context, () => api('rider_back_at_store', {'p_lat': p?.$1, 'p_lng': p?.$2}));
+                      await reload();
+                    },
+                    child: const Text('I\'m at the store: hand in cash'),
+                  ),
+                ],
               ],
               const SizedBox(height: 20),
               const SectionLabel('History'),
