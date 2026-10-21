@@ -28,9 +28,10 @@ class VestraColors extends ThemeExtension<VestraColors> {
     line: Color(0xFFEADFE3),
     accent: Color(0xFFD6246E),
     onAccent: Color(0xFFFFFFFF),
-    drone: Color(0xFFE09210),
-    ok: Color(0xFF1F9D6B),
-    warn: Color(0xFFB86E00),
+    // Status colours are text as often as fills: darkened to keep 4.5:1 on white and on their own pill wash.
+    drone: Color(0xFF88590A),
+    ok: Color(0xFF16704D),
+    warn: Color(0xFF8F5600),
     danger: Color(0xFFC62828),
     tint: Color(0xFFFBEAF1),
   );
@@ -89,7 +90,7 @@ ThemeData vestraTheme(Brightness brightness) {
     bodyMedium: body.bodyMedium?.copyWith(fontSize: 14, height: 1.45),
     bodySmall: body.bodySmall?.copyWith(fontSize: 12.5, color: c.muted, height: 1.4),
     labelLarge: body.labelLarge?.copyWith(fontWeight: FontWeight.w700, fontSize: 15),
-    labelSmall: body.labelSmall?.copyWith(fontWeight: FontWeight.w700, letterSpacing: 0.8, color: c.muted),
+    labelSmall: body.labelSmall?.copyWith(fontWeight: FontWeight.w700, fontSize: 12, letterSpacing: 0.8, color: c.muted),
   );
   final scheme = ColorScheme(
     brightness: brightness,

@@ -189,7 +189,9 @@ class StatusPill extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
       decoration: BoxDecoration(color: c.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(99)),
-      child: Text(label, style: context.text.labelSmall?.copyWith(color: c, letterSpacing: 0.2)),
+      // On light pages the coloured wash eats contrast; a little ink keeps the label at 4.5:1.
+      child: Text(label, style: context.text.labelSmall?.copyWith(
+          color: Theme.of(context).brightness == Brightness.light ? Color.lerp(c, context.colors.ink, 0.2) : c, letterSpacing: 0.2)),
     );
   }
 }
