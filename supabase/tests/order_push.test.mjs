@@ -82,3 +82,12 @@ test('start picking starts the timer: 35s for one piece and 25s for each after; 
   assert.deepEqual([slow.on_time, slow.allowed_s], [false, 35])
   assert.ok(slow.taken_s >= 40)
 })
+
+test('every offer is also an urgent push, so the phone rings with the app closed', async () => {
+  const notes = await sql(`select n.title, n.body, n.data ->> 'order_id' as order_id from notifications n
+                           where n.kind = 'pick_offer' and n.user_id in ($1, $2) order by n.created_at`, [annaId, bilalId])
+  const offered = await sql(`select count(*)::int as n from order_offers where picker_id in ($1, $2)`, [annaId, bilalId])
+  assert.equal(notes.length, offered[0].n, 'one push per offer')
+  assert.match(notes[0].body, /^VT-\d+ · \d+ pieces?\. Open Vestra Picker/)
+  assert.ok(notes[0].order_id)
+})

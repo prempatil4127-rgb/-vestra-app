@@ -44,9 +44,9 @@ export async function googleAccessToken(sa: ServiceAccount, fetchFn: typeof fetc
   return json.access_token
 }
 
-/** Rider offers are urgent and useless after they expire; everything else can wait a little. */
+/** Rider and picker offers are urgent and useless after they expire; everything else can wait a little. */
 export function fcmMessage(token: string, n: Notice) {
-  const urgent = n.kind === 'delivery_offer'
+  const urgent = n.kind === 'delivery_offer' || n.kind === 'pick_offer'
   return {
     token,
     notification: { title: n.title, body: n.body },

@@ -1,5 +1,6 @@
 node_modules/
 supabase/local/.data/
+supabase/local/.data.bak*
 build/
 .dart_tool/
 .flutter-plugins*
