@@ -112,6 +112,10 @@ class _ProfileTabState extends State<ProfileTab> {
           ],
         ),
         const SizedBox(height: 20),
+        const _PptCard(),
+        const SizedBox(height: 24),
+        Text('Attendance', style: context.text.titleMedium),
+        const SizedBox(height: 10),
         Row(
           children: [
             Expanded(
@@ -213,6 +217,112 @@ class _ProfileTabState extends State<ProfileTab> {
           child: Text(me['state'] == 'off' ? 'Sign out of this phone' : 'End your shift before signing out'),
         ),
       ],
+    );
+  }
+}
+
+/// PPT, picking performance: the score out of 100 (half speed against the pick timer, half orders on time, with missed
+/// orders counted as late) and what it's made of, for today, this week or this month.
+class _PptCard extends StatefulWidget {
+  const _PptCard();
+
+  @override
+  State<_PptCard> createState() => _PptCardState();
+}
+
+class _PptCardState extends State<_PptCard> {
+  String _period = 'today';
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Live<Json>(
+      every: const Duration(minutes: 1),
+      load: () async => asJson(await api('floor_ppt')),
+      builder: (context, all, _) {
+        final p = asJson(all[_period]);
+        final score = p['score'] as num?;
+        final tone = score == null ? c.muted : (score >= 80 ? c.ok : (score >= 60 ? c.warn : c.danger));
+        String n(dynamic v, [String unit = '']) => v == null ? '—' : '$v$unit';
+        return Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(22)),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Text('PPT', style: context.text.titleMedium),
+                  const Spacer(),
+                  SegmentedButton<String>(
+                    showSelectedIcon: false,
+                    style: const ButtonStyle(visualDensity: VisualDensity.compact),
+                    segments: const [
+                      ButtonSegment(value: 'today', label: Text('Today')),
+                      ButtonSegment(value: 'week', label: Text('Week')),
+                      ButtonSegment(value: 'month', label: Text('Month')),
+                    ],
+                    selected: {_period},
+                    onSelectionChanged: (s) => setState(() => _period = s.first),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  SizedBox(
+                    width: 92,
+                    height: 92,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        CircularProgressIndicator(
+                          value: (score ?? 0) / 100,
+                          strokeWidth: 8,
+                          color: tone,
+                          backgroundColor: c.bg,
+                          strokeCap: StrokeCap.round,
+                        ),
+                        Center(
+                          child: Text(
+                            n(score),
+                            style: mono(context, size: 30, weight: FontWeight.w800, color: tone),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Text(
+                      score == null
+                          ? 'No orders picked yet. Your score starts with your first order.'
+                          : 'Half is speed against the pick timer (${p['speed'] ?? 0}), half is orders on time (${p['on_time_pct']}%). '
+                                'A missed order counts as late.',
+                      style: context.text.bodySmall?.copyWith(color: c.muted),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Expanded(child: StatTile('Sec / piece', n(p['sec_per_piece'], 's'))),
+                  const SizedBox(width: 8),
+                  Expanded(child: StatTile('On time', n(p['on_time_pct'], '%'))),
+                  const SizedBox(width: 8),
+                  Expanded(child: StatTile('Pieces / hr', n(p['pieces_per_hour']))),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Text(
+                '${p['orders']} orders · ${p['pieces']} pieces · ${p['misses']} missed · ${p['pna']} not available',
+                style: context.text.bodySmall?.copyWith(color: (p['misses'] as num) > 0 ? c.warn : c.muted),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 }

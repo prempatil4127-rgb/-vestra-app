@@ -8,6 +8,7 @@ import 'package:vestra_core/vestra_core.dart';
 
 import 'coverage.dart';
 import 'express.dart';
+import 'floor_team.dart';
 import 'riders.dart';
 import 'sla.dart';
 import 'inventory.dart';
@@ -44,6 +45,7 @@ List<ConsolePage> opsPages({required bool admin}) => [
   ConsolePage('Inventory & performance', Icons.inventory_2_outlined, (_) => const InventoryPage(), group: 'Stores'),
   ConsolePage('Counts & variances', Icons.difference_outlined, (_) => const VarianceCentralPage(), group: 'Stores'),
   ConsolePage('Store tickets', Icons.confirmation_number_outlined, (_) => const StoreTicketsPage(), group: 'Stores'),
+  ConsolePage('Floor team', Icons.badge_outlined, (_) => const FloorTeamPage(), group: 'Stores'),
   ConsolePage('Coverage planner', Icons.grid_on_rounded, (_) => const CoveragePage(), group: 'Stores'),
   ConsolePage('Express shelf', Icons.bolt_rounded, (_) => const ExpressPage(), group: 'Stores'),
   // What we sell and who sells it

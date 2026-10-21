@@ -252,11 +252,12 @@ class PickersPage extends StatelessWidget {
           return PageFrame(
             title: 'Pickers',
             subtitle: 'Each picker gets up to ${b['max_orders']} orders at a time. Someone whose app has been closed for 3 minutes '
-                'gets no new orders, and their unstarted ones go to others.',
+                'gets no new orders, and their unstarted ones go to others. PPT is out of 100: half speed against the pick timer, '
+                'half orders on time, with missed orders counted as late.',
             children: [
               TableCard(
                 empty: 'No pickers at this store yet. Ask central to add them in Store access.',
-                columns: const ['Picker', 'Now', 'Clocked in', 'Open orders', 'Packed today', 'Avg pick', ''],
+                columns: const ['Picker', 'Now', 'Clocked in', 'Online today', 'Open orders', 'Packed today', 'Avg pick', 'PPT today', 'PPT week', ''],
                 rows: [
                   for (final p in pickers)
                     DataRow(cells: [
@@ -267,9 +268,12 @@ class PickersPage extends StatelessWidget {
                         Text(_pickerStates[p['state']]?.$1 ?? '${p['state']}'),
                       ])),
                       DataCell(Text(p['shift_started'] == null ? '—' : '${clock(p['shift_started'])} (${since(p['shift_started'])})')),
+                      DataCell(Text(mins(asJson(p['today'])['online_s'] as num?))),
                       DataCell(Text(asList(p['open']).isEmpty ? '—' : asList(p['open']).map((o) => o['order_no']).join(', '))),
                       DataCell(Text('${asJson(p['today'])['packed'] ?? 0}')),
                       DataCell(Text(mins(asJson(p['today'])['avg_pick_s'] as num?))),
+                      DataCell(_Ppt(asJson(p['today'])['ppt'] as num?)),
+                      DataCell(_Ppt(asJson(p['today'])['ppt_week'] as num?)),
                       DataCell(p['state'] == 'off'
                           ? const SizedBox.shrink()
                           : TextButton(
@@ -291,4 +295,18 @@ class PickersPage extends StatelessWidget {
           );
         },
       );
+}
+
+/// A PPT score, coloured: 80 and up good, under 60 needs a word.
+class _Ppt extends StatelessWidget {
+  const _Ppt(this.score);
+  final num? score;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final s = score;
+    return Text(s == null ? '—' : '$s',
+        style: mono(context, weight: FontWeight.w800, color: s == null ? c.muted : s >= 80 ? c.ok : s >= 60 ? c.warn : c.danger));
+  }
 }

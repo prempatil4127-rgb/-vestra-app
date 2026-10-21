@@ -56,7 +56,7 @@ const List<_Entry> _menu = [
     Icons.groups_outlined,
     'Orders',
     {_assistant, _manager},
-    'Who is clocked in, on a break or offline, and how fast each picker is today.',
+    'Who is clocked in, on a break or offline, their hours online and each picker\'s PPT score today and this week.',
   ),
   (
     'Receiving',
