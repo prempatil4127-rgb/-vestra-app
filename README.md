@@ -121,9 +121,9 @@ Do these in order. Steps 1–6 take about an hour once your Razorpay account is 
    $$);
    ```
 7. **Push notifications** (Firebase, free):
-   - Create a Firebase project and add two Android apps, `in.vestra.vestra_customer` and `in.vestra.vestra_partner` (plus the iOS customer app, with an APNs key uploaded under *Cloud Messaging*). Note each app's *App ID*, and the project's *Web API key*, *Sender ID* and *Project ID*.
+   - Create a Firebase project and add four Android apps: `in.vestra.vestra_customer`, `in.vestra.vestra_partner`, `in.vestra.vestra_picker` (new-order offers ring pickers through it) and `in.vestra.vestra_store` (manager alerts such as rider cash short); plus the iOS customer app, with an APNs key uploaded under *Cloud Messaging*. Note each app's *App ID*, and the project's *Web API key*, *Sender ID* and *Project ID*.
    - *Project settings → Service accounts → Generate new private key*, then: `npx supabase secrets set FIREBASE_SERVICE_ACCOUNT="$(cat key.json)"` and `npx supabase functions deploy send-push`.
-   - Every new notification (new order offer, rider on the way, refund sent…) is now pushed to that person's phones. Step 6's Vault secrets are reused. Rider offers are sent as urgent and expire after 30 seconds.
+   - Every new notification (new order offer, rider on the way, refund sent…) is now pushed to that person's phones. Step 6's Vault secrets are reused. Rider and picker offers are sent as urgent and expire after 30 seconds.
 8. **Masked calls** (Exotel): get an ExoPhone (your virtual Vestra number) and API credentials from the Exotel dashboard, then:
    ```bash
    npx supabase secrets set EXOTEL_SID=... EXOTEL_API_KEY=... EXOTEL_API_TOKEN=... EXOTEL_CALLER_ID=<ExoPhone>
