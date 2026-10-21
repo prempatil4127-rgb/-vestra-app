@@ -119,7 +119,8 @@ class TicketCard extends StatelessWidget {
             Text('${t['details']}', style: context.text.bodyMedium),
             if (t['amount'] != null)
               Text(t['mode'] == 'pct' ? 'Charge: ${t['pct']}% of the selling price' : 'Charge: fixed amount', style: context.text.bodySmall),
-            Text('Raised by ${t['raised_by']} · ${dayAndTime(t['at'])}', style: context.text.bodySmall),
+            Text('${t['source'] == 'pna' ? 'Raised automatically: not available while picking' : 'Raised by ${t['raised_by']}'} · ${dayAndTime(t['at'])}',
+                style: context.text.bodySmall),
             if (photos.isNotEmpty) ...[
               const SizedBox(height: 8),
               TicketPhotos(paths: photos, size: 56),
@@ -131,6 +132,17 @@ class TicketCard extends StatelessWidget {
             if (t['decision_note'] != null) ...[
               const SizedBox(height: 4),
               Text('Vestra${t['decided_by'] != null ? ' (${t['decided_by']})' : ''}: ${t['decision_note']}', style: context.text.bodySmall),
+            ],
+            if (asList(t['warnings']).isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Row(children: [
+                Icon(Icons.warning_amber_rounded, size: 18, color: c.danger),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text('Warning recorded: ${asList(t['warnings']).map((w) => '${w['code'] ?? ''} ${w['name'] ?? ''}'.trim()).join(', ')}',
+                      style: context.text.bodySmall?.copyWith(color: c.danger)),
+                ),
+              ]),
             ],
             if (actions.isNotEmpty) ...[
               const SizedBox(height: 10),

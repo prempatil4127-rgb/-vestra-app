@@ -172,27 +172,54 @@ class _PickingViewState extends State<PickingView> {
     });
   }
 
-  Future<void> _notOnShelf(Json i) async {
+  // PNA: the item isn't where it should be. The server sends the picker to another shelf that has it, or cancels the
+  // pieces still missing (the customer is told and a ticket goes to Vestra).
+  Future<void> _pna(Json i) async {
+    final missing = _need(i) - (_got[i['sku_id']] ?? 0);
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Not on this shelf?'),
+        icon: Icon(Icons.search_off_rounded, size: 40, color: context.colors.danger),
+        title: const Text('Mark this item not available?'),
         content: Text(
-          'Mark ${i['title']} (${i['size']}, ${i['colour']}) missing from ${i['bin_code'] ?? 'its shelf'}? '
-          'The shelf gets counted, and you\'re sent to the next shelf that has it.',
+          '${i['title']} (${i['size']}, ${i['colour']}) isn\'t on ${i['bin_code'] ?? 'its shelf'}. '
+          'If another shelf has it you\'ll be sent there; if not, $missing piece${missing == 1 ? '' : 's'} '
+          'will be cancelled for the customer.',
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('No, keep looking')),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Yes, not here')),
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('No')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Yes, PNA')),
         ],
       ),
     );
     if (ok != true || !mounted) return;
-    final me = await attempt(
+    final r = await attempt(
       context,
-      () async => asJson(await api('floor_not_on_shelf', {'p_order': widget.order['id'], 'p_sku': i['sku_id'], 'p_shelf': i['bin_code']})),
+      () async => asJson(
+        await api('floor_pna', {'p_order': widget.order['id'], 'p_sku': i['sku_id'], 'p_shelf': i['bin_code'], 'p_missing': missing}),
+      ),
     );
-    if (me != null) widget.onMe(me);
+    if (r == null || !mounted) return;
+    if (r['result'] == 'moved') {
+      showNote(context, 'Try shelf ${r['shelf']}.');
+    } else {
+      HapticFeedback.heavyImpact();
+      await showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(r['result'] == 'order_cancelled' ? 'Order cancelled' : 'Item cancelled'),
+          content: Text(
+            r['result'] == 'order_cancelled'
+                ? 'Nothing in ${widget.order['order_no']} is in stock, so the order is cancelled and the customer told. '
+                      'Ticket ${r['ticket']} asks the store where the stock went.'
+                : '$missing piece${missing == 1 ? '' : 's'} cancelled and the customer told. Pick the rest. '
+                      'Ticket ${r['ticket']} asks the store where the stock went.',
+          ),
+          actions: [FilledButton(onPressed: () => Navigator.pop(context), child: const Text('OK'))],
+        ),
+      );
+    }
+    widget.onMe(asJson(r['me']));
   }
 
   Future<void> _pack() async {
@@ -378,10 +405,10 @@ class _PickingViewState extends State<PickingView> {
                   ),
                 const SizedBox(height: 10),
                 OutlinedButton.icon(
-                  onPressed: () => _notOnShelf(cur),
+                  onPressed: () => _pna(cur),
                   style: OutlinedButton.styleFrom(foregroundColor: c.danger, minimumSize: const Size.fromHeight(48)),
                   icon: const Icon(Icons.search_off_rounded),
-                  label: const Text('Not on this shelf'),
+                  label: const Text('Not available (PNA)'),
                 ),
               ] else
                 SizedBox(
