@@ -66,7 +66,9 @@ class _ProfileTabState extends State<ProfileTab> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('End your shift?'),
-        content: Text('You\'ve filled ${hm(online)} of ${hm(rules['full_s'] as num)} today. If you don\'t come back today, it counts as $verdict.'),
+        content: Text(
+          'You\'ve filled ${hm(online)} of ${hm(rules['full_s'] as num)} today. If you don\'t come back today, it counts as $verdict.',
+        ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Keep working')),
           FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('End shift')),

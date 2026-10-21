@@ -4,6 +4,8 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:vestra_core/vestra_core.dart';
 
+import 'alarm.dart';
+import 'order.dart';
 import 'profile.dart';
 
 // The floor app's frame: who's signed in, their shift, and the heartbeat that fills the 9-hour bar. The server decides
@@ -35,9 +37,11 @@ class _FloorShellState extends State<FloorShell> {
   Object? _error;
   DateTime _fetched = DateTime.now();
   DateTime _touched = DateTime.now();
-  Timer? _beatTimer, _tick;
+  Timer? _beatTimer, _tick, _jobs;
   int _tab = 0;
   bool _busy = false;
+  bool _polling = false;
+  Duration _skew = Duration.zero; // server clock minus this phone's
 
   @override
   void initState() {
@@ -47,12 +51,21 @@ class _FloorShellState extends State<FloorShell> {
     _tick = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted && _me?['state'] == 'online') setState(() {});
     });
+    // While online, check every few seconds for an order: it should ring within seconds of being offered.
+    _jobs = Timer.periodic(const Duration(seconds: 4), (_) async {
+      if (_polling || _me?['state'] != 'online') return;
+      _polling = true;
+      await _load('floor_jobs');
+      _polling = false;
+    });
   }
 
   @override
   void dispose() {
     _beatTimer?.cancel();
     _tick?.cancel();
+    _jobs?.cancel();
+    ring(false);
     super.dispose();
   }
 
@@ -61,11 +74,7 @@ class _FloorShellState extends State<FloorShell> {
       final me = asJson(await api(fn, args));
       if (!mounted) return;
       final was = _me;
-      setState(() {
-        _me = me;
-        _error = null;
-        _fetched = DateTime.now();
-      });
+      _setMe(me);
       final autoBreaks = (asJson(me['shift'] ?? {})['auto_breaks'] as num?) ?? 0;
       final before = (asJson(was?['shift'] ?? {})['auto_breaks'] as num?) ?? 0;
       if (was?['state'] == 'online' && me['state'] == 'break' && autoBreaks > before) {
@@ -79,18 +88,34 @@ class _FloorShellState extends State<FloorShell> {
     }
   }
 
+  void _setMe(Json me) {
+    if (!mounted) return;
+    setState(() {
+      _me = me;
+      _error = null;
+      _fetched = DateTime.now();
+      if (me['server_now'] != null) _skew = DateTime.parse('${me['server_now']}').difference(DateTime.now());
+    });
+    ring(asJson(me['order'] ?? {})['status'] == 'confirmed');
+  }
+
+  Future<void> _start(String order) async {
+    _touched = DateTime.now();
+    final me = await attempt(context, () async => asJson(await api('floor_start', {'p_order': order})));
+    if (me != null) {
+      _setMe(me);
+    } else {
+      await _load('floor_jobs'); // e.g. it went to someone else
+    }
+  }
+
   Future<void> _shift(String action) async {
     setState(() => _busy = true);
     _touched = DateTime.now();
     final me = await attempt(context, () async => asJson(await api('floor_shift', {'p_action': action})));
     if (!mounted) return;
-    setState(() {
-      _busy = false;
-      if (me != null) {
-        _me = me;
-        _fetched = DateTime.now();
-      }
-    });
+    setState(() => _busy = false);
+    if (me != null) _setMe(me);
   }
 
   /// Online seconds today, counting up between beats while online.
@@ -118,6 +143,7 @@ class _FloorShellState extends State<FloorShell> {
               ),
       );
     }
+    final order = me['order'] == null ? null : asJson(me['order']);
     return Listener(
       behavior: HitTestBehavior.translucent,
       onPointerDown: (_) => _touched = DateTime.now(),
@@ -131,27 +157,37 @@ class _FloorShellState extends State<FloorShell> {
                 children: [
                   ShiftBar(me: me, onlineToday: _onlineToday),
                   Expanded(
-                    child: IndexedStack(
-                      index: _tab,
-                      children: [
-                        _HomeTab(me: me, busy: _busy, onShift: _shift),
-                        ProfileTab(me: me, onlineToday: _onlineToday, onShift: _shift),
-                      ],
-                    ),
+                    child: switch (order?['status']) {
+                      'confirmed' => NewOrderView(order: order!, skew: _skew, onStart: () => _start('${order['id']}')),
+                      'picking' => PickingView(key: ValueKey(order!['id']), order: order, skew: _skew, onMe: _setMe),
+                      _ => IndexedStack(
+                        index: _tab,
+                        children: [
+                          _HomeTab(me: me, busy: _busy, onShift: _shift),
+                          ProfileTab(me: me, onlineToday: _onlineToday, onShift: _shift),
+                        ],
+                      ),
+                    },
                   ),
                 ],
               ),
             ),
           ),
         ),
-        bottomNavigationBar: NavigationBar(
-          selectedIndex: _tab,
-          onDestinationSelected: (i) => setState(() => _tab = i),
-          destinations: const [
-            NavigationDestination(icon: Icon(Icons.bolt_outlined), selectedIcon: Icon(Icons.bolt_rounded), label: 'Floor'),
-            NavigationDestination(icon: Icon(Icons.person_outline_rounded), selectedIcon: Icon(Icons.person_rounded), label: 'Profile'),
-          ],
-        ),
+        bottomNavigationBar: order != null
+            ? null
+            : NavigationBar(
+                selectedIndex: _tab,
+                onDestinationSelected: (i) => setState(() => _tab = i),
+                destinations: const [
+                  NavigationDestination(icon: Icon(Icons.bolt_outlined), selectedIcon: Icon(Icons.bolt_rounded), label: 'Floor'),
+                  NavigationDestination(
+                    icon: Icon(Icons.person_outline_rounded),
+                    selectedIcon: Icon(Icons.person_rounded),
+                    label: 'Profile',
+                  ),
+                ],
+              ),
       ),
     );
   }

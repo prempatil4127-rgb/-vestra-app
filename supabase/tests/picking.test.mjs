@@ -5,6 +5,8 @@ import { createDb, rpc } from '../local/pglite.mjs'
 
 const db = await createDb()
 const sql = async (q, p) => (await db.query(q, p)).rows
+// This file covers the hand-out rules with room for 2 orders each; Vestra Picker runs with 1 (see order_push.test.mjs).
+await sql(`update app_config set value = '2' where key = 'picker_max_orders'`)
 const user = async (phone) => (await sql('insert into auth.users (phone) values ($1) returning id', [phone]))[0].id
 const as = (uid) => (fn, args) => rpc(db, { role: 'authenticated', sub: uid }, fn, args)
 const service = (fn, args) => rpc(db, { role: 'service_role' }, fn, args)

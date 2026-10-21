@@ -9,12 +9,17 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  audioplayers: ^6.8.1
   intl: ^0.20.3
   vestra_core:
     path: ../../packages/vestra_core
+  vestra_scan:
+    path: ../../packages/vestra_scan
 
 dev_dependencies:
   flutter_lints: ^6.0.0
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/siren.wav
