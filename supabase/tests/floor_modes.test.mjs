@@ -99,3 +99,15 @@ test('a count shows expected against counted, and a recount goes to someone else
   const theirs = (await raj('floor_shelf_list')).find((b) => b.task_id === task.id)
   assert.deepEqual([theirs.recount, theirs.taken_by], [true, null], 'someone else can take the recount')
 })
+
+test('a count on the floor shows what the shelf should hold', async () => {
+  const [loc] = await sql(`select l.id, l.code from store_locations l join shelf_stock s on s.location_id = l.id
+                           where l.store_id = $1 and l.kind = 'shelf' and s.qty > 0
+                             and not exists (select 1 from count_tasks t where t.location_id = l.id and t.status <> 'done')
+                           limit 1`, [baner.id])
+  const [{ id }] = await sql(`insert into count_tasks (store_id, location_id, reason) values ($1, $2, 'scheduled') returning id`, [baner.id, loc.id])
+  const r = await raj('floor_count_start', { p_task: id })
+  const shelf = await sql('select sku_id, qty from shelf_stock where location_id = $1 and qty > 0', [loc.id])
+  for (const s of shelf) assert.equal(r.items.find((i) => i.sku_id === s.sku_id).expected, s.qty)
+  assert.ok(r.items.every((i) => i.barcode !== undefined))
+})

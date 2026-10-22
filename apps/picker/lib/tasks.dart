@@ -209,7 +209,7 @@ class _Count extends StatefulWidget {
 }
 
 class _CountState extends State<_Count> {
-  late final Future<Json> _count = api('store_count_start', {'p_task': widget.task['ref_id']}).then(asJson);
+  late final Future<Json> _count = api('floor_count_start', {'p_task': widget.task['ref_id']}).then(asJson);
   final List<Json> _extra = [];
   final Map<String, int> _n = {};
   String? _flash;
@@ -306,21 +306,98 @@ class _CountState extends State<_Count> {
       if (t == null) return const Loader();
       final items = asList(t['items']);
       final c = context.colors;
+      final expected = items.fold<int>(0, (n, i) => n + ((i['expected'] as num?) ?? 0).toInt());
+      final scanned = _n.values.fold<int>(0, (n, v) => n + v);
+      final done = expected > 0 && scanned >= expected;
       return ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          Text(
-            'Scan every piece on ${t['shelf']}. You won\'t see the expected numbers.',
-            style: context.text.bodyMedium?.copyWith(color: c.muted),
+          // Shelf and progress: how far through the shelf you are.
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(20),
+              gradient: LinearGradient(colors: [(done ? c.ok : c.accent).withValues(alpha: 0.28), c.surface]),
+              border: Border.all(color: (done ? c.ok : c.accent).withValues(alpha: 0.5)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Text('${t['shelf']}', style: mono(context, size: 30, weight: FontWeight.w800)),
+                    const Spacer(),
+                    Text(
+                      '$scanned',
+                      style: mono(context, size: 30, weight: FontWeight.w800, color: done ? c.ok : c.ink),
+                    ),
+                    Text(
+                      ' / $expected',
+                      style: mono(context, size: 20, weight: FontWeight.w700, color: c.muted),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(6),
+                  child: LinearProgressIndicator(
+                    value: expected == 0 ? 0 : (scanned / expected).clamp(0.0, 1.0),
+                    minHeight: 10,
+                    backgroundColor: c.bg,
+                    color: done ? c.ok : c.accent,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  done
+                      ? 'Every expected piece is scanned. Hand it in.'
+                      : 'Scan every piece on this shelf. Each item shows how many should be here.',
+                  style: context.text.bodySmall,
+                ),
+              ],
+            ),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
           ScanField(hint: 'Scan each piece', onScan: (code) => _scan(items, code)),
           if (_flash != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(_flash!)),
           const SizedBox(height: 12),
           for (final i in [...items, ..._extra])
-            _Line(
-              item: i,
-              trailing: Text('${_n[i['sku_id']] ?? 0}', style: mono(context, size: 18, weight: FontWeight.w800)),
+            Builder(
+              builder: (context) {
+                final want = ((i['expected'] as num?) ?? 0).toInt();
+                final got = _n[i['sku_id']] ?? 0;
+                final hue = got == want && want > 0
+                    ? c.ok
+                    : got > want
+                    ? c.warn
+                    : c.accent;
+                return _Line(
+                  item: i,
+                  trailing: Row(
+                    crossAxisAlignment: CrossAxisAlignment.baseline,
+                    textBaseline: TextBaseline.alphabetic,
+                    children: [
+                      Text(
+                        '$got',
+                        style: mono(context, size: 24, weight: FontWeight.w800, color: hue),
+                      ),
+                      Text(
+                        '/$want',
+                        style: mono(context, size: 15, weight: FontWeight.w700, color: c.muted),
+                      ),
+                    ],
+                  ),
+                  below: ClipRRect(
+                    borderRadius: BorderRadius.circular(4),
+                    child: LinearProgressIndicator(
+                      value: want == 0 ? (got > 0 ? 1 : 0) : (got / want).clamp(0.0, 1.0),
+                      minHeight: 6,
+                      backgroundColor: c.bg,
+                      color: hue,
+                    ),
+                  ),
+                );
+              },
             ),
           const SizedBox(height: 8),
           Text('Items you didn\'t find count as none.', style: context.text.bodySmall?.copyWith(color: c.muted)),
@@ -589,13 +666,17 @@ class _ItemHero extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          SizedBox(
-            height: 220,
-            child: ProductSwatch(
-              hex: item['colour_hex'] as String?,
-              category: item['category_slug'] as String?,
-              image: item['image'] as String?,
-              radius: 0,
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+            child: SizedBox(
+              height: 240,
+              child: ProductSwatch(
+                hex: item['colour_hex'] as String?,
+                category: item['category_slug'] as String?,
+                image: item['image'] as String?,
+                radius: 18,
+                fit: BoxFit.contain,
+              ),
             ),
           ),
           Padding(
@@ -611,6 +692,7 @@ class _ItemHero extends StatelessWidget {
                         '${item['size']} · ${item['colour']} · ${item['sku_code']}',
                         style: context.text.bodySmall?.copyWith(color: c.muted),
                       ),
+                      EanTag(item['barcode']),
                     ],
                   ),
                 ),
@@ -630,36 +712,74 @@ class _ItemHero extends StatelessWidget {
   }
 }
 
+/// An item's EAN, big enough to match by eye or type in when a label won't scan.
+class EanTag extends StatelessWidget {
+  const EanTag(this.barcode, {super.key});
+  final dynamic barcode;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    if (barcode == null || '$barcode'.isEmpty) return const SizedBox.shrink();
+    return Container(
+      margin: const EdgeInsets.only(top: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(color: c.bg, borderRadius: BorderRadius.circular(8)),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.barcode_reader, size: 14, color: c.muted),
+          const SizedBox(width: 6),
+          Text('$barcode', style: mono(context, size: 13, weight: FontWeight.w700)),
+        ],
+      ),
+    );
+  }
+}
+
 class _Line extends StatelessWidget {
-  const _Line({required this.item, required this.trailing});
+  const _Line({required this.item, required this.trailing, this.below});
   final Json item;
   final Widget trailing;
+
+  /// Shown under the row, e.g. a count's progress bar.
+  final Widget? below;
 
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
     return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(14)),
-      child: Row(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(18)),
+      child: Column(
         children: [
-          SizedBox(
-            width: 40,
-            height: 50,
-            child: ProductSwatch(hex: item['colour_hex'] as String?, image: item['image'] as String?, radius: 8),
+          Row(
+            children: [
+              SizedBox(
+                width: 56,
+                height: 70,
+                child: ProductSwatch(hex: item['colour_hex'] as String?, image: item['image'] as String?, radius: 12, fit: BoxFit.contain),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('${item['title']}', style: context.text.titleSmall, maxLines: 2, overflow: TextOverflow.ellipsis),
+                    Text(
+                      '${item['size']} · ${item['colour']} · ${item['sku_code']}',
+                      style: context.text.bodySmall?.copyWith(color: c.muted),
+                    ),
+                    EanTag(item['barcode']),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              trailing,
+            ],
           ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('${item['title']}', style: context.text.titleSmall, overflow: TextOverflow.ellipsis),
-                Text('${item['size']} · ${item['colour']} · ${item['sku_code']}', style: context.text.bodySmall?.copyWith(color: c.muted)),
-              ],
-            ),
-          ),
-          trailing,
+          if (below != null) ...[const SizedBox(height: 10), below!],
         ],
       ),
     );

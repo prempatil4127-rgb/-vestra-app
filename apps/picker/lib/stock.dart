@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:vestra_core/vestra_core.dart';
 import 'package:vestra_scan/vestra_scan.dart';
 
+import 'tasks.dart' show EanTag;
+
 // Shelves & stock (and the Inventory mode): scan an item or a shelf to see where every piece is, then move pieces,
 // mark damaged ones or report extra pieces the system doesn't expect. Damage goes to the store manager to approve;
 // extra pieces put the bin on the shelf-check list, so stock only changes through an approved count.
@@ -160,7 +162,8 @@ class _StockCard extends StatelessWidget {
               hex: item['colour_hex'] as String?,
               category: item['category_slug'] as String?,
               image: item['image'] as String?,
-              radius: 10,
+              radius: 12,
+              fit: BoxFit.contain,
             ),
           ),
           const SizedBox(width: 12),
@@ -170,6 +173,7 @@ class _StockCard extends StatelessWidget {
               children: [
                 Text('${item['title']}', style: context.text.titleSmall, maxLines: 2, overflow: TextOverflow.ellipsis),
                 Text('${item['size']} · ${item['colour']} · ${item['sku_code']}', style: context.text.bodySmall?.copyWith(color: c.muted)),
+                EanTag(item['barcode']),
                 Text('${item['available']} free of ${item['on_hand']}', style: context.text.bodySmall),
                 const SizedBox(height: 8),
                 Wrap(
