@@ -36,11 +36,11 @@ test('waiting work becomes tasks; a free person is offered the most urgent', asy
   // Start from nothing waiting but today's counts: the seed's shipments are taken in.
   await sql(`update inbound_shipments set status = 'received', received_at = now() where store_id = $1 and status = 'notified'`, [baner.id])
   await pia('floor_shift', { p_action: 'online' })
-  let me = await pia('floor_me')
-  assert.equal(me.next_task.kind, 'count', 'with nothing else waiting, today\'s counts are offered')
+  let me = await pia('floor_set_mode', { p_mode: 'shelf' })
+  assert.equal(me.next_task.kind, 'count', 'shelf check is offered today\'s counts')
   ship = await admin('brand_create_shipment', { p_store: baner.id, p_brand: item.brand_id, p_items: [{ sku_id: item.id, qty: 3 }] })
-  me = await pia('floor_me')
-  assert.equal(me.next_task.kind, 'receiving', 'receiving comes before counts')
+  me = await pia('floor_set_mode', { p_mode: 'putaway' })
+  assert.equal(me.next_task.kind, 'receiving', 'putaway mode is offered the shipment')
   assert.equal(me.next_task.ref_id, ship.shipment_id)
   assert.match(me.next_task.title, /^Shipment from /)
 })
@@ -51,6 +51,7 @@ test('one person per task, one task per person, and no auto-break on a task', as
   me = await pia('floor_task_start', { p_task: task.id })
   assert.deepEqual([me.task.id, me.task.status, me.next_task], [task.id, 'active', null])
   await raj('floor_shift', { p_action: 'online' })
+  await raj('floor_set_mode', { p_mode: 'shelf' })
   await fails(raj('floor_task_start', { p_task: task.id }), 'TASK_TAKEN')
   const other = (await raj('floor_me')).next_task
   assert.notEqual(other.id, task.id, 'Raj is offered something else')
@@ -80,7 +81,7 @@ test('finishing the work closes the task, whoever did it; received pieces become
 })
 
 test('orders come first: a free person gets it; someone on a task only when nobody else is free', async () => {
-  const count = (await pia('floor_me')).next_task
+  const count = (await pia('floor_set_mode', { p_mode: 'shelf' })).next_task
   assert.equal(count.kind, 'count')
   await pia('floor_task_start', { p_task: count.id })
   const o1 = await order()

@@ -2,8 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:vestra_core/vestra_core.dart';
 import 'package:vestra_scan/vestra_scan.dart';
 
-// Shelves & stock: scan an item or a shelf to see where every piece is, and move pieces between shelves. Put-away and
-// counts come as floor tasks; managing shelves and labels stays in Store Console.
+// Shelves & stock (and the Inventory mode): scan an item or a shelf to see where every piece is, then move pieces,
+// mark damaged ones or report extra pieces the system doesn't expect. Damage goes to the store manager to approve;
+// extra pieces put the bin on the shelf-check list, so stock only changes through an approved count.
 
 class StockTab extends StatefulWidget {
   const StockTab({super.key});
@@ -36,6 +37,75 @@ class _StockTabState extends State<StockTab> {
     _search(_query!);
   }
 
+  /// What to do with the pieces on one shelf.
+  Future<void> _onShelf(Json item, Json l) async {
+    final c = context.colors;
+    final pick = await showModalBottomSheet<String>(
+      context: context,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(title: Text('${l['code']} · ${l['qty']} of ${item['title']} (${item['size']})', style: context.text.titleMedium)),
+            if (l['kind'] != 'packed' && (l['qty'] as num) > 0) ...[
+              ListTile(
+                leading: Icon(Icons.swap_horiz_rounded, color: c.accent),
+                title: const Text('Move pieces'),
+                onTap: () => Navigator.pop(context, 'move'),
+              ),
+              ListTile(
+                leading: Icon(Icons.broken_image_rounded, color: c.danger),
+                title: const Text('Mark damaged'),
+                subtitle: const Text('Your manager approves it'),
+                onTap: () => Navigator.pop(context, 'damaged'),
+              ),
+            ],
+            ListTile(
+              leading: Icon(Icons.add_box_rounded, color: c.drone),
+              title: const Text('Report extra here'),
+              subtitle: const Text('The bin gets counted'),
+              onTap: () => Navigator.pop(context, 'extra'),
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || pick == null) return;
+    if (pick == 'move') return _move(item, l);
+    await _report(item, shelf: '${l['code']}', damaged: pick == 'damaged', max: (l['qty'] as num).toInt());
+  }
+
+  /// Damage on a shelf, or extra pieces on one (the shelf is asked for when [shelf] is null).
+  Future<void> _report(Json item, {String? shelf, required bool damaged, int? max}) async {
+    final r = await showDialog<(String, int, String)>(
+      context: context,
+      builder: (_) => _ReportDialog(item: item, shelf: shelf, damaged: damaged, max: damaged ? max : null),
+    );
+    if (r == null || !mounted) return;
+    final done = await attempt(
+      context,
+      () async => asJson(
+        await api(damaged ? 'store_damage_report' : 'floor_report_excess', {
+          'p_sku': item['sku_id'],
+          'p_shelf': r.$1,
+          'p_qty': r.$2,
+          'p_note': r.$3,
+        }),
+      ),
+    );
+    if (done == null || !mounted) return;
+    showNote(
+      context,
+      damaged
+          ? '${r.$2} damaged reported as ${done['code']}. Your manager approves it.'
+          : done['already_listed'] == true
+          ? '${r.$1} is already on the shelf-check list.'
+          : '${r.$1} is on the shelf-check list to be counted.',
+    );
+    _search(_query!);
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
@@ -56,7 +126,9 @@ class _StockTabState extends State<StockTab> {
               if (items == null) return const Padding(padding: EdgeInsets.all(24), child: Loader());
               if (items.isEmpty) return MessagePanel(icon: Icons.search_off_rounded, title: 'Nothing matches $_query');
               return Column(
-                children: [for (final i in items) _StockCard(item: i, onMove: (l) => _move(i, l))],
+                children: [
+                  for (final i in items) _StockCard(item: i, onShelf: (l) => _onShelf(i, l), onExtra: () => _report(i, damaged: false)),
+                ],
               );
             },
           ),
@@ -66,9 +138,10 @@ class _StockTabState extends State<StockTab> {
 }
 
 class _StockCard extends StatelessWidget {
-  const _StockCard({required this.item, required this.onMove});
+  const _StockCard({required this.item, required this.onShelf, required this.onExtra});
   final Json item;
-  final void Function(Json location) onMove;
+  final void Function(Json location) onShelf;
+  final VoidCallback onExtra;
 
   @override
   Widget build(BuildContext context) {
@@ -111,11 +184,18 @@ class _StockCard extends StatelessWidget {
                           color: l['flagged'] == true ? c.danger : (l['code'] == item['pick_face'] ? c.accent : c.muted),
                         ),
                         label: Text('${l['code']} · ${l['qty']}', style: mono(context, size: 13, weight: FontWeight.w700)),
-                        tooltip: 'Move pieces off ${l['code']}',
-                        // Packed pieces belong to an order, so they don't move from here.
-                        onPressed: l['kind'] == 'packed' || (l['qty'] as num) <= 0 ? null : () => onMove(l),
+                        tooltip: 'Move, mark damaged or report extra on ${l['code']}',
+                        onPressed: () => onShelf(l),
                       ),
                   ],
+                ),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    onPressed: onExtra,
+                    icon: const Icon(Icons.add_box_outlined, size: 18),
+                    label: const Text('Found extra on another shelf'),
+                  ),
                 ),
               ],
             ),
@@ -169,6 +249,72 @@ class _MoveDialogState extends State<_MoveDialog> {
             Navigator.pop(context, (_to.text.trim().toUpperCase(), n));
           },
           child: const Text('Move'),
+        ),
+      ],
+    );
+  }
+}
+
+class _ReportDialog extends StatefulWidget {
+  const _ReportDialog({required this.item, required this.shelf, required this.damaged, this.max});
+  final Json item;
+  final String? shelf;
+  final bool damaged;
+  final int? max;
+
+  @override
+  State<_ReportDialog> createState() => _ReportDialogState();
+}
+
+class _ReportDialogState extends State<_ReportDialog> {
+  late final _shelf = TextEditingController(text: widget.shelf ?? '');
+  final _qty = TextEditingController(text: '1');
+  final _note = TextEditingController();
+
+  @override
+  void dispose() {
+    _shelf.dispose();
+    _qty.dispose();
+    _note.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final max = widget.max;
+    return AlertDialog(
+      title: Text(widget.damaged ? 'Mark damaged on ${widget.shelf}' : 'Report extra pieces'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text('${widget.item['title']} · ${widget.item['size']} · ${widget.item['colour']}', style: context.text.bodySmall),
+          if (widget.shelf == null)
+            TextField(
+              controller: _shelf,
+              autofocus: true,
+              textCapitalization: TextCapitalization.characters,
+              decoration: const InputDecoration(labelText: 'Shelf', hintText: 'Scan or type, like A-03-2'),
+            ),
+          TextField(
+            controller: _qty,
+            keyboardType: TextInputType.number,
+            decoration: InputDecoration(labelText: max == null ? 'Extra pieces' : 'Damaged pieces (up to $max)'),
+          ),
+          TextField(
+            controller: _note,
+            decoration: InputDecoration(labelText: widget.damaged ? 'What happened (optional)' : 'Where exactly (optional)'),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        FilledButton(
+          onPressed: () {
+            final n = int.tryParse(_qty.text.trim());
+            if (_shelf.text.trim().isEmpty || n == null || n <= 0 || (max != null && n > max)) return;
+            Navigator.pop(context, (_shelf.text.trim().toUpperCase(), n, _note.text.trim()));
+          },
+          child: Text(widget.damaged ? 'Report damage' : 'Report extra'),
         ),
       ],
     );

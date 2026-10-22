@@ -3,14 +3,14 @@ import 'dart:async';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/services.dart';
 
-// Sound and vibration for the floor: a looping alarm while an order is waiting to be started, and a short alert
-// (the late warning). Plays as an alarm on Android so it rings with media volume down. In a browser, sound starts only
-// after the first tap on the page (browsers block it before that); the app taps Go online first, so it's allowed.
+// Alerts for the floor: a fast SOS siren (... --- ... in beeps that switch pitch) at full volume. While an order is
+// waiting to be started it repeats about every 3 seconds with a strong vibration, until Start picking. A new task
+// or a late pick plays it once. Plays as an alarm on Android so it sounds with media volume down. In a browser,
+// sound starts only after the first tap on the page; the app taps Go online first, so it's allowed.
 
-final _loop = AudioPlayer();
-final _once = AudioPlayer();
+final _player = AudioPlayer();
 bool _ringing = false;
-Timer? _buzz;
+Timer? _repeat;
 
 final _alarm = AudioContext(
   android: const AudioContextAndroid(
@@ -21,32 +21,29 @@ final _alarm = AudioContext(
   ),
 );
 
-/// Rings (sound plus a vibration every second) while [on]; stops otherwise.
-Future<void> ring(bool on) async {
-  if (on == _ringing) return;
-  _ringing = on;
-  _buzz?.cancel();
+Future<void> _sos() async {
+  HapticFeedback.heavyImpact();
   try {
-    if (on) {
-      _buzz = Timer.periodic(const Duration(seconds: 1), (_) => HapticFeedback.heavyImpact());
-      await _loop.setAudioContext(_alarm);
-      await _loop.setReleaseMode(ReleaseMode.loop);
-      await _loop.play(AssetSource('siren.wav'));
-    } else {
-      await _loop.stop();
-    }
+    await _player.setAudioContext(_alarm);
+    await _player.setVolume(1);
+    await _player.play(AssetSource('sos.wav'));
   } catch (_) {
-    _ringing = false; // e.g. sound blocked before a tap; the next refresh tries again
+    // e.g. sound blocked before a tap; the next repeat tries again
   }
 }
 
-/// One short alert: about a second of the alarm and a strong vibration.
-Future<void> alertOnce() async {
-  HapticFeedback.heavyImpact();
-  try {
-    await _once.setAudioContext(_alarm);
-    await _once.play(AssetSource('siren.wav'));
-    await Future<void>.delayed(const Duration(milliseconds: 1200));
-    await _once.stop();
-  } catch (_) {}
+/// Sounds the SOS siren again and again while [on] (an order is waiting); stops otherwise.
+Future<void> ring(bool on) async {
+  if (on == _ringing) return;
+  _ringing = on;
+  _repeat?.cancel();
+  if (!on) {
+    await _player.stop();
+    return;
+  }
+  await _sos();
+  _repeat = Timer.periodic(const Duration(milliseconds: 3200), (_) => _sos());
 }
+
+/// The SOS siren once, for a new task or a late pick.
+Future<void> alertOnce() => _sos();

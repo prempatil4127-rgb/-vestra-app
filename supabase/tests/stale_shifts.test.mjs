@@ -26,6 +26,7 @@ test('a shift left open overnight ends at its last heartbeat; one holding a task
   await neha('floor_shift', { p_action: 'online' })
   await neha('floor_shift', { p_action: 'break' })
   await omar('floor_shift', { p_action: 'online' })
+  await omar('floor_set_mode', { p_mode: 'shelf' })
   await omar('floor_task_start', { p_task: (await omar('floor_me')).next_task.id })
   await yesterday(nehaId)
   await yesterday(omarId)

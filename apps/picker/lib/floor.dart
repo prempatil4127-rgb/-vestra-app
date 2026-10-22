@@ -6,6 +6,7 @@ import 'package:vestra_core/vestra_core.dart';
 
 import 'alarm.dart';
 import 'order.dart';
+import 'modes.dart';
 import 'profile.dart';
 import 'stock.dart';
 import 'tasks.dart';
@@ -113,6 +114,14 @@ class _FloorShellState extends State<FloorShell> {
     }
   }
 
+  Future<void> _setMode(String mode) async {
+    _touched = DateTime.now();
+    final me = await attempt(context, () async => asJson(await api('floor_set_mode', {'p_mode': mode})));
+    if (me == null || !mounted) return;
+    _setMe(me);
+    if (mode == 'inventory') setState(() => _tab = 1); // inventory work happens on the Stock screen
+  }
+
   Future<void> _startTask(String task) async {
     _touched = DateTime.now();
     final me = await attempt(context, () async => asJson(await api('floor_task_start', {'p_task': task})));
@@ -188,7 +197,7 @@ class _FloorShellState extends State<FloorShell> {
                       children: [
                         task != null
                             ? TaskView(key: ValueKey(task['id']), task: task, onMe: _setMe)
-                            : _HomeTab(me: me, busy: _busy, onShift: _shift, onStartTask: _startTask),
+                            : _HomeTab(me: me, busy: _busy, onShift: _shift, onStartTask: _startTask, onMode: _setMode),
                         const StockTab(),
                         ProfileTab(me: me, onlineToday: _onlineToday, onShift: _shift),
                       ],
@@ -334,11 +343,12 @@ class ShiftBar extends StatelessWidget {
 }
 
 class _HomeTab extends StatelessWidget {
-  const _HomeTab({required this.me, required this.busy, required this.onShift, required this.onStartTask});
+  const _HomeTab({required this.me, required this.busy, required this.onShift, required this.onStartTask, required this.onMode});
   final Json me;
   final bool busy;
   final Future<void> Function(String action) onShift;
   final Future<void> Function(String task) onStartTask;
+  final Future<void> Function(String mode) onMode;
 
   @override
   Widget build(BuildContext context) {
@@ -380,10 +390,17 @@ class _HomeTab extends StatelessWidget {
             primary: ('Go online', busy ? null : () => onShift('online')),
           ),
         },
-        if (me['next_task'] != null) ...[
+        if (state != 'off') ...[
+          const SizedBox(height: 20),
+          Text('What are you on?', style: context.text.titleMedium),
+          const SizedBox(height: 10),
+          ModeSwitcher(me: me, onMode: onMode),
+        ],
+        if (me['next_task'] != null && me['mode'] != 'shelf') ...[
           const SizedBox(height: 16),
           NextTaskCard(task: asJson(me['next_task']), onStart: () => onStartTask('${asJson(me['next_task'])['id']}')),
         ],
+        if (state == 'online' && me['mode'] == 'shelf') ...[const SizedBox(height: 16), ShelfList(onStart: onStartTask)],
         const SizedBox(height: 16),
         Row(
           children: [

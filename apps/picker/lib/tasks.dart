@@ -236,7 +236,7 @@ class _CountState extends State<_Count> {
     final r = await attempt(
       context,
       () async => asJson(
-        await api('store_count_submit', {
+        await api('floor_count_submit', {
           'p_task': widget.task['ref_id'],
           'p_counts': [
             for (final i in [...items, ..._extra]) {'sku_id': i['sku_id'], 'qty': _n[i['sku_id']] ?? 0},
@@ -245,12 +245,56 @@ class _CountState extends State<_Count> {
       ),
     );
     if (r == null || !mounted) return;
-    showNote(context, switch (r['status']) {
-      'done' => 'Shelf counted. It matches.',
-      'recount' => 'It doesn\'t match. Someone else will recount it.',
-      _ => 'The recount differs too. It\'s waiting for approval.',
-    });
-    await _refresh(context, widget.onMe);
+    final lines = asList(r['lines']);
+    if (lines.isEmpty) {
+      HapticFeedback.mediumImpact();
+      showNote(context, 'Shelf counted. It matches.');
+    } else {
+      // The count was blind; now show what the system expected, so a gap makes sense instead of confusing.
+      await showDialog<void>(
+        context: context,
+        builder: (context) {
+          final c = context.colors;
+          return AlertDialog(
+            icon: Icon(Icons.compare_arrows_rounded, color: c.warn, size: 36),
+            title: const Text('Not quite what the system expects'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final l in lines)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: Row(
+                      children: [
+                        Expanded(child: Text('${l['title']} · ${l['size']}', maxLines: 2, overflow: TextOverflow.ellipsis)),
+                        Text(
+                          '${l['expected']}',
+                          style: mono(context, size: 16, weight: FontWeight.w800, color: c.muted),
+                        ),
+                        Icon(Icons.arrow_right_alt_rounded, color: c.muted),
+                        Text(
+                          '${l['counted']}',
+                          style: mono(context, size: 16, weight: FontWeight.w800, color: c.warn),
+                        ),
+                      ],
+                    ),
+                  ),
+                const SizedBox(height: 8),
+                Text(
+                  r['status'] == 'recount'
+                      ? 'System on the left, your count on the right. Someone else recounts this bin, so nothing is lost if a piece was hiding.'
+                      : 'The recount differs too, so it goes to your manager to approve.',
+                  style: context.text.bodySmall,
+                ),
+              ],
+            ),
+            actions: [FilledButton(onPressed: () => Navigator.pop(context), child: const Text('OK'))],
+          );
+        },
+      );
+    }
+    if (mounted) widget.onMe(asJson(r['me']));
   }
 
   @override
