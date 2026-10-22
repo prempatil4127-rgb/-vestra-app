@@ -3,7 +3,6 @@ import 'package:vestra_core/vestra_core.dart';
 
 import 'board.dart';
 import 'counts.dart';
-import 'picks.dart';
 import 'reports.dart';
 import 'riders.dart';
 import 'settings.dart';
@@ -30,13 +29,6 @@ String roleLabel(dynamic role) => switch (role) {
 typedef _Entry = (String label, IconData icon, String? group, Set<String> roles, String what);
 
 const List<_Entry> _menu = [
-  (
-    'My picks',
-    Icons.shopping_basket_outlined,
-    'Orders',
-    {_picker},
-    'The orders given to you, a pick list in shelf order, scan each piece, pack and label.',
-  ),
   (
     'Live board',
     Icons.dashboard_outlined,
@@ -135,17 +127,10 @@ const List<_Entry> _menu = [
     {_manager},
     'Add and remove pickers, assistant managers and fleet coordinators within your store\'s seats.',
   ),
-  (
-    'My tickets',
-    Icons.receipt_outlined,
-    'Store',
-    {_picker, _assistant, _manager},
-    'Tickets that name you, and replying with your side.',
-  ),
+  ('My tickets', Icons.receipt_outlined, 'Store', {_picker, _assistant, _manager}, 'Tickets that name you, and replying with your side.'),
 ];
 
 final _pages = <String, Widget Function(Json me)>{
-  'My picks': (_) => const MyPicksPage(),
   'Live board': (_) => const BoardPage(),
   'Orders': (_) => const OrdersPage(),
   'Pickers': (_) => const PickersPage(),

@@ -44,7 +44,7 @@ export class Razorpay {
       body: JSON.stringify(body),
     })
     const json = await r.json()
-    if (!r.ok) throw new Error(`Razorpay ${path}: ${json?.error?.description ?? r.status}`)
+    if (!r.ok) throw Object.assign(new Error(`Razorpay ${path}: ${json?.error?.description ?? r.status}`), { status: r.status })
     return json as T
   }
 
@@ -120,7 +120,11 @@ export async function handleWebhook(body: string, signature: string | null, secr
   }
 }
 
-/** Sends every approved refund to Razorpay. Returns how many were sent. */
+/**
+ * Sends every approved refund to Razorpay. Returns how many were sent.
+ * refunds_to_process claims what it returns, so a refund is never sent twice: one Razorpay turned down (4xx) is
+ * released for the next run, and one with no clear answer stays claimed for a person to check.
+ */
 export async function processRefunds(rpc: Rpc, razorpay: Pick<Razorpay, 'refund'>): Promise<number> {
   const todo = (await rpc('refunds_to_process', {})) as {
     refund_id: string
@@ -134,15 +138,24 @@ export async function processRefunds(rpc: Rpc, razorpay: Pick<Razorpay, 'refund'
       await rpc('mark_refund', { p_refund: r.refund_id, p_status: 'failed', p_provider_refund: null })
       continue
     }
+    let done: { id: string }
     try {
-      const done = await razorpay.refund(r.provider_payment_id, r.amount, {
+      done = await razorpay.refund(r.provider_payment_id, r.amount, {
         refund_id: r.refund_id,
         order_no: r.order_no,
       })
-      await rpc('mark_refund', { p_refund: r.refund_id, p_status: 'processing', p_provider_refund: done.id })
-      sent++
     } catch (e) {
       console.error(`refund ${r.refund_id}:`, e)
+      const status = (e as { status?: number }).status
+      if (status !== undefined && status >= 400 && status < 500) await rpc('refund_not_sent', { p_refund: r.refund_id })
+      continue
+    }
+    sent++
+    try {
+      await rpc('mark_refund', { p_refund: r.refund_id, p_status: 'processing', p_provider_refund: done.id })
+    } catch (e) {
+      // Razorpay has it; the refund stays claimed, so it isn't sent again. Its webhook still marks it done.
+      console.error(`refund ${r.refund_id} sent as ${done.id} but not recorded:`, e)
     }
   }
   return sent
