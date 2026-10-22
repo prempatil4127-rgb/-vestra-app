@@ -622,7 +622,12 @@ class StatTile extends StatelessWidget {
             child: Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
               Flexible(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                  Text(value, style: mono(context, size: 20, weight: FontWeight.w700, color: tone)),
+                  // One line always: a long value ("1h 26m") shrinks to fit a narrow tile instead of wrapping.
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(value, maxLines: 1, style: mono(context, size: 20, weight: FontWeight.w700, color: tone)),
+                  ),
                   Text(label, style: context.text.bodySmall),
                 ]),
               ),

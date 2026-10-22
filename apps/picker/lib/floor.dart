@@ -159,48 +159,61 @@ class _FloorShellState extends State<FloorShell> {
     }
     final order = me['order'] == null ? null : asJson(me['order']);
     final task = me['task'] == null ? null : asJson(me['task']);
-    return Listener(
-      behavior: HitTestBehavior.translucent,
-      onPointerDown: (_) => _touched = DateTime.now(),
-      child: Scaffold(
-        body: SafeArea(
-          child: Column(
-            children: [
-              ShiftBar(me: me, onlineToday: _onlineToday),
-              Expanded(
-                child: switch (order?['status']) {
-                  'confirmed' => NewOrderView(order: order!, skew: _skew, onStart: () => _start('${order['id']}')),
-                  'picking' => PickingView(key: ValueKey(order!['id']), order: order, skew: _skew, onMe: _setMe),
-                  _ => IndexedStack(
-                    index: _tab,
-                    children: [
-                      task != null
-                          ? TaskView(key: ValueKey(task['id']), task: task, onMe: _setMe)
-                          : _HomeTab(me: me, busy: _busy, onShift: _shift, onStartTask: _startTask),
-                      const StockTab(),
-                      ProfileTab(me: me, onlineToday: _onlineToday, onShift: _shift),
-                    ],
-                  ),
-                },
-              ),
-            ],
+    // Android's Back closed the app mid-pick, losing the scans while the pick timer kept running. Back now steps to
+    // the Floor tab, and does nothing while an order or task is in hand there.
+    return PopScope(
+      canPop: _tab == 0 && order == null && task == null,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        if (_tab != 0 && order == null) {
+          setState(() => _tab = 0);
+        } else {
+          showNote(context, order != null ? 'Finish this order first.' : 'Finish or hand back this task first.');
+        }
+      },
+      child: Listener(
+        behavior: HitTestBehavior.translucent,
+        onPointerDown: (_) => _touched = DateTime.now(),
+        child: Scaffold(
+          body: SafeArea(
+            child: Column(
+              children: [
+                ShiftBar(me: me, onlineToday: _onlineToday),
+                Expanded(
+                  child: switch (order?['status']) {
+                    'confirmed' => NewOrderView(order: order!, skew: _skew, onStart: () => _start('${order['id']}')),
+                    'picking' => PickingView(key: ValueKey(order!['id']), order: order, skew: _skew, onMe: _setMe),
+                    _ => IndexedStack(
+                      index: _tab,
+                      children: [
+                        task != null
+                            ? TaskView(key: ValueKey(task['id']), task: task, onMe: _setMe)
+                            : _HomeTab(me: me, busy: _busy, onShift: _shift, onStartTask: _startTask),
+                        const StockTab(),
+                        ProfileTab(me: me, onlineToday: _onlineToday, onShift: _shift),
+                      ],
+                    ),
+                  },
+                ),
+              ],
+            ),
           ),
+          bottomNavigationBar: order != null
+              ? null
+              : NavigationBar(
+                  selectedIndex: _tab,
+                  onDestinationSelected: (i) => setState(() => _tab = i),
+                  destinations: const [
+                    NavigationDestination(icon: Icon(Icons.bolt_outlined), selectedIcon: Icon(Icons.bolt_rounded), label: 'Floor'),
+                    NavigationDestination(icon: Icon(Icons.shelves), label: 'Stock'),
+                    NavigationDestination(
+                      icon: Icon(Icons.person_outline_rounded),
+                      selectedIcon: Icon(Icons.person_rounded),
+                      label: 'Profile',
+                    ),
+                  ],
+                ),
         ),
-        bottomNavigationBar: order != null
-            ? null
-            : NavigationBar(
-                selectedIndex: _tab,
-                onDestinationSelected: (i) => setState(() => _tab = i),
-                destinations: const [
-                  NavigationDestination(icon: Icon(Icons.bolt_outlined), selectedIcon: Icon(Icons.bolt_rounded), label: 'Floor'),
-                  NavigationDestination(icon: Icon(Icons.shelves), label: 'Stock'),
-                  NavigationDestination(
-                    icon: Icon(Icons.person_outline_rounded),
-                    selectedIcon: Icon(Icons.person_rounded),
-                    label: 'Profile',
-                  ),
-                ],
-              ),
       ),
     );
   }
