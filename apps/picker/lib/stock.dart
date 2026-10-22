@@ -1,15 +1,109 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:vestra_core/vestra_core.dart';
 import 'package:vestra_scan/vestra_scan.dart';
 
+import 'modes.dart' show ModePrompt, inventoryHue;
 import 'tasks.dart' show EanTag;
 
 // Shelves & stock (and the Inventory mode): scan an item or a shelf to see where every piece is, then move pieces,
 // mark damaged ones or report extra pieces the system doesn't expect. Damage goes to the store manager to approve;
 // extra pieces put the bin on the shelf-check list, so stock only changes through an approved count.
 
+/// Inventory mode: pick what you found, then scan it.
+class InventoryHub extends StatefulWidget {
+  const InventoryHub({super.key});
+
+  @override
+  State<InventoryHub> createState() => _InventoryHubState();
+}
+
+class _InventoryHubState extends State<InventoryHub> {
+  String? _job;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final jobs = [
+      ('shelf', 'Scan a shelf', 'See every piece on it, move or mark them', Icons.shelves, inventoryHue),
+      ('damaged', 'Damaged product found', 'Scan it, your manager approves', Icons.broken_image_rounded, c.danger),
+      ('extra', 'Excess found', "A piece the system doesn't expect", Icons.add_box_rounded, c.drone),
+    ];
+    if (_job != null) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: () => setState(() => _job = null),
+              icon: const Icon(Icons.arrow_back_rounded),
+              label: const Text('Inventory jobs'),
+            ),
+          ),
+          StockTab(key: ValueKey(_job), job: _job),
+        ],
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text('What did you find?', style: context.text.titleMedium),
+        const SizedBox(height: 10),
+        for (final (id, title, hint, icon, hue) in jobs)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Material(
+              color: c.surface,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(18),
+                side: BorderSide(color: c.line),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  setState(() => _job = id);
+                },
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 52,
+                        height: 52,
+                        decoration: BoxDecoration(color: hue.withValues(alpha: 0.16), borderRadius: BorderRadius.circular(16)),
+                        child: Icon(icon, color: hue, size: 28),
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(title, style: context.text.titleMedium),
+                            Text(hint, style: context.text.bodySmall?.copyWith(color: c.muted)),
+                          ],
+                        ),
+                      ),
+                      Icon(Icons.chevron_right_rounded, color: c.muted),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
 class StockTab extends StatefulWidget {
-  const StockTab({super.key});
+  const StockTab({super.key, this.job});
+
+  /// From Inventory: what the scan is for ('shelf', 'damaged' or 'extra'). Null on the Stock tab.
+  final String? job;
 
   @override
   State<StockTab> createState() => _StockTabState();
@@ -19,10 +113,38 @@ class _StockTabState extends State<StockTab> {
   String? _query;
   Future<List<Json>>? _items;
 
-  void _search(String q) => setState(() {
-    _query = q.trim();
-    _items = api('store_stock', {'p_query': _query}).then(asList);
-  });
+  void _search(String q) {
+    setState(() {
+      _query = q.trim();
+      _items = api('store_stock', {'p_query': _query}).then(asList);
+    });
+    // Damage or excess: one item scanned goes straight to the report.
+    if (widget.job == 'damaged' || widget.job == 'extra') {
+      _items!.then((items) {
+        if (items.length == 1 && mounted) _act(items.single);
+      }).ignore();
+    }
+  }
+
+  void _act(Json item) {
+    if (widget.job == 'extra') return unawaited(_report(item, damaged: false));
+    final on = [
+      for (final l in asList(item['locations']))
+        if (l['kind'] != 'packed' && (l['qty'] as num) > 0) l,
+    ];
+    if (on.length == 1) return _onChip(item, on.single);
+    showNote(context, on.isEmpty ? 'None of these are on a shelf.' : 'Tap the shelf it was on.');
+  }
+
+  /// A shelf chip: in Damage or Excess the report opens straight away, otherwise the choices.
+  void _onChip(Json item, Json l) {
+    final qty = (l['qty'] as num).toInt();
+    unawaited(switch (widget.job) {
+      'damaged' when qty > 0 => _report(item, shelf: '${l['code']}', damaged: true, max: qty),
+      'extra' => _report(item, shelf: '${l['code']}', damaged: false),
+      _ => _onShelf(item, l),
+    });
+  }
 
   Future<void> _move(Json item, Json from) async {
     final r = await showDialog<(String, int)>(
@@ -111,31 +233,42 @@ class _StockTabState extends State<StockTab> {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
+    final prompt = switch (widget.job) {
+      'shelf' => (Icons.shelves, inventoryHue, 'Scan a shelf', 'Scan the shelf label to see every piece on it.'),
+      'damaged' => (Icons.broken_image_rounded, c.danger, 'Scan the damaged piece', 'Then say how many, and your manager approves.'),
+      'extra' => (Icons.add_box_rounded, c.drone, 'Scan the extra piece', "Then say which shelf it's on. That bin gets counted."),
+      _ => null,
+    };
+    final children = [
+      if (prompt == null) ...[
         Text('Shelves & stock', style: context.text.headlineSmall),
         Text('Scan an item or a shelf label, or type a name.', style: context.text.bodySmall?.copyWith(color: c.muted)),
-        const SizedBox(height: 12),
-        ScanField(hint: 'Item, shelf or name', onScan: _search),
-        const SizedBox(height: 12),
-        if (_items != null)
-          FutureBuilder<List<Json>>(
-            future: _items,
-            builder: (context, snap) {
-              if (snap.hasError) return Text('${snap.error}', style: TextStyle(color: c.danger));
-              final items = snap.data;
-              if (items == null) return const Padding(padding: EdgeInsets.all(24), child: Loader());
-              if (items.isEmpty) return MessagePanel(icon: Icons.search_off_rounded, title: 'Nothing matches $_query');
-              return Column(
-                children: [
-                  for (final i in items) _StockCard(item: i, onShelf: (l) => _onShelf(i, l), onExtra: () => _report(i, damaged: false)),
-                ],
-              );
-            },
-          ),
-      ],
-    );
+      ] else if (_items == null)
+        ModePrompt(icon: prompt.$1, hue: prompt.$2, laser: true, title: prompt.$3, body: prompt.$4)
+      else
+        Text(prompt.$3, style: context.text.titleMedium),
+      const SizedBox(height: 12),
+      ScanField(hint: prompt == null ? 'Item, shelf or name' : 'Scan or type the barcode', onScan: _search),
+      const SizedBox(height: 12),
+      if (_items != null)
+        FutureBuilder<List<Json>>(
+          future: _items,
+          builder: (context, snap) {
+            if (snap.hasError) return Text('${snap.error}', style: TextStyle(color: c.danger));
+            final items = snap.data;
+            if (items == null) return const Padding(padding: EdgeInsets.all(24), child: Loader());
+            if (items.isEmpty) return MessagePanel(icon: Icons.search_off_rounded, title: 'Nothing matches $_query');
+            return Column(
+              children: [
+                for (final i in items) _StockCard(item: i, onShelf: (l) => _onChip(i, l), onExtra: () => _report(i, damaged: false)),
+              ],
+            );
+          },
+        ),
+    ];
+    return prompt == null
+        ? ListView(padding: const EdgeInsets.all(16), children: children)
+        : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children);
   }
 }
 

@@ -119,7 +119,13 @@ class _FloorShellState extends State<FloorShell> {
     final me = await attempt(context, () async => asJson(await api('floor_set_mode', {'p_mode': mode})));
     if (me == null || !mounted) return;
     _setMe(me);
-    if (mode == 'inventory') setState(() => _tab = 1); // inventory work happens on the Stock screen
+  }
+
+  /// Putaway: what's on the box finds its job and starts it.
+  Future<void> _scanBox(String code) async {
+    _touched = DateTime.now();
+    final me = await attempt(context, () async => asJson(await api('floor_putaway_scan', {'p_code': code})));
+    if (me != null) _setMe(me);
   }
 
   Future<void> _startTask(String task) async {
@@ -197,7 +203,14 @@ class _FloorShellState extends State<FloorShell> {
                       children: [
                         task != null
                             ? TaskView(key: ValueKey(task['id']), task: task, onMe: _setMe)
-                            : _HomeTab(me: me, busy: _busy, onShift: _shift, onStartTask: _startTask, onMode: _setMode),
+                            : _HomeTab(
+                                me: me,
+                                busy: _busy,
+                                onShift: _shift,
+                                onStartTask: _startTask,
+                                onMode: _setMode,
+                                onScanBox: _scanBox,
+                              ),
                         const StockTab(),
                         ProfileTab(me: me, onlineToday: _onlineToday, onShift: _shift),
                       ],
@@ -343,12 +356,20 @@ class ShiftBar extends StatelessWidget {
 }
 
 class _HomeTab extends StatelessWidget {
-  const _HomeTab({required this.me, required this.busy, required this.onShift, required this.onStartTask, required this.onMode});
+  const _HomeTab({
+    required this.me,
+    required this.busy,
+    required this.onShift,
+    required this.onStartTask,
+    required this.onMode,
+    required this.onScanBox,
+  });
   final Json me;
   final bool busy;
   final Future<void> Function(String action) onShift;
   final Future<void> Function(String task) onStartTask;
   final Future<void> Function(String mode) onMode;
+  final void Function(String code) onScanBox;
 
   @override
   Widget build(BuildContext context) {
@@ -356,51 +377,36 @@ class _HomeTab extends StatelessWidget {
     final state = me['state'] as String;
     final shift = asJson(me['shift'] ?? {});
     final today = asJson(me['today']);
+    final mode = me['mode'] ?? 'idle';
+    // Online in a mode: that mode's screen. Online and idle: pick a mode. The server keeps the mode, so it survives
+    // a restart, and a break returns to the same screen.
+    final inMode = state == 'online' && mode != 'idle';
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        Text('Hi, ${'${me['name'] ?? 'there'}'.split(' ').first}', style: context.text.headlineSmall),
-        Text(
-          '${asJson(me['store'])['name']} · ${roleName(me['role'])} · ${me['staff_code'] ?? ''}',
-          style: context.text.bodySmall?.copyWith(color: c.muted),
+        AnimatedSwitcher(
+          duration: const Duration(milliseconds: 320),
+          switchInCurve: Curves.easeOutCubic,
+          transitionBuilder: (child, a) => FadeTransition(
+            opacity: a,
+            child: ScaleTransition(scale: Tween(begin: 0.96, end: 1.0).animate(a), child: child),
+          ),
+          child: inMode
+              ? ModeScreen(key: ValueKey(mode), me: me, onStop: () => onMode('idle'), onScanBox: onScanBox, onStartTask: onStartTask)
+              : Column(key: const ValueKey('home'), crossAxisAlignment: CrossAxisAlignment.stretch, children: _home(context, state, shift)),
         ),
-        const SizedBox(height: 16),
-        switch (state) {
-          'online' => _StateCard(
-            colour: c.ok,
-            icon: Icons.radio_button_checked_rounded,
-            title: 'You\'re online',
-            body: me['busy'] == true ? 'Finish the order in progress.' : 'Waiting for the next order or task. It will ring here.',
-            pulse: true,
-            primary: null,
-            secondary: ('Take a break', busy ? null : () => onShift('break')),
-          ),
-          'break' => _StateCard(
-            colour: c.warn,
-            icon: Icons.free_breakfast_rounded,
-            title: 'On break',
-            body: 'Since ${clock(shift['break_since'])}. Break time doesn\'t fill your day.',
-            primary: ('Back online', busy ? null : () => onShift('online')),
-          ),
-          _ => _StateCard(
-            colour: c.accent,
-            icon: Icons.play_arrow_rounded,
-            title: 'Start your shift',
-            body: 'Your 9 hours fill while you\'re online. 5 minutes with no task and no touch puts you on break.',
-            primary: ('Go online', busy ? null : () => onShift('online')),
-          ),
-        },
-        if (state != 'off') ...[
-          const SizedBox(height: 20),
-          Text('What are you on?', style: context.text.titleMedium),
-          const SizedBox(height: 10),
-          ModeSwitcher(me: me, onMode: onMode),
-        ],
-        if (me['next_task'] != null && me['mode'] != 'shelf') ...[
+        if (me['next_task'] != null && mode != 'shelf') ...[
           const SizedBox(height: 16),
           NextTaskCard(task: asJson(me['next_task']), onStart: () => onStartTask('${asJson(me['next_task'])['id']}')),
         ],
-        if (state == 'online' && me['mode'] == 'shelf') ...[const SizedBox(height: 16), ShelfList(onStart: onStartTask)],
+        if (inMode) ...[
+          const SizedBox(height: 16),
+          OutlinedButton.icon(
+            onPressed: busy ? null : () => onShift('break'),
+            icon: const Icon(Icons.free_breakfast_outlined),
+            label: const Text('Take a break'),
+          ),
+        ],
         const SizedBox(height: 16),
         Row(
           children: [
@@ -417,6 +423,51 @@ class _HomeTab extends StatelessWidget {
         ),
       ],
     );
+  }
+
+  List<Widget> _home(BuildContext context, String state, Json shift) {
+    final c = context.colors;
+    return [
+      Text('Hi, ${'${me['name'] ?? 'there'}'.split(' ').first}', style: context.text.headlineSmall),
+      Text(
+        '${asJson(me['store'])['name']} · ${roleName(me['role'])} · ${me['staff_code'] ?? ''}',
+        style: context.text.bodySmall?.copyWith(color: c.muted),
+      ),
+      const SizedBox(height: 16),
+      switch (state) {
+        'online' => _StateCard(
+          colour: c.ok,
+          icon: Icons.radio_button_checked_rounded,
+          title: 'You\'re online',
+          body: me['busy'] == true
+              ? 'Finish the order in progress.'
+              : 'Pick what you\'re on below. An order still rings here if every picker is busy.',
+          pulse: true,
+          primary: null,
+          secondary: ('Take a break', busy ? null : () => onShift('break')),
+        ),
+        'break' => _StateCard(
+          colour: c.warn,
+          icon: Icons.free_breakfast_rounded,
+          title: 'On break',
+          body: 'Since ${clock(shift['break_since'])}. Break time doesn\'t fill your day.',
+          primary: ('Back online', busy ? null : () => onShift('online')),
+        ),
+        _ => _StateCard(
+          colour: c.accent,
+          icon: Icons.play_arrow_rounded,
+          title: 'Start your shift',
+          body: 'Your 9 hours fill while you\'re online. 5 minutes with no task and no touch puts you on break.',
+          primary: ('Go online', busy ? null : () => onShift('online')),
+        ),
+      },
+      if (state == 'online') ...[
+        const SizedBox(height: 20),
+        Text('What are you on?', style: context.text.titleMedium),
+        const SizedBox(height: 10),
+        ModeSwitcher(me: me, onMode: onMode),
+      ],
+    ];
   }
 }
 

@@ -23,7 +23,7 @@ const person = async (phone, name) => {
 }
 const [piaId, pia] = await person('9811400174', 'Pia Modes')
 const [rajId, raj] = await person('9811400175', 'Raj Modes')
-const [item] = await sql(`select s.id, s.sku_code, p.brand_id, v.bin_code from skus s join products p on p.id = s.product_id
+const [item] = await sql(`select s.id, s.sku_code, s.barcode, p.brand_id, v.bin_code from skus s join products p on p.id = s.product_id
                           join inventory v on v.sku_id = s.id and v.store_id = $1
                           where v.on_hand - v.reserved >= 4 and v.bin_code is not null order by s.sku_code limit 1`, [baner.id])
 const address = await customer('save_address', { p: { lat: 18.562, lng: 73.79, flat: '8H' } })
@@ -110,4 +110,13 @@ test('a count on the floor shows what the shelf should hold', async () => {
   const shelf = await sql('select sku_id, qty from shelf_stock where location_id = $1 and qty > 0', [loc.id])
   for (const s of shelf) assert.equal(r.items.find((i) => i.sku_id === s.sku_id).expected, s.qty)
   assert.ok(r.items.every((i) => i.barcode !== undefined))
+})
+
+test('stopping a mode goes idle, and putaway starts from a scan of what is on the box', async () => {
+  assert.equal((await raj('floor_set_mode', { p_mode: 'idle' })).mode, 'idle')
+  await raj('floor_set_mode', { p_mode: 'putaway' })
+  await fails(raj('floor_putaway_scan', { p_code: 'NOT-A-BOX' }), 'NO_BOX')
+  const me = await raj('floor_putaway_scan', { p_code: ` ${item.barcode} ` })
+  assert.equal(me.task.kind, 'receiving', 'a piece in the shipment finds the shipment')
+  assert.equal((await raj('floor_putaway_scan', { p_code: item.barcode })).task.id, me.task.id, 'scanning again keeps the same job')
 })
