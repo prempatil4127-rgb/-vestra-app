@@ -46,51 +46,124 @@ class _NewOrderViewState extends State<NewOrderView> with SingleTickerProviderSt
     final items = asList(o['items']);
     final left = (o['accept_s'] as num).toInt() - DateTime.now().add(widget.skew).difference(_at(o['offered_at'])).inSeconds;
     final first = items.isEmpty ? null : items.first;
+    final total = (o['accept_s'] as num).toInt();
+    final urgent = left <= 10;
+    final ring = urgent ? c.danger : c.accent;
     return Container(
       color: c.bg,
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
       child: Column(
         children: [
-          const Spacer(),
+          Text(
+            'NEW ORDER',
+            style: context.text.labelLarge?.copyWith(color: ring, letterSpacing: 3, fontWeight: FontWeight.w800),
+          ),
+          Text('${o['order_no']}', style: mono(context, size: 28, weight: FontWeight.w800)),
+          const SizedBox(height: 18),
+          // Countdown ring around a pulsing bell: how long is left, at a glance.
           AnimatedBuilder(
             animation: _pulse,
             builder: (context, child) => Container(
-              width: 150,
-              height: 150,
+              width: 170,
+              height: 170,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: c.accent.withValues(alpha: 0.16),
                 boxShadow: [
                   BoxShadow(
-                    color: c.accent.withValues(alpha: 0.55 * _pulse.value),
-                    blurRadius: 30,
-                    spreadRadius: 18 * _pulse.value,
+                    color: ring.withValues(alpha: 0.45 * _pulse.value),
+                    blurRadius: 34,
+                    spreadRadius: 10 * _pulse.value,
                   ),
                 ],
               ),
               child: child,
             ),
-            child: Icon(Icons.notifications_active_rounded, size: 70, color: c.accent),
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                SizedBox.expand(
+                  child: CircularProgressIndicator(
+                    value: total > 0 ? (left / total).clamp(0.0, 1.0) : 0,
+                    strokeWidth: 9,
+                    strokeCap: StrokeCap.round,
+                    backgroundColor: c.surface,
+                    color: ring,
+                  ),
+                ),
+                Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.notifications_active_rounded, size: 46, color: ring),
+                    Text(
+                      left > 0 ? '${left}s' : '0s',
+                      style: mono(context, size: 26, weight: FontWeight.w800, color: ring),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
-          const SizedBox(height: 28),
-          Text(
-            'NEW ORDER',
-            style: context.text.labelLarge?.copyWith(color: c.accent, letterSpacing: 3, fontWeight: FontWeight.w800),
+          const SizedBox(height: 18),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            alignment: WrapAlignment.center,
+            children: [
+              StatusPill('${o['pieces']} piece${o['pieces'] == 1 ? '' : 's'}', color: c.ink),
+              StatusPill('${items.length} item${items.length == 1 ? '' : 's'}', color: c.ink),
+              if (first?['bin_code'] != null) StatusPill('Starts at ${first!['bin_code']}', color: c.accent),
+            ],
           ),
-          const SizedBox(height: 6),
-          Text('${o['order_no']}', style: mono(context, size: 30, weight: FontWeight.w800)),
+          const SizedBox(height: 16),
+          // What's coming, so the walk to the first shelf starts with the picture in mind.
+          Expanded(
+            child: ListView(
+              children: [
+                for (final i in items)
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 8),
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(16)),
+                    child: Row(
+                      children: [
+                        SizedBox(
+                          width: 52,
+                          height: 64,
+                          child: ProductSwatch(
+                            hex: i['colour_hex'] as String?,
+                            image: i['image'] as String?,
+                            radius: 12,
+                            fit: BoxFit.contain,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('${i['title']}', style: context.text.titleSmall, maxLines: 1, overflow: TextOverflow.ellipsis),
+                              Text('${i['size']} · ${i['colour']}', style: context.text.bodySmall?.copyWith(color: c.muted)),
+                              if (i['bin_code'] != null)
+                                Text(
+                                  '${i['bin_code']}',
+                                  style: mono(context, size: 13, weight: FontWeight.w700, color: c.accent),
+                                ),
+                            ],
+                          ),
+                        ),
+                        Text('×${i['qty']}', style: mono(context, size: 20, weight: FontWeight.w800)),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
           const SizedBox(height: 8),
           Text(
-            '${o['pieces']} piece${o['pieces'] == 1 ? '' : 's'} · ${items.length} item${items.length == 1 ? '' : 's'}'
-            '${first?['bin_code'] != null ? ' · starts at ${first!['bin_code']}' : ''}',
-            style: context.text.titleMedium?.copyWith(color: c.muted),
-          ),
-          const Spacer(),
-          Text(
             left > 0 ? 'Start within ${left}s or it goes to someone else' : 'Passing it to someone else…',
-            style: context.text.bodyMedium?.copyWith(color: left <= 10 ? c.danger : c.muted),
+            style: context.text.bodyMedium?.copyWith(color: urgent ? c.danger : c.muted),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 12),
           SizedBox(
             width: double.infinity,
             height: 68,
@@ -222,9 +295,14 @@ class _PickingViewState extends State<PickingView> {
     widget.onMe(asJson(r['me']));
   }
 
-  Future<void> _pack() async {
+  /// Packing is the bag scan: the bag's ID goes on the order, and the rider can pick up by it.
+  Future<void> _pack(String bag) async {
+    if (_packing || bag.trim().isEmpty) return;
     setState(() => _packing = true);
-    final r = await attempt(context, () async => asJson(await api('floor_pack', {'p_order': widget.order['id'], 'p_scanned': _scans})));
+    final r = await attempt(
+      context,
+      () async => asJson(await api('floor_pack', {'p_order': widget.order['id'], 'p_scanned': _scans, 'p_bag': bag})),
+    );
     if (!mounted) return;
     setState(() => _packing = false);
     if (r == null) return;
@@ -235,10 +313,36 @@ class _PickingViewState extends State<PickingView> {
       builder: (context) => AlertDialog(
         icon: Icon(onTime ? Icons.check_circle_rounded : Icons.timer_off_rounded, size: 48, color: onTime ? c.ok : c.warn),
         title: Text('${r['order_no']} packed'),
-        content: Text(
-          '${onTime ? 'On time' : 'Late'}: ${mmss((r['taken_s'] as num).toInt())} of ${mmss((r['allowed_s'] as num).toInt())}.\n'
-          '${r['delivery_mode'] == 'drone' ? 'Take it to the drone pad.' : 'Put it on the counter for the rider.'}',
-          textAlign: TextAlign.center,
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // The label: what goes on the bag and what the rider scans.
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
+              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14)),
+              child: Column(
+                children: [
+                  Text(
+                    '${r['order_no']}',
+                    style: mono(context, size: 28, weight: FontWeight.w800, color: Colors.black),
+                  ),
+                  if (r['bag'] != null)
+                    Text(
+                      'Bag ${r['bag']}',
+                      style: mono(context, size: 15, weight: FontWeight.w700, color: Colors.black54),
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              '${onTime ? 'On time' : 'Late'}: ${mmss((r['taken_s'] as num).toInt())} of ${mmss((r['allowed_s'] as num).toInt())}.\n'
+              '${r['delivery_mode'] == 'drone' ? 'Take it to the drone pad.' : 'Put it on the counter.'}'
+              '${r['rider_told'] == true ? ' The rider has been told.' : ''}',
+              textAlign: TextAlign.center,
+            ),
+          ],
         ),
         actions: [FilledButton(onPressed: () => Navigator.pop(context), child: const Text('Next order'))],
       ),
@@ -347,13 +451,18 @@ class _PickingViewState extends State<PickingView> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      SizedBox(
-                        height: 250,
-                        child: ProductSwatch(
-                          hex: cur['colour_hex'] as String?,
-                          category: cur['category'] as String?,
-                          image: cur['image'] as String?,
-                          radius: 0,
+                      // The whole photo, inset in its own rounded box: a tall dress shouldn't lose its hem.
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+                        child: SizedBox(
+                          height: 300,
+                          child: ProductSwatch(
+                            hex: cur['colour_hex'] as String?,
+                            category: cur['category'] as String?,
+                            image: cur['image'] as String?,
+                            radius: 18,
+                            fit: BoxFit.contain,
+                          ),
                         ),
                       ),
                       Padding(
@@ -369,6 +478,22 @@ class _PickingViewState extends State<PickingView> {
                                   const SizedBox(height: 2),
                                   Text('${cur['size']} · ${cur['colour']}', style: context.text.titleMedium?.copyWith(color: c.muted)),
                                   Text('${cur['brand'] ?? ''} · ${cur['sku_code']}', style: mono(context, size: 12, color: c.muted)),
+                                  // The barcode number, to match by eye or type in when a label won't scan.
+                                  if (cur['barcode'] != null)
+                                    Container(
+                                      margin: const EdgeInsets.only(top: 8),
+                                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                      decoration: BoxDecoration(color: c.bg, borderRadius: BorderRadius.circular(10)),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(Icons.barcode_reader, size: 18, color: c.muted),
+                                          const SizedBox(width: 8),
+                                          Text('EAN ', style: context.text.labelSmall),
+                                          Text('${cur['barcode']}', style: mono(context, size: 16, weight: FontWeight.w800)),
+                                        ],
+                                      ),
+                                    ),
                                 ],
                               ),
                             ),
@@ -411,18 +536,28 @@ class _PickingViewState extends State<PickingView> {
                   label: const Text('Not available (PNA)'),
                 ),
               ] else
-                SizedBox(
-                  height: 64,
-                  child: FilledButton.icon(
-                    onPressed: _packing ? null : _pack,
-                    icon: const Icon(Icons.inventory_2_rounded),
-                    label: const Text('Pack and finish'),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: c.ok,
-                      foregroundColor: c.bg,
-                      textStyle: context.text.titleLarge?.copyWith(fontWeight: FontWeight.w800),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-                    ),
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: c.ok.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: c.ok.withValues(alpha: 0.5)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(Icons.shopping_bag_rounded, color: c.ok, size: 28),
+                          const SizedBox(width: 10),
+                          Text('Bag it and scan the bag', style: context.text.titleMedium),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Text('Scanning the bag\'s ID packs the order. The rider picks up by this bag.', style: context.text.bodySmall),
+                      const SizedBox(height: 12),
+                      _packing ? const LinearProgressIndicator() : ScanField(hint: 'Scan the bag ID', onScan: _pack),
+                    ],
                   ),
                 ),
               const SizedBox(height: 22),
@@ -441,7 +576,12 @@ class _PickingViewState extends State<PickingView> {
                       SizedBox(
                         width: 40,
                         height: 50,
-                        child: ProductSwatch(hex: i['colour_hex'] as String?, image: i['image'] as String?, radius: 8),
+                        child: ProductSwatch(
+                          hex: i['colour_hex'] as String?,
+                          image: i['image'] as String?,
+                          radius: 10,
+                          fit: BoxFit.contain,
+                        ),
                       ),
                       const SizedBox(width: 12),
                       Expanded(
