@@ -49,7 +49,7 @@ class _StockTabState extends State<StockTab> {
           mainAxisSize: MainAxisSize.min,
           children: [
             ListTile(title: Text('${l['code']} · ${l['qty']} of ${item['title']} (${item['size']})', style: context.text.titleMedium)),
-            if (l['kind'] != 'packed' && (l['qty'] as num) > 0) ...[
+            if ((l['qty'] as num) > 0) ...[
               ListTile(
                 leading: Icon(Icons.swap_horiz_rounded, color: c.accent),
                 title: const Text('Move pieces'),
@@ -181,16 +181,22 @@ class _StockCard extends StatelessWidget {
                   runSpacing: 6,
                   children: [
                     for (final l in asList(item['locations']))
-                      ActionChip(
-                        avatar: Icon(
-                          l['flagged'] == true ? Icons.search_off_rounded : Icons.shelves,
-                          size: 16,
-                          color: l['flagged'] == true ? c.danger : (l['code'] == item['pick_face'] ? c.accent : c.muted),
-                        ),
-                        label: Text('${l['code']} · ${l['qty']}', style: mono(context, size: 13, weight: FontWeight.w700)),
-                        tooltip: 'Move, mark damaged or report extra on ${l['code']}',
-                        onPressed: () => onShelf(l),
-                      ),
+                      // Packed pieces are already in a customer's bag: shown, but there's nothing to do with them here.
+                      l['kind'] == 'packed'
+                          ? Chip(
+                              avatar: Icon(Icons.shopping_bag_rounded, size: 16, color: c.muted),
+                              label: Text('In bags · ${l['qty']}', style: mono(context, size: 13, weight: FontWeight.w700)),
+                            )
+                          : ActionChip(
+                              avatar: Icon(
+                                l['flagged'] == true ? Icons.search_off_rounded : Icons.shelves,
+                                size: 16,
+                                color: l['flagged'] == true ? c.danger : (l['code'] == item['pick_face'] ? c.accent : c.muted),
+                              ),
+                              label: Text('${l['code']} · ${l['qty']}', style: mono(context, size: 13, weight: FontWeight.w700)),
+                              tooltip: 'Move, mark damaged or report extra on ${l['code']}',
+                              onPressed: () => onShelf(l),
+                            ),
                   ],
                 ),
                 Align(
@@ -223,6 +229,13 @@ class _MoveDialogState extends State<_MoveDialog> {
   late final _qty = TextEditingController(text: '${widget.from['qty']}');
 
   @override
+  void dispose() {
+    _to.dispose();
+    _qty.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final max = (widget.from['qty'] as num).toInt();
     return AlertDialog(
@@ -231,6 +244,7 @@ class _MoveDialogState extends State<_MoveDialog> {
         mainAxisSize: MainAxisSize.min,
         children: [
           Text('${widget.item['title']} · ${widget.item['size']}', style: context.text.bodySmall),
+          const SizedBox(height: 12),
           TextField(
             controller: _to,
             autofocus: true,
@@ -287,11 +301,18 @@ class _ReportDialogState extends State<_ReportDialog> {
   Widget build(BuildContext context) {
     final max = widget.max;
     return AlertDialog(
-      title: Text(widget.damaged ? 'Mark damaged on ${widget.shelf}' : 'Report extra pieces'),
+      title: Text(
+        widget.damaged
+            ? 'Mark damaged on ${widget.shelf}'
+            : widget.shelf == null
+            ? 'Report extra pieces'
+            : 'Extra on ${widget.shelf}',
+      ),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           Text('${widget.item['title']} · ${widget.item['size']} · ${widget.item['colour']}', style: context.text.bodySmall),
+          const SizedBox(height: 12),
           if (widget.shelf == null)
             TextField(
               controller: _shelf,
