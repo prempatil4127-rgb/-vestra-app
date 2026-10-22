@@ -95,3 +95,16 @@ test('orders come first: a free person gets it; someone on a task only when nobo
   assert.deepEqual([me.order.id, me.task.kind], [o2, 'count'], 'the count stays hers')
   await fails(pia('floor_task_start', { p_task: me.task.id }), 'ORDER_FIRST')
 })
+
+test('the picker poll rebuilds the count list at most every 10 minutes per store', async () => {
+  const stamp = async () => (await sql('select count_list_at from stores where id = $1', [baner.id]))[0].count_list_at
+  await pia('floor_me')
+  const first = await stamp()
+  assert.ok(first, 'the first poll builds it')
+  await pia('floor_me')
+  await raj('floor_me')
+  assert.equal((await stamp()).getTime(), first.getTime(), 'polls within 10 minutes reuse it')
+  await sql(`update stores set count_list_at = now() - interval '11 minutes' where id = $1`, [baner.id])
+  await pia('floor_me')
+  assert.ok((await stamp()).getTime() > first.getTime(), 'after 10 minutes the next poll rebuilds it')
+})
