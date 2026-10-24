@@ -140,7 +140,7 @@ class _ProductBodyState extends State<_ProductBody> {
             const SizedBox(height: 24),
           ]),
         ),
-        ProductRail(title: 'You might also like', category: slug, exclude: p['id'] as String),
+        Suggestions(products: [p['id'] as String]),
       ]),
       bottomNavigationBar: SafeArea(
         child: Container(
