@@ -5,7 +5,7 @@ import '../state.dart';
 import 'address.dart';
 import 'order.dart';
 import 'orders.dart';
-import 'start.dart';
+import 'wishlist.dart';
 
 class AccountScreen extends StatelessWidget {
   const AccountScreen({super.key});
@@ -21,21 +21,11 @@ class AccountScreen extends StatelessWidget {
             body: ListView(padding: const EdgeInsets.all(16), children: [
               Text(me['full_name'] as String? ?? '', style: context.text.headlineSmall),
               if (phone.length == 12) Text('+91 ${phone.substring(2, 7)} ${phone.substring(7)}', style: mono(context, color: context.colors.muted)),
-              const SizedBox(height: 20),
-              const SectionLabel('Language'),
-              const SizedBox(height: 8),
-              SegmentedButton<String>(
-                segments: [for (final e in languages.entries) ButtonSegment(value: e.key, label: Text(e.value))],
-                selected: {me['language'] as String? ?? 'en'},
-                showSelectedIcon: false,
-                onSelectionChanged: (s) => attempt(context, () => app.updateProfile(me['full_name'] as String, s.first)),
-              ),
-              const SizedBox(height: 6),
-              Text('Hindi and Marathi app text is coming soon. Support already replies in all three.',
-                  style: context.text.bodySmall),
+              // shortcut: the language choice is hidden until the app is translated into Hindi and Marathi.
               const SizedBox(height: 20),
               Card(
                 child: Column(children: [
+                  _Link(icon: Icons.favorite_border_rounded, label: 'Wishlist', page: const WishlistScreen()),
                   _Link(icon: Icons.receipt_long_outlined, label: 'Your orders', page: const OrdersScreen()),
                   _Link(icon: Icons.report_problem_outlined, label: 'Complaints & help', page: const HelpScreen()),
                   _Link(icon: Icons.currency_rupee_rounded, label: 'Refunds', page: const RefundsScreen()),

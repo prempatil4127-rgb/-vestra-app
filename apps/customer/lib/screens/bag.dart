@@ -19,7 +19,8 @@ class BagScreen extends StatefulWidget {
 class _BagScreenState extends State<BagScreen> {
   String _mode = 'rider';
   bool _tryOn = true;
-  String _payment = 'pay_at_door';
+  // How they paid last time; the existing rules (drone, pay-at-door limit) still override it below.
+  String _payment = app.me?['last_payment'] == 'online' ? 'online' : 'pay_at_door';
   final _couponText = TextEditingController();
   Json? _quote;
   Object? _error;
@@ -93,6 +94,7 @@ class _BagScreenState extends State<BagScreen> {
         'p_coupon': app.coupon,
         'p_expected_total': _quote?['total'], // the server refuses if a surge started since this total was shown
       }));
+      app.me?['last_payment'] = _payment; // preselected next time, as the server will also say
       if (_payment == 'online' && mounted) await payOnline(context, order);
       app.clearBag();
       if (!mounted) return;

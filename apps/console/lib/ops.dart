@@ -17,6 +17,7 @@ import 'planogram.dart';
 import 'store_access.dart';
 import 'store_tickets.dart';
 import 'storefront.dart';
+import 'home_rails.dart';
 import 'trucks.dart';
 import 'brand_account.dart';
 import 'catalog.dart';
@@ -49,6 +50,7 @@ List<ConsolePage> opsPages({required bool admin}) => [
   ConsolePage('Floor team', Icons.badge_outlined, (_) => const FloorTeamPage(), group: 'Stores'),
   ConsolePage('Coverage planner', Icons.grid_on_rounded, (_) => const CoveragePage(), group: 'Stores'),
   ConsolePage('Express shelf', Icons.bolt_rounded, (_) => const ExpressPage(), group: 'Stores'),
+  ConsolePage('Home rails', Icons.view_carousel_outlined, (_) => const HomeRailsPage(), group: 'Catalog'),
   ConsolePage('Inbound trucks', Icons.local_shipping_outlined, (_) => const TrucksPage(), group: 'Stores'),
   // What we sell and who sells it
   ConsolePage('Categories', Icons.category_outlined, (_) => const CategoriesPage(), group: 'Catalog'),
