@@ -456,13 +456,16 @@ class MessagePanel extends StatelessWidget {
 /// Loads data and rebuilds with it. With [every], it reloads on a timer (live screens like tracking).
 /// Keeps showing the last good data while reloading; shows a retry panel only if the first load fails.
 class Live<T> extends StatefulWidget {
-  const Live({super.key, required this.load, required this.builder, this.every, this.wrap, this.loadingLabel});
+  const Live({super.key, required this.load, required this.builder, this.every, this.wrap, this.loadingLabel, this.placeholder});
   final Future<T> Function() load;
   final Widget Function(BuildContext context, T data, Future<void> Function() reload) builder;
   final Duration? every;
 
   /// A line under the loading animation, e.g. 'Searching for "kurta"…'.
   final String? loadingLabel;
+
+  /// Shown instead of the loading animation, e.g. a shimmering outline of the cards to come.
+  final Widget? placeholder;
 
   /// Wraps the loading and error states, e.g. in a SliverToBoxAdapter when Live sits in a scroll view.
   final Widget Function(Widget child)? wrap;
@@ -509,7 +512,7 @@ class _LiveState<T> extends State<Live<T>> {
     if (_loaded) return widget.builder(context, _data as T, reload);
     final wrap = widget.wrap ?? (Widget w) => w;
     if (_error != null) return wrap(RetryPanel(error: _error!, onRetry: reload));
-    return wrap(Loader(label: widget.loadingLabel));
+    return wrap(widget.placeholder ?? Loader(label: widget.loadingLabel));
   }
 }
 

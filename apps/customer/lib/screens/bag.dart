@@ -99,7 +99,7 @@ class _BagScreenState extends State<BagScreen> {
       app.clearBag();
       if (!mounted) return;
       final nav = Navigator.of(context)..popUntil((r) => r.isFirst);
-      nav.push(MaterialPageRoute(builder: (_) => OrderScreen(id: order['order_id'] as String)));
+      nav.push(MaterialPageRoute(builder: (_) => OrderScreen(id: order['order_id'] as String, celebrate: true)));
     } on ApiException catch (e) {
       if (e.code == 'COUPON_INVALID') app.coupon = null;
       _requote();

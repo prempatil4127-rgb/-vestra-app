@@ -5,6 +5,7 @@ import '../state.dart';
 import 'address.dart';
 import 'order.dart';
 import 'orders.dart';
+import 'product.dart';
 import 'wishlist.dart';
 
 class AccountScreen extends StatelessWidget {
@@ -90,6 +91,11 @@ class NotificationsScreen extends StatelessWidget {
                       title: Text(n['title'] as String, style: context.text.titleSmall),
                       subtitle: Text('${n['body']}\n${dayAndTime(n['created_at'])}'),
                       isThreeLine: true,
+                      // Stock and price alerts open the item.
+                      onTap: n['data']?['product'] is String
+                          ? () => Navigator.push(
+                              context, MaterialPageRoute(builder: (_) => ProductScreen(id: n['data']['product'] as String)))
+                          : null,
                     );
                   },
                 ),

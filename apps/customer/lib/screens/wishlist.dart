@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:vestra_core/vestra_core.dart';
 
 import '../state.dart';
+import 'effects.dart';
 import 'shop.dart';
 
 /// Everything the shopper hearted, as the shop's own cards (live price, stock and best coupon price).
@@ -25,7 +26,7 @@ class WishlistScreen extends StatelessWidget {
                   future: api('browse', {'p_store': app.storeId, 'p_ids': app.wished, 'p_limit': 100}).then(asList),
                   builder: (context, snap) {
                     if (snap.hasError) return Center(child: Text('${snap.error}'));
-                    if (!snap.hasData) return const Loader();
+                    if (!snap.hasData) return const SkeletonGrid();
                     final order = {for (final (i, id) in app.wished.indexed) id: i};
                     final cards = [...snap.data!]..sort((a, b) => (order[a['id']] ?? 0).compareTo(order[b['id']] ?? 0));
                     return GridView.builder(

@@ -150,13 +150,32 @@ class _ProductBodyState extends State<_ProductBody> {
             listenable: app,
             builder: (context, _) {
               final (label, sku) = _sel.addLabel();
+              final picked = _sel.selected;
+              final soldOut = picked != null && (picked['available'] as num) == 0;
               return Row(children: [
                 Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text(rupees(price), style: mono(context, size: 18, weight: FontWeight.w800)),
                   if (off > 0) Text('$off% off MRP', style: context.text.bodySmall?.copyWith(color: c.ok)),
                 ]),
                 const SizedBox(width: 16),
-                Expanded(child: FilledButton(onPressed: sku == null ? null : () => addToBag(context, p, sku), child: Text(label))),
+                Expanded(
+                  child: !soldOut
+                      ? FilledButton(onPressed: sku == null ? null : () => addToBag(context, p, sku), child: Text(label))
+                      : picked['alert'] == true
+                          ? OutlinedButton.icon(
+                              onPressed: null,
+                              icon: const Icon(Icons.notifications_active_rounded),
+                              label: const Text('We\'ll tell you when it\'s back'),
+                            )
+                          : FilledButton.tonalIcon(
+                              icon: const Icon(Icons.notifications_none_rounded),
+                              label: const Text('Notify me when it\'s back'),
+                              onPressed: () => attempt(context, () async {
+                                await api('notify_me', {'p_sku': picked['id'], 'p_store': app.storeId});
+                                setState(() => picked['alert'] = true);
+                              }),
+                            ),
+                ),
               ]);
             },
           ),
