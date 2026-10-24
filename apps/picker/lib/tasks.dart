@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:vestra_core/vestra_core.dart';
@@ -495,6 +497,7 @@ class _ReceiveState extends State<_Receive> {
   final Map<String, int> _got = {}, _bad = {};
   final _code = TextEditingController();
   String? _flash, _seal;
+  bool? _sealOk; // null while the server checks it
 
   @override
   void dispose() {
@@ -507,6 +510,27 @@ class _ReceiveState extends State<_Receive> {
     final s = asList(await api('store_pending_shipments')).where((s) => s['id'] == widget.task['ref_id']).firstOrNull;
     if (s != null) return (s, null);
     return (null, asList(await api('store_inbound_radar')).where((t) => t['id'] == widget.task['ref_id']).firstOrNull);
+  }
+
+  /// Asks the server whether the scanned seal is this truck's: yes or no, never the seal itself.
+  Future<void> _checkSeal(String v) async {
+    setState(() {
+      _seal = v.trim();
+      _sealOk = null;
+    });
+    try {
+      final ok = await api('picker_check_seal', {'p_shipment': widget.task['ref_id'], 'p_seal': v.trim()}) == true;
+      if (!mounted) return;
+      ok ? HapticFeedback.mediumImpact() : HapticFeedback.heavyImpact();
+      setState(() => _sealOk = ok);
+    } catch (e) {
+      if (!mounted) return;
+      showError(context, e);
+      setState(() {
+        _seal = null;
+        _sealOk = null;
+      });
+    }
   }
 
   Future<void> _gateIn() async {
@@ -532,7 +556,10 @@ class _ReceiveState extends State<_Receive> {
       );
       if (!mounted) return;
       setState(() {
-        if (e.code == 'SEAL_MISMATCH') _seal = null;
+        if (e.code == 'SEAL_MISMATCH') {
+          _seal = null;
+          _sealOk = null;
+        }
         if (e.code == 'INVALID_GATING_CODE') _code.clear();
       });
       return;
@@ -593,20 +620,40 @@ class _ReceiveState extends State<_Receive> {
         Text('2. Scan the seal on the truck\'s lock', style: context.text.titleSmall),
         const SizedBox(height: 8),
         if (_seal == null)
-          ScanField(hint: 'Scan the seal', onScan: (v) => setState(() => _seal = v.trim()))
+          ScanField(hint: 'Scan the seal', onScan: _checkSeal)
         else
-          // Neutral, not green: the phone can't know the seal is right; "Let the truck in" checks it.
           ListTile(
             contentPadding: EdgeInsets.zero,
-            leading: Icon(Icons.qr_code_scanner_rounded, color: c.muted),
+            leading: _SealMark(key: ValueKey('$_seal|$_sealOk'), ok: _sealOk),
             title: Text(_seal!, style: mono(context, size: 16, weight: FontWeight.w700)),
-            subtitle: const Text('Scanned. Checked when you let the truck in.'),
-            trailing: TextButton(onPressed: () => setState(() => _seal = null), child: const Text('Scan again')),
+            subtitle: Text(
+              switch (_sealOk) {
+                null => 'Checking the seal…',
+                true => 'Seal matches this truck.',
+                false => 'Wrong seal. Scan the correct seal on this truck\'s lock.',
+              },
+              style: TextStyle(
+                color: switch (_sealOk) {
+                  true => c.ok,
+                  false => c.danger,
+                  null => c.muted,
+                },
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            trailing: TextButton(
+              onPressed: () => setState(() {
+                _seal = null;
+                _sealOk = null;
+              }),
+              child: const Text('Scan again'),
+            ),
           ),
         const SizedBox(height: 8),
         Text('If the seal is broken, don\'t let the truck in. Call your manager.', style: context.text.bodySmall),
         const SizedBox(height: 14),
-        BusyButton(onPressed: _code.text.trim().length == 6 && _seal != null ? _gateIn : null, child: const Text('Let the truck in')),
+        // Grey until the gate code is typed and the server has said this seal is the truck's own.
+        BusyButton(onPressed: _code.text.trim().length == 6 && _sealOk == true ? _gateIn : null, child: const Text('Let the truck in')),
       ],
     );
   }
@@ -973,6 +1020,44 @@ class _Line extends StatelessWidget {
           ),
           if (below != null) ...[const SizedBox(height: 10), below!],
         ],
+      ),
+    );
+  }
+}
+
+/// The seal's verdict: a green tick that springs in when it matches, a red cross that shakes when it doesn't.
+class _SealMark extends StatelessWidget {
+  const _SealMark({super.key, required this.ok});
+  final bool? ok;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    if (ok == null) {
+      return const SizedBox(
+        width: 40,
+        height: 40,
+        child: Padding(padding: EdgeInsets.all(8), child: CircularProgressIndicator(strokeWidth: 3)),
+      );
+    }
+    final hue = ok! ? c.ok : c.danger;
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: Duration(milliseconds: ok! ? 700 : 600),
+      curve: ok! ? Curves.elasticOut : Curves.linear,
+      builder: (context, t, child) => Transform.translate(
+        offset: Offset(ok! ? 0 : math.sin(t * math.pi * 6) * 8 * (1 - t), 0),
+        child: Transform.scale(scale: ok! ? t : 1, child: child),
+      ),
+      child: Container(
+        width: 40,
+        height: 40,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: hue.withValues(alpha: 0.18),
+          boxShadow: [BoxShadow(color: hue.withValues(alpha: 0.45), blurRadius: 14)],
+        ),
+        child: Icon(ok! ? Icons.check_rounded : Icons.close_rounded, color: hue, size: 28),
       ),
     );
   }
