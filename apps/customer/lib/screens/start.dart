@@ -15,7 +15,7 @@ class ProfileSetup extends StatefulWidget {
 
 class _ProfileSetupState extends State<ProfileSetup> {
   final _name = TextEditingController();
-  String _language = 'en';
+  final _language = 'en';
 
   @override
   void dispose() {
@@ -43,15 +43,7 @@ class _ProfileSetupState extends State<ProfileSetup> {
               maxLength: 80,
               decoration: const InputDecoration(hintText: 'Full name', counterText: ''),
             ),
-            const SizedBox(height: 24),
-            Text('Language', style: context.text.titleSmall),
-            const SizedBox(height: 8),
-            SegmentedButton<String>(
-              segments: [for (final e in languages.entries) ButtonSegment(value: e.key, label: Text(e.value))],
-              selected: {_language},
-              showSelectedIcon: false,
-              onSelectionChanged: (s) => setState(() => _language = s.first),
-            ),
+            // shortcut: the language choice is hidden until the app is translated into Hindi and Marathi.
             const SizedBox(height: 32),
             BusyButton(
               onPressed: () => app.updateProfile(_name.text, _language),

@@ -26,6 +26,29 @@ class AppState extends ChangeNotifier {
   /// Coupon picked from an offer; the bag applies it.
   String? coupon;
 
+  /// Products the shopper hearted, newest first.
+  List<String> wished = [];
+  bool isWished(String product) => wished.contains(product);
+
+  Future<void> loadWishlist() async {
+    wished = [for (final id in (await api('my_wishlist_ids') as List? ?? const [])) '$id'];
+    notifyListeners();
+  }
+
+  /// Hearts at once and lets the server confirm; puts it back if the server says no.
+  Future<void> toggleWish(String product) async {
+    final before = [...wished];
+    wished = isWished(product) ? [...wished.where((id) => id != product)] : [product, ...wished];
+    notifyListeners();
+    try {
+      await api('wishlist_toggle', {'p_product': product});
+    } catch (_) {
+      wished = before;
+      notifyListeners();
+      rethrow;
+    }
+  }
+
   Json get settings => asJson(me?['settings'] ?? const {});
   bool get isDev => settings['env'] == 'dev';
   String? get storeId => address?['store_id'] as String?;
@@ -45,7 +68,7 @@ class AppState extends ChangeNotifier {
 
   Future<void> load() async {
     me = await loadMe();
-    await Future.wait([loadAddresses(), loadStorefront()]);
+    await Future.wait([loadAddresses(), loadStorefront(), loadWishlist()]);
   }
 
   Future<void> loadStorefront() async {

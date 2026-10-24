@@ -107,10 +107,11 @@ class ProductCard extends StatelessWidget {
                     Positioned(left: 0, top: 10, child: _Ribbon('NEW', color: c.ink)),
                   Positioned(right: 8, bottom: 8, child: _AddButton(product: p)),
                 ],
+                Positioned(right: 4, top: 4, child: WishHeart(product: p['id'] as String)),
               ]),
             ),
             SizedBox(
-              height: 112,
+              height: p['best'] == null ? 112 : 128,
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -139,6 +140,17 @@ class ProductCard extends StatelessWidget {
                     if (off > 0)
                       Text(rupees(mrp), style: mono(context, size: 12, color: c.muted).copyWith(decoration: TextDecoration.lineThrough)),
                   ]),
+                  // The price the shopper really pays with the best coupon they can use on this item.
+                  if (p['best'] case final Json best)
+                    Text.rich(
+                      TextSpan(children: [
+                        TextSpan(text: 'Best ${rupees(best['price'] as num)}', style: const TextStyle(fontWeight: FontWeight.w800)),
+                        TextSpan(text: ' · ${best['code']}', style: const TextStyle(fontSize: 10)),
+                      ]),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: context.text.labelSmall?.copyWith(color: c.ok),
+                    ),
                 ]),
               ),
             ),
@@ -147,6 +159,34 @@ class ProductCard extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The wishlist heart: on cards and on the product page.
+class WishHeart extends StatelessWidget {
+  const WishHeart({super.key, required this.product, this.size = 20});
+  final String product;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: app,
+        builder: (context, _) {
+          final on = app.isWished(product);
+          final c = context.colors;
+          return IconButton(
+            tooltip: on ? 'Remove from wishlist' : 'Save to wishlist',
+            visualDensity: VisualDensity.compact,
+            style: IconButton.styleFrom(backgroundColor: c.surface.withValues(alpha: 0.85)),
+            onPressed: () => attempt(context, () => app.toggleWish(product)),
+            icon: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 220),
+              transitionBuilder: (child, a) => ScaleTransition(scale: a, child: child),
+              child: Icon(on ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+                  key: ValueKey(on), size: size, color: on ? c.accent : c.ink),
+            ),
+          );
+        },
+      );
 }
 
 class _Ribbon extends StatelessWidget {

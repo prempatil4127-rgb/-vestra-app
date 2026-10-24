@@ -10,7 +10,9 @@ import 'account.dart';
 import 'address.dart';
 import 'order.dart';
 import 'orders.dart';
+import 'brand.dart';
 import 'shop.dart';
+import 'wishlist.dart';
 
 const _occasions = {'party': 'Party tonight', 'festive': 'Festive', 'work': 'Work', 'college': 'College', 'brunch': 'Brunch'};
 
@@ -145,16 +147,23 @@ class _HomeScreenState extends State<HomeScreen> {
                       if (fashion)
                         SliverToBoxAdapter(
                           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                            const _Heading('Shop by occasion'),
+                            const _Heading('Shop by vibe'),
                             _ChipRow(children: [
                               for (final e in _occasions.entries)
-                                FilterChip(
-                                  label: Text(e.value),
+                                _VibeTile(
+                                  label: e.value,
+                                  icon: _vibeIcons[e.key] ?? Icons.style_rounded,
                                   selected: _occasion == e.key,
-                                  onSelected: (on) => setState(() => _occasion = on ? e.key : null),
+                                  onTap: () => setState(() => _occasion = _occasion == e.key ? null : e.key),
                                 ),
                             ]),
                           ]),
+                        ),
+                      // Knot-style brand strips, only on the All tab with no vibe picked. Ops order them in Console.
+                      if (_section == null && _occasion == null)
+                        SliverList.builder(
+                          itemCount: asList(app.storefront['rails']).length,
+                          itemBuilder: (context, i) => _BrandRail(rail: asList(app.storefront['rails'])[i]),
                         ),
                       SliverToBoxAdapter(
                         child: _Heading(_occasion != null
@@ -281,6 +290,12 @@ class _Header extends StatelessWidget {
             ]),
           ),
         ),
+        _GlassButton(
+          icon: Icons.favorite_border_rounded,
+          tooltip: 'Wishlist',
+          onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const WishlistScreen())),
+        ),
+        const SizedBox(width: 8),
         _GlassButton(
           icon: Icons.receipt_long_outlined,
           tooltip: 'Your orders',
@@ -814,6 +829,86 @@ class _ActiveOrder extends StatelessWidget {
       );
 }
 
+const _vibeIcons = {
+  'party': Icons.celebration_rounded,
+  'festive': Icons.festival_rounded,
+  'work': Icons.work_outline_rounded,
+  'college': Icons.school_rounded,
+  'brunch': Icons.brunch_dining_rounded,
+};
+
+/// A vibe to shop by: a big icon tile, ringed when picked.
+class _VibeTile extends StatelessWidget {
+  const _VibeTile({required this.label, required this.icon, required this.selected, required this.onTap});
+  final String label;
+  final IconData icon;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: label,
+      excludeSemantics: true,
+      child: GestureDetector(
+        onTap: onTap,
+        child: SizedBox(
+          width: 76,
+          child: Column(children: [
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 200),
+              width: 64,
+              height: 64,
+              decoration: BoxDecoration(
+                color: selected ? c.accent : c.tint,
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: selected ? c.accent : c.line, width: 1.5),
+                boxShadow: selected ? [BoxShadow(color: c.accent.withValues(alpha: 0.35), blurRadius: 12, offset: const Offset(0, 4))] : null,
+              ),
+              child: Icon(icon, size: 30, color: selected ? Colors.white : c.accent),
+            ),
+            const SizedBox(height: 6),
+            Text(label, maxLines: 2, textAlign: TextAlign.center, style: context.text.labelMedium?.copyWith(height: 1.15)),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+/// One brand's strip: its name, a sideways row of its pieces, and "See all".
+class _BrandRail extends StatelessWidget {
+  const _BrandRail({required this.rail});
+  final Json rail;
+
+  @override
+  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        _Heading(
+          rail['title'] as String,
+          action: 'See all',
+          onAction: () => Navigator.push(
+              context, MaterialPageRoute(builder: (_) => BrandScreen(brandId: rail['brand_id'] as String, name: rail['brand'] as String))),
+        ),
+        SizedBox(
+          height: 330,
+          child: Live<List<Json>>(
+            key: ValueKey('${app.storeId}|${rail['brand_id']}'),
+            load: () async => asList(await api('browse', {'p_store': app.storeId, 'p_brand': rail['brand_id'], 'p_limit': 10})),
+            builder: (context, products, _) => ListView.separated(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+              itemCount: products.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 12),
+              itemBuilder: (context, i) => SizedBox(width: 172, child: ProductCard(product: products[i])),
+            ),
+          ),
+        ),
+      ]);
+}
+
 class _ChipRow extends StatelessWidget {
   const _ChipRow({required this.children});
   final List<Widget> children;
@@ -822,7 +917,7 @@ class _ChipRow extends StatelessWidget {
   Widget build(BuildContext context) => SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 2),
-        child: Row(children: [
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           for (final c in children) Padding(padding: const EdgeInsets.only(right: 8), child: c),
         ]),
       );

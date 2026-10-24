@@ -48,6 +48,7 @@ class _ProductBodyState extends State<_ProductBody> {
     ].where((s) => s.$2 != null && s.$2!.isNotEmpty).toList();
     return Scaffold(
       appBar: AppBar(actions: [
+        WishHeart(product: p['id'] as String, size: 24),
         ListenableBuilder(
           listenable: app,
           builder: (context, _) => IconButton(
@@ -189,14 +190,21 @@ class _GalleryState extends State<_Gallery> {
       aspectRatio: 0.85,
       child: Stack(children: [
         Positioned.fill(
-          child: images.length < 2
-              ? Hero(tag: 'product-${p['id']}', child: picture(images.firstOrNull))
-              : PageView.builder(
-                  itemCount: images.length,
-                  onPageChanged: (i) => setState(() => _page = i),
-                  itemBuilder: (context, i) =>
-                      i == 0 ? Hero(tag: 'product-${p['id']}', child: picture(images[i])) : picture(images[i]),
-                ),
+          child: GestureDetector(
+            // Tap to look closely: full screen, pinch to zoom, swipe between photos.
+            onTap: images.isEmpty
+                ? null
+                : () => Navigator.of(context).push(MaterialPageRoute<void>(
+                    fullscreenDialog: true, builder: (_) => _Zoom(images: images, start: _page))),
+            child: images.length < 2
+                ? Hero(tag: 'product-${p['id']}', child: picture(images.firstOrNull))
+                : PageView.builder(
+                    itemCount: images.length,
+                    onPageChanged: (i) => setState(() => _page = i),
+                    itemBuilder: (context, i) =>
+                        i == 0 ? Hero(tag: 'product-${p['id']}', child: picture(images[i])) : picture(images[i]),
+                  ),
+          ),
         ),
         if (images.length > 1)
           Positioned(
@@ -233,5 +241,26 @@ class _Promise extends StatelessWidget {
           const SizedBox(width: 10),
           Expanded(child: Text(text, style: context.text.bodyMedium)),
         ]),
+      );
+}
+
+/// Product photos full screen: pinch to zoom, swipe between them.
+class _Zoom extends StatelessWidget {
+  const _Zoom({required this.images, required this.start});
+  final List<String> images;
+  final int start;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        backgroundColor: Colors.black,
+        appBar: AppBar(backgroundColor: Colors.black, foregroundColor: Colors.white),
+        body: PageView.builder(
+          controller: PageController(initialPage: start),
+          itemCount: images.length,
+          itemBuilder: (context, i) => InteractiveViewer(
+            maxScale: 4,
+            child: Center(child: Image.network(imageUrl(images[i]), fit: BoxFit.contain)),
+          ),
+        ),
       );
 }

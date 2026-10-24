@@ -42,6 +42,8 @@ class _OrderBody extends StatelessWidget {
     return RefreshIndicator(
       onRefresh: reload,
       child: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 32), children: [
+        if ({'delivered', 'completed'}.contains(status) && o['delivered_at'] != null && o['placed_at'] != null)
+          _Delivered(took: DateTime.parse('${o['delivered_at']}').difference(DateTime.parse('${o['placed_at']}'))),
         Text(title, style: context.text.headlineMedium),
         const SizedBox(height: 4),
         Text(subtitle, style: context.text.bodyLarge?.copyWith(color: c.muted)),
@@ -532,6 +534,50 @@ class _ReturnSheetState extends State<_ReturnSheet> {
           ]),
         ),
       ),
+    );
+  }
+}
+
+/// The delivered moment: a tick that springs in and how fast it came, the number Vestra promises.
+class _Delivered extends StatelessWidget {
+  const _Delivered({required this.took});
+  final Duration took;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final m = took.inMinutes, s = took.inSeconds % 60;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(22),
+        gradient: LinearGradient(colors: [c.ok.withValues(alpha: 0.18), c.surface], begin: Alignment.topLeft, end: Alignment.bottomRight),
+        border: Border.all(color: c.ok.withValues(alpha: 0.35)),
+      ),
+      child: Row(children: [
+        TweenAnimationBuilder<double>(
+          tween: Tween(begin: 0, end: 1),
+          duration: const Duration(milliseconds: 900),
+          curve: Curves.elasticOut,
+          builder: (context, t, child) => Transform.scale(scale: t, child: child),
+          child: Container(
+            width: 56,
+            height: 56,
+            decoration: BoxDecoration(shape: BoxShape.circle, color: c.ok,
+                boxShadow: [BoxShadow(color: c.ok.withValues(alpha: 0.4), blurRadius: 16)]),
+            child: const Icon(Icons.check_rounded, color: Colors.white, size: 34),
+          ),
+        ),
+        const SizedBox(width: 14),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('Delivered in ${m > 0 ? '$m min ' : ''}$s sec', style: context.text.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
+            Text(took.inMinutes < 15 ? 'Faster than our 15-minute promise.' : 'Thanks for waiting. Enjoy!',
+                style: context.text.bodyMedium?.copyWith(color: c.muted)),
+          ]),
+        ),
+      ]),
     );
   }
 }
