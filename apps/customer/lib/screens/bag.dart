@@ -19,6 +19,7 @@ class BagScreen extends StatefulWidget {
 class _BagScreenState extends State<BagScreen> {
   String _mode = 'rider';
   bool _tryOn = true;
+  bool _useWallet = true;
   // How they paid last time; the existing rules (drone, pay-at-door limit) still override it below.
   String _payment = app.me?['last_payment'] == 'online' ? 'online' : 'pay_at_door';
   final _couponText = TextEditingController();
@@ -93,10 +94,12 @@ class _BagScreenState extends State<BagScreen> {
         'p_payment': _payment,
         'p_coupon': app.coupon,
         'p_expected_total': _quote?['total'], // the server refuses if a surge started since this total was shown
+        'p_use_wallet': _useWallet && app.walletBalance > 0,
       }));
       app.me?['last_payment'] = _payment; // preselected next time, as the server will also say
       if (_payment == 'online' && mounted) await payOnline(context, order);
       app.clearBag();
+      if ((order['wallet_used'] as num? ?? 0) > 0) unawaited(app.loadWallet());
       if (!mounted) return;
       final nav = Navigator.of(context)..popUntil((r) => r.isFirst);
       nav.push(MaterialPageRoute(builder: (_) => OrderScreen(id: order['order_id'] as String, celebrate: true)));
@@ -127,6 +130,8 @@ class _BagScreenState extends State<BagScreen> {
           final surge = (q?['surge_fee'] as num?) ?? 0; // already inside delivery_fee
           final delivery = q == null ? 0 : (q['delivery_fee'] as num) - surge;
           final lines = {for (final l in asList(q?['lines'])) l['sku_id']: l};
+          final total = (q?['total'] as num?)?.toInt() ?? 0;
+          final wallet = _useWallet && app.walletBalance > 0 ? (app.walletBalance < total ? app.walletBalance : total) : 0;
           return Scaffold(
             appBar: AppBar(title: const Text('Your bag')),
             body: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 24), children: [
@@ -187,6 +192,16 @@ class _BagScreenState extends State<BagScreen> {
                 ),
               const SizedBox(height: 18),
               _Section(title: 'Coupon', child: _couponField(context)),
+              if (app.walletBalance > 0)
+                Card(
+                  child: SwitchListTile(
+                    value: _useWallet,
+                    onChanged: (v) => setState(() => _useWallet = v),
+                    secondary: Icon(Icons.account_balance_wallet_rounded, color: context.colors.accent),
+                    title: Text('Use Vestra wallet', style: context.text.titleSmall),
+                    subtitle: Text('${rupees(app.walletBalance)} available', style: context.text.bodySmall),
+                  ),
+                ),
               _Section(
                 title: 'Payment',
                 child: Column(children: [
@@ -208,7 +223,7 @@ class _BagScreenState extends State<BagScreen> {
                   ),
                 ]),
               ),
-              if (q != null) _Bill(quote: q),
+              if (q != null) _Bill(quote: q, wallet: wallet),
               if (_error != null)
                 Padding(
                   padding: const EdgeInsets.only(top: 10),
@@ -227,7 +242,7 @@ class _BagScreenState extends State<BagScreen> {
                           ? 'Fix the items marked above'
                           : q['store_open'] != true
                               ? 'Store is closed right now'
-                              : 'Place order · ${rupees(q['total'] as num)}'),
+                              : 'Place order · ${rupees((q['total'] as num) - wallet)}'),
                 ),
               ),
             ),
@@ -444,8 +459,11 @@ class _Option extends StatelessWidget {
 }
 
 class _Bill extends StatelessWidget {
-  const _Bill({required this.quote});
+  const _Bill({required this.quote, this.wallet = 0});
   final Json quote;
+
+  /// Paid from the Vestra wallet.
+  final num wallet;
 
   @override
   Widget build(BuildContext context) {
@@ -474,8 +492,9 @@ class _Bill extends StatelessWidget {
           ),
         ],
         if ((q['discount'] as num) > 0) row('Coupon', '−${rupees(q['discount'] as num)}', color: context.colors.ok),
+        if (wallet > 0) row('Vestra wallet', '−${rupees(wallet)}', color: context.colors.ok),
         const Divider(height: 18),
-        row('To pay', rupees(q['total'] as num), strong: true),
+        row('To pay', rupees((q['total'] as num) - wallet), strong: true),
       ]),
     );
   }

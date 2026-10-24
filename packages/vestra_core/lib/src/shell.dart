@@ -335,30 +335,52 @@ Future<String?> askText(
   String hint = '',
   String initial = '',
   bool multiline = false,
-}) {
-  final text = TextEditingController(text: initial);
-  return showDialog<String>(
-    context: context,
-    builder: (context) => AlertDialog(
-      title: Text(title),
-      content: SizedBox(
-        width: 420,
-        child: TextField(
-          controller: text,
-          autofocus: true,
-          minLines: multiline ? 3 : 1,
-          maxLines: multiline ? 8 : 1,
-          decoration: InputDecoration(hintText: hint),
+}) =>
+    showDialog<String>(
+      context: context,
+      builder: (_) => _AskText(title: title, hint: hint, initial: initial, multiline: multiline),
+    );
+
+// Owns its controller so it lives until the dialog has fully gone. Disposing it when the result returns broke the
+// closing animation on phones, where the keyboard hiding rebuilds the dialog.
+class _AskText extends StatefulWidget {
+  const _AskText({required this.title, required this.hint, required this.initial, required this.multiline});
+  final String title, hint, initial;
+  final bool multiline;
+
+  @override
+  State<_AskText> createState() => _AskTextState();
+}
+
+class _AskTextState extends State<_AskText> {
+  late final _text = TextEditingController(text: widget.initial);
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: Text(widget.title),
+        content: SizedBox(
+          width: 420,
+          child: TextField(
+            controller: _text,
+            autofocus: true,
+            minLines: widget.multiline ? 3 : 1,
+            maxLines: widget.multiline ? 8 : 1,
+            decoration: InputDecoration(hintText: widget.hint),
+          ),
         ),
-      ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-        FilledButton(
-          style: FilledButton.styleFrom(minimumSize: const Size(80, 44)),
-          onPressed: () => Navigator.pop(context, text.text),
-          child: const Text('Save'),
-        ),
-      ],
-    ),
-  ).whenComplete(text.dispose);
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+          FilledButton(
+            style: FilledButton.styleFrom(minimumSize: const Size(80, 44)),
+            onPressed: () => Navigator.pop(context, _text.text),
+            child: const Text('Save'),
+          ),
+        ],
+      );
 }

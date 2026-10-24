@@ -68,7 +68,33 @@ class AppState extends ChangeNotifier {
 
   Future<void> load() async {
     me = await loadMe();
-    await Future.wait([loadAddresses(), loadStorefront(), loadWishlist()]);
+    appearanceMode.value = me?['appearance'] as String? ?? 'system';
+    await Future.wait([loadAddresses(), loadStorefront(), loadWishlist(), loadWallet()]);
+  }
+
+  /// Money in the Vestra wallet (gift cards, referral rewards, refunds), in paise.
+  int walletBalance = 0;
+
+  Future<void> loadWallet() async {
+    walletBalance = ((asJson(await api('my_wallet'))['balance'] as num?) ?? 0).toInt();
+    notifyListeners();
+  }
+
+  /// 'system', 'light' or 'dark'. Its own notifier, so the whole app rebuilds only when this changes.
+  final appearanceMode = ValueNotifier('system');
+  String get appearance => appearanceMode.value;
+
+  Future<void> setAppearance(String value) async {
+    final before = appearance;
+    appearanceMode.value = value;
+    notifyListeners();
+    try {
+      await api('set_appearance', {'p_appearance': value});
+    } catch (_) {
+      appearanceMode.value = before;
+      notifyListeners();
+      rethrow;
+    }
   }
 
   Future<void> loadStorefront() async {

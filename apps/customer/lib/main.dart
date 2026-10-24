@@ -16,13 +16,17 @@ class CustomerApp extends StatelessWidget {
   const CustomerApp({super.key});
 
   @override
-  Widget build(BuildContext context) => MaterialApp(
-        title: 'Vestra',
-        debugShowCheckedModeBanner: false,
-        theme: vestraTheme(Brightness.light),
-        darkTheme: vestraTheme(Brightness.dark),
-        builder: (context, child) => PhoneFrame(child: child!),
-        home: const Root(),
+  Widget build(BuildContext context) => ValueListenableBuilder(
+        valueListenable: app.appearanceMode,
+        builder: (context, appearance, _) => MaterialApp(
+          title: 'Vestra',
+          debugShowCheckedModeBanner: false,
+          theme: vestraTheme(Brightness.light),
+          darkTheme: vestraTheme(Brightness.dark),
+          themeMode: switch (appearance) { 'light' => ThemeMode.light, 'dark' => ThemeMode.dark, _ => ThemeMode.system },
+          builder: (context, child) => PhoneFrame(child: child!),
+          home: const Root(),
+        ),
       );
 }
 

@@ -7,17 +7,37 @@ import 'package:vestra_core/vestra_core.dart';
 
 import 'state.dart';
 
-/// Takes an online payment for a placed order. Returns true when the customer finished paying.
+/// Takes an online payment for a placed order: what the wallet didn't cover. Returns true when the customer
+/// finished paying (or there was nothing left to pay).
 ///
 /// The app never marks an order paid. Razorpay calls our `razorpay-webhook` Edge Function, which checks
 /// the signature and confirms the order; the tracking screen then shows "Order confirmed".
-Future<bool> payOnline(BuildContext context, Json order) async {
+Future<bool> payOnline(BuildContext context, Json order) => _checkout(
+      context,
+      amount: (order['to_pay'] as num?) ?? (order['total'] as num) - ((order['wallet_used'] as num?) ?? 0),
+      description: 'Order ${order['order_no']}',
+      body: {'order_id': order['order_id']},
+      devPay: () => api('dev_pay', {'p_order': order['order_id']}),
+    );
+
+/// Pays for a gift card started with buy_gift_card. The card's code arrives once Razorpay confirms.
+Future<bool> payGiftCard(BuildContext context, Json card) => _checkout(
+      context,
+      amount: card['amount'] as num,
+      description: 'Vestra gift card',
+      body: {'gift_card_id': card['gift_card_id']},
+      devPay: () => api('dev_pay_gift_card', {'p_card': card['gift_card_id']}),
+    );
+
+Future<bool> _checkout(BuildContext context,
+    {required num amount, required String description, required Json body, required Future<Object?> Function() devPay}) async {
+  if (amount <= 0) return true;
   if (app.isDev) {
     final ok = await confirm(context, 'Test payment',
-        'This is the test backend, so no money moves. Pay ${rupees(order['total'] as num)} with a pretend UPI payment?',
+        'This is the test backend, so no money moves. Pay ${rupees(amount)} with a pretend UPI payment?',
         yes: 'Pay', no: 'Cancel');
     if (!ok) return false;
-    await api('dev_pay', {'p_order': order['order_id']});
+    await devPay();
     return true;
   }
   if (kIsWeb) {
@@ -25,8 +45,7 @@ Future<bool> payOnline(BuildContext context, Json order) async {
     return false;
   }
 
-  final response = await Supabase.instance.client.functions
-      .invoke('razorpay-order', body: {'order_id': order['order_id']});
+  final response = await Supabase.instance.client.functions.invoke('razorpay-order', body: body);
   final r = asJson(response.data);
   final done = Completer<bool>();
   final razorpay = Razorpay()
@@ -44,7 +63,7 @@ Future<bool> payOnline(BuildContext context, Json order) async {
     'currency': 'INR',
     'order_id': r['razorpay_order_id'],
     'name': 'Vestra',
-    'description': 'Order ${order['order_no']}',
+    'description': description,
     'prefill': {'contact': app.me?['phone']},
     'theme': {'color': '#D6246E'},
   });

@@ -7,6 +7,7 @@ import '../payment.dart';
 import '../state.dart';
 import 'account.dart';
 import 'effects.dart';
+import 'reviews.dart';
 
 const _active = ['placed', 'confirmed', 'picking', 'packed', 'out_for_delivery', 'arrived', 'trying_on'];
 
@@ -79,10 +80,11 @@ class _OrderBody extends StatelessWidget {
           const SizedBox(height: 16),
           BusyButton(
             onPressed: () async {
-              await payOnline(context, {'order_id': o['id'], 'order_no': o['order_no'], 'total': o['total']});
+              await payOnline(context,
+                  {'order_id': o['id'], 'order_no': o['order_no'], 'total': o['total'], 'wallet_used': o['wallet_used']});
               await reload();
             },
-            child: Text('Pay ${rupees(o['total'] as num)} to confirm'),
+            child: Text('Pay ${rupees((o['total'] as num) - ((o['wallet_used'] as num?) ?? 0))} to confirm'),
           ),
           const SizedBox(height: 6),
           Text('Unpaid orders are cancelled after 15 minutes.', style: context.text.bodySmall, textAlign: TextAlign.center),
@@ -131,6 +133,12 @@ class _OrderBody extends StatelessWidget {
         for (final i in asList(o['items'])) _ItemRow(item: i),
         const SizedBox(height: 14),
         _OrderBill(order: o),
+        if (o['exchange_of'] != null)
+          _InfoRow(
+            icon: Icons.swap_horiz_rounded,
+            title: 'Exchange for ${o['exchange_of']}',
+            body: 'Nothing to pay. Keep the old piece ready: we\'ll collect it.',
+          ),
         for (final r in asList(o['refunds']))
           _InfoRow(
             icon: Icons.currency_rupee_rounded,
@@ -144,6 +152,8 @@ class _OrderBody extends StatelessWidget {
         if (status == 'delivered' || status == 'completed' || status == 'return_requested') ...[
           const SizedBox(height: 18),
           _Rating(order: o, reload: reload),
+          const SizedBox(height: 12),
+          _RatePieces(order: o),
         ],
         const SizedBox(height: 20),
         const SectionLabel('Delivered to'),
@@ -193,6 +203,26 @@ class _OrderBody extends StatelessWidget {
                     builder: (_) => _ReturnSheet(order: o),
                   );
                   if (done == true) await reload();
+                },
+              ),
+            if (o['can_return'] == true &&
+                asList(o['items']).any((i) => i['size'] != 'Free' && (i['qty'] as num) > (i['returned_qty'] as num)))
+              ListTile(
+                leading: Icon(Icons.swap_horiz_rounded, color: c.accent),
+                title: Text('Exchange for another size', style: context.text.titleSmall),
+                subtitle: const Text('Same piece, new size. Free, and nothing to pay.'),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () async {
+                  final order = await showModalBottomSheet<String>(
+                    context: context,
+                    isScrollControlled: true,
+                    showDragHandle: true,
+                    builder: (_) => _ExchangeSheet(order: o),
+                  );
+                  await reload();
+                  if (order != null && context.mounted) {
+                    Navigator.push(context, MaterialPageRoute(builder: (_) => OrderScreen(id: order)));
+                  }
                 },
               ),
           ]),
@@ -424,6 +454,7 @@ class _OrderBill extends StatelessWidget {
     final o = order;
     final surge = (o['surge_fee'] as num?) ?? 0; // already inside delivery_fee
     final delivery = (o['delivery_fee'] as num) - surge;
+    final wallet = (o['wallet_used'] as num?) ?? 0;
     Widget row(String l, String v, {bool strong = false}) => Padding(
           padding: const EdgeInsets.symmetric(vertical: 2),
           child: Row(children: [
@@ -439,14 +470,25 @@ class _OrderBill extends StatelessWidget {
         row('Items', rupees(o['subtotal'] as num)),
         row('Delivery', delivery == 0 ? 'Free' : rupees(delivery)),
         if (surge > 0) row('High demand fee', rupees(surge)),
-        if ((o['discount'] as num) > 0) row('Coupon ${o['coupon_code'] ?? ''}', '−${rupees(o['discount'] as num)}'),
+        if ((o['discount'] as num) > 0)
+          row(o['exchange_of'] != null ? 'Exchange' : 'Coupon ${o['coupon_code'] ?? ''}', '−${rupees(o['discount'] as num)}'),
+        if (wallet > 0) row('Vestra wallet', '−${rupees(wallet)}'),
         const Divider(height: 16),
         if (o['final_total'] != null && o['final_total'] != o['total']) ...[
           row('Order total', rupees(o['total'] as num)),
-          row(o['payment_method'] == 'online' ? 'Kept after try-on' : 'Paid after try-on', rupees(o['final_total'] as num), strong: true),
+          row(o['payment_method'] == 'online' ? 'Kept after try-on' : 'Paid after try-on',
+              rupees(((o['final_total'] as num) - wallet).clamp(0, double.infinity)), strong: true),
         ] else
-          row(o['payment_method'] == 'online' ? 'Paid online' : (o['payment_status'] == 'paid' ? 'Paid at the door' : 'Pay at the door'),
-              rupees(o['total'] as num), strong: true),
+          row(
+              (o['total'] as num) == 0
+                  ? 'Nothing to pay'
+                  : (o['total'] as num) - wallet <= 0
+                      ? 'Paid from your wallet'
+                      : o['payment_method'] == 'online'
+                      ? 'Paid online'
+                      : (o['payment_status'] == 'paid' ? 'Paid at the door' : 'Pay at the door'),
+              rupees((o['total'] as num) - wallet),
+              strong: true),
       ]),
     );
   }
@@ -585,6 +627,140 @@ class _Delivered extends StatelessWidget {
           ]),
         ),
       ]),
+    );
+  }
+}
+
+/// Stars for each piece once it's delivered; a tap opens the review sheet with photos.
+class _RatePieces extends StatelessWidget {
+  const _RatePieces({required this.order});
+  final Json order;
+
+  @override
+  Widget build(BuildContext context) => Live<List<Json>>(
+        load: () async => asList(await api('my_order_reviews', {'p_order': order['id']})),
+        wrap: (_) => const SizedBox.shrink(),
+        builder: (context, mine, reload) {
+          final c = context.colors;
+          final stars = {for (final r in mine) r['order_item_id']: (r['rating'] as num).toInt()};
+          return Container(
+            padding: const EdgeInsets.fromLTRB(14, 12, 6, 6),
+            decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(16)),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Rate your pieces', style: context.text.titleSmall),
+              Text('Your stars and photos help others pick the right size.', style: context.text.bodySmall),
+              for (final i in asList(order['items']))
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(i['title'] as String, style: context.text.bodyMedium),
+                  trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                    for (var s = 1; s <= 5; s++)
+                      Icon(s <= (stars[i['id']] ?? 0) ? Icons.star_rounded : Icons.star_outline_rounded,
+                          size: 20, color: s <= (stars[i['id']] ?? 0) ? c.drone : c.muted),
+                    const SizedBox(width: 6),
+                  ]),
+                  onTap: () async {
+                    final saved = await showModalBottomSheet<bool>(
+                      context: context,
+                      isScrollControlled: true,
+                      showDragHandle: true,
+                      builder: (_) => ReviewSheet(item: i, rating: stars[i['id']] ?? 0),
+                    );
+                    if (saved == true) {
+                      await reload();
+                      if (context.mounted) showNote(context, 'Thanks! Your review is live.');
+                    }
+                  },
+                ),
+            ]),
+          );
+        },
+      );
+}
+
+/// Pick a delivered piece and another size of it at the same price. Pops the new order's id.
+class _ExchangeSheet extends StatefulWidget {
+  const _ExchangeSheet({required this.order});
+  final Json order;
+
+  @override
+  State<_ExchangeSheet> createState() => _ExchangeSheetState();
+}
+
+class _ExchangeSheetState extends State<_ExchangeSheet> {
+  Json? _item;
+  String? _sku;
+
+  @override
+  Widget build(BuildContext context) {
+    final items = asList(widget.order['items'])
+        .where((i) => i['size'] != 'Free' && (i['qty'] as num) > (i['returned_qty'] as num))
+        .toList();
+    final item = _item ?? (items.length == 1 ? items.first : null);
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text('Exchange for another size', style: context.text.titleLarge),
+          const SizedBox(height: 4),
+          Text('We send the new size now, free. Keep the old piece ready and we collect it within 24 hours.',
+              style: context.text.bodySmall),
+          const SizedBox(height: 12),
+          if (items.length > 1)
+            for (final i in items)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(item?['id'] == i['id'] ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded,
+                    color: context.colors.accent),
+                onTap: () => setState(() {
+                  _item = i;
+                  _sku = null;
+                }),
+                title: Text(i['title'] as String, style: context.text.titleSmall),
+                subtitle: Text('Size ${i['size']} · ${i['colour']}'),
+              ),
+          if (item != null)
+            Live<Json>(
+              key: ValueKey(item['id']),
+              load: () async => asJson(await api('product_detail', {'p_product': item['product_id'], 'p_store': app.storeId})),
+              builder: (context, p, _) {
+                final options = asList(p['skus'])
+                    .where((s) => s['id'] != item['sku_id'] && s['price'] == item['unit_price'] && (s['available'] as num) > 0)
+                    .toList();
+                if (options.isEmpty) {
+                  return const MessagePanel(
+                    icon: Icons.inventory_2_outlined,
+                    title: 'No other size in stock right now',
+                    body: 'You can still return it for a refund.',
+                  );
+                }
+                return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  const SectionLabel('New size'),
+                  const SizedBox(height: 8),
+                  Wrap(spacing: 8, runSpacing: 8, children: [
+                    for (final s in options)
+                      ChoiceChip(
+                        label: Text(s['colour'] == item['colour'] ? '${s['size']}' : '${s['size']} · ${s['colour']}'),
+                        selected: _sku == s['id'],
+                        onSelected: (_) => setState(() => _sku = s['id'] as String),
+                      ),
+                  ]),
+                  const SizedBox(height: 16),
+                  BusyButton(
+                    onPressed: _sku == null
+                        ? null
+                        : () async {
+                            final r = asJson(await api('request_exchange',
+                                {'p_order': widget.order['id'], 'p_order_item': item['id'], 'p_sku': _sku}));
+                            if (context.mounted) Navigator.pop(context, r['order_id'] as String);
+                          },
+                    child: const Text('Send the new size'),
+                  ),
+                ]);
+              },
+            ),
+        ]),
+      ),
     );
   }
 }
