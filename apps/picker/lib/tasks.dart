@@ -510,11 +510,37 @@ class _ReceiveState extends State<_Receive> {
   }
 
   Future<void> _gateIn() async {
-    final r = await attempt(
-      context,
-      () => api('picker_gate_in_truck', {'p_shipment': widget.task['ref_id'], 'p_gating_code': _code.text.trim(), 'p_seal_barcode': _seal}),
-    );
-    if (r == null || !mounted) return;
+    try {
+      await api('picker_gate_in_truck', {'p_shipment': widget.task['ref_id'], 'p_gating_code': _code.text.trim(), 'p_seal_barcode': _seal});
+    } on ApiException catch (e) {
+      // A wrong seal or code stops the picker with a warning they can't miss, then clears what was wrong.
+      final (title, fix) = switch (e.code) {
+        'SEAL_MISMATCH' => ('Wrong seal number', 'Scan the correct seal on this truck\'s lock to let it in.'),
+        'INVALID_GATING_CODE' => ('Wrong gate code', 'Ask the driver for the gate code again and type it in.'),
+        _ => ('Can\'t let this truck in', ''),
+      };
+      if (!mounted) return;
+      HapticFeedback.heavyImpact();
+      await showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          icon: Icon(Icons.gpp_bad_rounded, color: context.colors.danger, size: 44),
+          title: Text(title),
+          content: Text([e.message, fix].where((s) => s.isNotEmpty).join('\n\n'), textAlign: TextAlign.center),
+          actions: [FilledButton(onPressed: () => Navigator.pop(context), child: const Text('OK'))],
+        ),
+      );
+      if (!mounted) return;
+      setState(() {
+        if (e.code == 'SEAL_MISMATCH') _seal = null;
+        if (e.code == 'INVALID_GATING_CODE') _code.clear();
+      });
+      return;
+    } catch (e) {
+      if (mounted) showError(context, e);
+      return;
+    }
+    if (!mounted) return;
     HapticFeedback.mediumImpact();
     showNote(context, 'Truck let in. Now count the pieces as you unpack.');
     setState(() => _ship = _load());
