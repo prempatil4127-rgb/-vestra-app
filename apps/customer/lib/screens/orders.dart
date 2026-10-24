@@ -25,7 +25,7 @@ class OrdersScreen extends StatelessWidget {
               ? const MessagePanel(
                   icon: Icons.receipt_long_outlined,
                   title: 'No orders yet',
-                  body: 'Your first order arrives in about 15 minutes.',
+                  body: 'Your first order arrives in under 15 minutes.',
                 )
               : RefreshIndicator(
                   onRefresh: reload,

@@ -155,7 +155,8 @@ class _AddressPickerState extends State<AddressPicker> {
               ),
               children: [
                 _tiles,
-                const SimpleAttributionWidget(source: Text('OpenStreetMap contributors')),
+                // Bottom left, clear of the "use my location" button.
+                const SimpleAttributionWidget(source: Text('OpenStreetMap contributors'), alignment: Alignment.bottomLeft),
               ],
             ),
             IgnorePointer(
@@ -186,7 +187,8 @@ class _AddressPickerState extends State<AddressPicker> {
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
           child: _ServiceBanner(service: s, checking: _checking),
         ),
-        if (app.isDev)
+        // Shortcuts for testing other zones. Hidden unless built with --dart-define=TEST_SPOTS=true, so a demo never shows them.
+        if (const bool.fromEnvironment('TEST_SPOTS'))
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
             child: Wrap(spacing: 8, runSpacing: 8, children: [

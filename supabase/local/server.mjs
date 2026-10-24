@@ -5,6 +5,7 @@
 //     kept in supabase/local/.data/storage
 //   - serves the built web apps: customer :3001, partner :3002, console :3003, store console :3004, picker :3005
 // npm run dev:api            (add --reset to start from fresh seed data)
+// npm run demo               fresh seed data with the Baner rider kept online, for showing the app to people
 import { createServer } from 'node:http'
 import { createHmac, randomBytes } from 'node:crypto'
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
@@ -19,7 +20,8 @@ const TOKEN_TTL = 7 * 24 * 3600
 const here = fileURLToPath(new URL('.', import.meta.url))
 const dataDir = join(here, '.data')
 
-if (process.argv.includes('--reset')) await rm(dataDir, { recursive: true, force: true })
+const demo = process.argv.includes('--demo')
+if (demo || process.argv.includes('--reset')) await rm(dataDir, { recursive: true, force: true })
 const db = await createDb({ dataDir })
 await db.exec(`create table if not exists auth.refresh_tokens (token text primary key, user_id uuid not null,
                created_at timestamptz not null default now())`)
@@ -222,6 +224,22 @@ setInterval(async () => {
     console.error(`scheduled jobs: ${e.message}`)
   }
 }, 10_000)
+
+// Demo: keep the seed Baner rider online (a rider counts as free for 2 minutes after each ping) so orders get a rider,
+// and switch off the high-demand fee, which would otherwise start once that one rider is busy with the first order.
+if (demo) {
+  await db.query(`update app_config set value = 'false' where key = 'surge_enabled'`)
+  const phone = '919000000004'
+  await db.query('insert into auth.users (phone) values ($1) on conflict (phone) do nothing', [phone])
+  const sub = (await db.query('select id from auth.users where phone = $1', [phone])).rows[0].id
+  const [at] = (await db.query(`select st_y(location::geometry) as lat, st_x(location::geometry) as lng
+                                from stores where code = 'PNQ-BAN-01'`)).rows
+  const ping = () => rpc(db, { role: 'authenticated', sub }, 'rider_set_online', { p_online: true, p_lat: at.lat, p_lng: at.lng })
+    .catch((e) => console.error(`demo rider: ${e.message}`))
+  await ping()
+  setInterval(ping, 60_000)
+  console.log('Demo    rider Sameer Shaikh (9000000004) kept online at Baner')
+}
 
 // Static web builds -----------------------------------------------------------
 const TYPES = {

@@ -106,7 +106,11 @@ class _ProductBodyState extends State<_ProductBody> {
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(16)),
               child: Column(children: [
-                _Promise(icon: Icons.bolt_rounded, text: 'Arrives in about ${address?['eta_min']} min from ${address?['store_name']}'),
+                p['is_express'] == true
+                    ? _Promise(icon: Icons.bolt_rounded, text: 'Express: arrives in about ${address?['eta_min']} min from ${address?['store_name']}')
+                    : _Promise(
+                        icon: Icons.schedule_rounded,
+                        text: 'Arrives in about ${address?['catalog_eta_min'] ?? address?['eta_min']} min from ${address?['store_name']}'),
                 if (isApparel(slug))
                   const _Promise(icon: Icons.checkroom_rounded, text: 'Try it on at the door. Pay only for what you keep.'),
                 const _Promise(icon: Icons.replay_rounded, text: 'Easy returns within 24 hours, refund to your original payment'),

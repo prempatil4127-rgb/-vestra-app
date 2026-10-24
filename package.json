@@ -4,7 +4,8 @@
   "type": "module",
   "scripts": {
     "test:db": "node --test supabase/tests/*.test.mjs",
-    "dev:api": "node supabase/local/server.mjs"
+    "dev:api": "node supabase/local/server.mjs",
+    "demo": "node supabase/local/server.mjs --demo"
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.5.8",
