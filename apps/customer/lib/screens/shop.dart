@@ -1,8 +1,11 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:vestra_core/vestra_core.dart';
 
 import '../state.dart';
 import 'bag.dart';
+import 'effects.dart';
 import 'home.dart';
 import 'product.dart';
 
@@ -162,27 +165,41 @@ class ProductCard extends StatelessWidget {
 }
 
 /// The wishlist heart: on cards and on the product page.
-class WishHeart extends StatelessWidget {
+class WishHeart extends StatefulWidget {
   const WishHeart({super.key, required this.product, this.size = 20});
   final String product;
   final double size;
 
   @override
+  State<WishHeart> createState() => _WishHeartState();
+}
+
+class _WishHeartState extends State<WishHeart> {
+  int _bursts = 0; // bumped on each new heart, so the pop plays for a tap and not when a screen opens
+
+  @override
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: app,
         builder: (context, _) {
-          final on = app.isWished(product);
+          final on = app.isWished(widget.product);
           final c = context.colors;
-          return IconButton(
-            tooltip: on ? 'Remove from wishlist' : 'Save to wishlist',
-            visualDensity: VisualDensity.compact,
-            style: IconButton.styleFrom(backgroundColor: c.surface.withValues(alpha: 0.85)),
-            onPressed: () => attempt(context, () => app.toggleWish(product)),
-            icon: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 220),
-              transitionBuilder: (child, a) => ScaleTransition(scale: a, child: child),
-              child: Icon(on ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-                  key: ValueKey(on), size: size, color: on ? c.accent : c.ink),
+          return TweenAnimationBuilder<double>(
+            key: ValueKey(_bursts),
+            tween: Tween(begin: _bursts == 0 ? 1 : 0, end: 1),
+            duration: const Duration(milliseconds: 520),
+            builder: (context, t, icon) => Stack(clipBehavior: Clip.none, alignment: Alignment.center, children: [
+              if (on) Positioned.fill(child: HeartBurst(t: t, radius: widget.size)),
+              Transform.scale(scale: on ? 1 + 0.35 * math.sin(math.pi * t) : 1, child: icon),
+            ]),
+            child: IconButton(
+              tooltip: on ? 'Remove from wishlist' : 'Save to wishlist',
+              visualDensity: VisualDensity.compact,
+              style: IconButton.styleFrom(backgroundColor: c.surface.withValues(alpha: 0.85)),
+              onPressed: () {
+                if (!on) setState(() => _bursts++);
+                attempt(context, () => app.toggleWish(widget.product));
+              },
+              icon: Icon(on ? Icons.favorite_rounded : Icons.favorite_border_rounded, size: widget.size, color: on ? c.accent : c.ink),
             ),
           );
         },
@@ -454,8 +471,12 @@ class SkuPicker extends StatelessWidget {
         Row(children: [
           const SectionLabel('Size'),
           const Spacer(),
-          if (isApparel(product['category_slug'] as String?))
-            TextButton(onPressed: () => showSizeGuide(context, product['gender'] == 'men'), child: const Text('Size guide')),
+          if (product['size_chart'] case final Json chart)
+            TextButton.icon(
+              onPressed: () => showSizeGuide(context, chart, {for (final x in s.skus) x['size'] as String}),
+              icon: const Icon(Icons.straighten_rounded, size: 18),
+              label: const Text('Size chart'),
+            ),
         ]),
         Wrap(spacing: 10, runSpacing: 10, children: [
           for (final sku in s.sizes)
@@ -489,7 +510,7 @@ class _SizeChip extends StatelessWidget {
     final out = (sku['available'] as num) == 0;
     return InkWell(
       borderRadius: BorderRadius.circular(12),
-      onTap: out ? null : onTap,
+      onTap: onTap,
       child: Container(
         constraints: const BoxConstraints(minWidth: 56),
         height: 48,
@@ -514,36 +535,52 @@ class _SizeChip extends StatelessWidget {
   }
 }
 
-void showSizeGuide(BuildContext context, bool men) {
-  final rows = men
-      ? const [['S', '36', '30'], ['M', '38–40', '32'], ['L', '42', '34'], ['XL', '44', '36']]
-      : const [['XS', '32', '26'], ['S', '34', '28'], ['M', '36', '30'], ['L', '38', '32'], ['XL', '40', '34']];
+/// The category's size chart. Sizes this piece comes in are in bold.
+void showSizeGuide(BuildContext context, Json chart, Set<String> sizes) {
+  final columns = [for (final h in chart['columns'] as List) '$h'];
+  final rows = [for (final r in chart['rows'] as List) [for (final x in r as List) '$x']];
   showModalBottomSheet(
     context: context,
-    builder: (context) => SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
-        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('Size guide', style: context.text.titleLarge),
-          const SizedBox(height: 4),
-          Text('Body measurements in inches. Not sure? Order two sizes with try at the door.', style: context.text.bodySmall),
-          const SizedBox(height: 12),
-          Table(
-            border: TableBorder(horizontalInside: BorderSide(color: context.colors.line)),
-            children: [
-              for (final r in [['Size', men ? 'Chest' : 'Bust', 'Waist'], ...rows])
+    builder: (context) {
+      final c = context.colors;
+      return SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('Size chart', style: context.text.titleLarge),
+            const SizedBox(height: 4),
+            Text('Body measurements. Sizes in bold come in this piece. Not sure? Order two with try at the door.',
+                style: context.text.bodySmall),
+            const SizedBox(height: 12),
+            Table(
+              border: TableBorder(horizontalInside: BorderSide(color: c.line)),
+              children: [
                 TableRow(children: [
-                  for (final cell in r)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 10),
-                      child: Text(cell, style: r.first == 'Size' ? context.text.labelSmall : mono(context)),
-                    ),
+                  for (final h in columns)
+                    Padding(padding: const EdgeInsets.symmetric(vertical: 10), child: Text(h, style: context.text.labelSmall)),
                 ]),
-            ],
-          ),
-        ]),
-      ),
-    ),
+                for (final r in rows)
+                  TableRow(
+                    decoration: sizes.contains(r.first)
+                        ? BoxDecoration(color: c.accent.withValues(alpha: 0.08), borderRadius: BorderRadius.circular(8))
+                        : null,
+                    children: [
+                      for (final (i, cell) in r.indexed)
+                        Padding(
+                          padding: EdgeInsets.fromLTRB(i == 0 ? 8 : 0, 10, 0, 10),
+                          child: Text(cell,
+                              style: mono(context,
+                                  weight: sizes.contains(r.first) ? FontWeight.w800 : FontWeight.w400,
+                                  color: sizes.contains(r.first) ? c.ink : c.muted)),
+                        ),
+                    ],
+                  ),
+              ],
+            ),
+          ]),
+        ),
+      );
+    },
   );
 }
 
@@ -674,6 +711,7 @@ class _CategoryScreenState extends State<CategoryScreen> {
                 key: ValueKey(_sub ?? _slug),
                 load: () async =>
                     asList(await api('browse', {'p_store': app.storeId, 'p_category': _sub ?? _slug, 'p_limit': 60})),
+                placeholder: const SkeletonGrid(padding: EdgeInsets.fromLTRB(10, 10, 10, 24)),
                 builder: (context, products, _) => products.isEmpty
                     ? const MessagePanel(
                         icon: Icons.checkroom_rounded, title: 'Nothing here yet', body: 'New pieces arrive every week.')

@@ -11,10 +11,14 @@ import 'address.dart';
 import 'order.dart';
 import 'orders.dart';
 import 'brand.dart';
+import 'discover.dart';
+import 'effects.dart';
 import 'shop.dart';
+import 'trends.dart';
 import 'wishlist.dart';
 
-const _occasions = {'party': 'Party tonight', 'festive': 'Festive', 'work': 'Work', 'college': 'College', 'brunch': 'Brunch'};
+/// The vibes shoppers pick from, by occasion tag.
+const occasionNames = {'party': 'Party tonight', 'festive': 'Festive', 'work': 'Work', 'college': 'College', 'brunch': 'Brunch'};
 
 const _headerH = 100.0; // ETA, address and buttons; scrolls away
 const _barH = 126.0; // search field and section tabs; stays pinned
@@ -39,12 +43,10 @@ class _HomeScreenState extends State<HomeScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) => checkLocationAccess(context));
   }
 
-  Future<List<Json>> _load() async => asList(await api('browse', {
-        'p_store': app.storeId,
-        'p_category': _section,
-        'p_occasion': _occasion,
-        'p_limit': 60,
-      }));
+  // The All tab ranks by what's hot this week; a section tab lists everything in it.
+  Future<List<Json>> _load() async => asList(_section == null
+      ? await api('trending', {'p_store': app.storeId, 'p_occasion': _occasion, 'p_limit': 40})
+      : await api('browse', {'p_store': app.storeId, 'p_category': _section, 'p_occasion': _occasion, 'p_limit': 60}));
 
   Future<void> _refresh() async {
     await app.loadStorefront();
@@ -149,7 +151,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                             const _Heading('Shop by vibe'),
                             _ChipRow(children: [
-                              for (final e in _occasions.entries)
+                              for (final e in occasionNames.entries)
                                 _VibeTile(
                                   label: e.value,
                                   icon: _vibeIcons[e.key] ?? Icons.style_rounded,
@@ -160,22 +162,29 @@ class _HomeScreenState extends State<HomeScreen> {
                           ]),
                         ),
                       // Knot-style brand strips, only on the All tab with no vibe picked. Ops order them in Console.
+                      if (_section == null && _occasion == null) const SliverToBoxAdapter(child: _DiscoverBanner()),
                       if (_section == null && _occasion == null)
                         SliverList.builder(
                           itemCount: asList(app.storefront['rails']).length,
                           itemBuilder: (context, i) => _BrandRail(rail: asList(app.storefront['rails'])[i]),
                         ),
                       SliverToBoxAdapter(
-                        child: _Heading(_occasion != null
-                            ? _occasions[_occasion]!
-                            : _current == null
-                                ? 'Trending near you'
-                                : 'All in ${_current!['name']}'),
+                        child: _Heading(
+                          _occasion != null
+                              ? occasionNames[_occasion]!
+                              : _current == null
+                                  ? 'Trending near you'
+                                  : 'All in ${_current!['name']}',
+                          action: _section == null ? 'See all' : null,
+                          onAction: () => Navigator.push(
+                              context, MaterialPageRoute(builder: (_) => TrendsScreen(occasion: _occasion))),
+                        ),
                       ),
                       Live<List<Json>>(
                         key: ValueKey('${app.storeId}|$_section|$_occasion|$_version'),
                         load: _load,
                         wrap: (w) => SliverToBoxAdapter(child: SizedBox(height: 320, child: w)),
+                        placeholder: const SkeletonGrid(padding: EdgeInsets.fromLTRB(16, 0, 16, 24)),
                         builder: (context, products, _) => products.isEmpty
                             ? const SliverToBoxAdapter(
                                 child: MessagePanel(icon: Icons.checkroom_rounded, title: 'Nothing here yet',
@@ -897,6 +906,7 @@ class _BrandRail extends StatelessWidget {
           child: Live<List<Json>>(
             key: ValueKey('${app.storeId}|${rail['brand_id']}'),
             load: () async => asList(await api('browse', {'p_store': app.storeId, 'p_brand': rail['brand_id'], 'p_limit': 10})),
+            placeholder: const SkeletonRail(),
             builder: (context, products, _) => ListView.separated(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
@@ -1034,4 +1044,46 @@ class _SearchScreenState extends State<SearchScreen> {
                 },
               ),
       );
+}
+
+/// The way into swipe to discover, under the vibes on the All tab.
+class _DiscoverBanner extends StatelessWidget {
+  const _DiscoverBanner();
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 18, 16, 4),
+      child: Material(
+        color: c.ink,
+        borderRadius: BorderRadius.circular(20),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const DiscoverScreen())),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(18, 16, 14, 16),
+            child: Row(children: [
+              Container(
+                width: 46,
+                height: 46,
+                decoration: BoxDecoration(color: c.accent, borderRadius: BorderRadius.circular(14)),
+                child: const Icon(Icons.swipe_rounded, color: Colors.white),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('Swipe to discover', style: context.text.titleMedium?.copyWith(color: c.bg)),
+                  const SizedBox(height: 2),
+                  Text('Right to save, left to skip. We learn your style as you go.',
+                      style: context.text.bodySmall?.copyWith(color: c.bg.withValues(alpha: 0.75))),
+                ]),
+              ),
+              Icon(Icons.arrow_forward_rounded, color: c.bg),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
 }

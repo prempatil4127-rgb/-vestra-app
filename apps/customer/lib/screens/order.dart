@@ -6,22 +6,29 @@ import 'package:vestra_core/vestra_core.dart';
 import '../payment.dart';
 import '../state.dart';
 import 'account.dart';
+import 'effects.dart';
 
 const _active = ['placed', 'confirmed', 'picking', 'packed', 'out_for_delivery', 'arrived', 'trying_on'];
 
 /// Live tracking while the order is on its way, and the order's details afterwards.
 class OrderScreen extends StatelessWidget {
-  const OrderScreen({super.key, required this.id});
+  const OrderScreen({super.key, required this.id, this.celebrate = false});
   final String id;
+
+  /// Rain confetti once, right after the order is placed.
+  final bool celebrate;
 
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: const Text('Your order')),
-        body: Live<Json>(
-          every: const Duration(seconds: 4),
-          load: () async => asJson(await api('order_detail', {'p_order': id})),
-          builder: (context, o, reload) => _OrderBody(order: o, reload: reload),
-        ),
+        body: Stack(children: [
+          Live<Json>(
+            every: const Duration(seconds: 4),
+            load: () async => asJson(await api('order_detail', {'p_order': id})),
+            builder: (context, o, reload) => _OrderBody(order: o, reload: reload),
+          ),
+          if (celebrate) const Positioned.fill(child: Confetti()),
+        ]),
       );
 }
 
