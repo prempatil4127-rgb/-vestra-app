@@ -467,6 +467,22 @@ class JobScreen extends StatelessWidget {
                     ),
                   ]),
                   if (job['mode'] != 'drone') ...[const SizedBox(height: 14), _Progress(at: _stepOf(job))],
+                  if (job['collect'] != null) ...[
+                    const SizedBox(height: 14),
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.16), borderRadius: BorderRadius.circular(12)),
+                      child: Row(children: [
+                        const Icon(Icons.swap_horiz_rounded, color: Colors.white),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text('Exchange: take back the old piece, ${job['collect']}. Bring it to the store.',
+                              style: context.text.bodyMedium?.copyWith(color: Colors.white, fontWeight: FontWeight.w700)),
+                        ),
+                      ]),
+                    ),
+                  ],
                 ]),
               ),
               const SizedBox(height: 14),

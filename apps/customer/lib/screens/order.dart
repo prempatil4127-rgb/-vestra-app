@@ -143,7 +143,9 @@ class _OrderBody extends StatelessWidget {
           _InfoRow(
             icon: Icons.currency_rupee_rounded,
             title: 'Refund of ${rupees(r['amount'] as num)} ${r['status'] == 'processed' ? 'sent' : 'on its way'}',
-            body: r['status'] == 'processed'
+            body: r['to_wallet'] == true
+                ? 'It\'s back in your Vestra wallet, ready for your next order.'
+                : r['status'] == 'processed'
                 ? 'It\'s back in your account.'
                 : r['status'] == 'pending_approval'
                     ? 'We\'re checking it. Usually done within a few hours.'

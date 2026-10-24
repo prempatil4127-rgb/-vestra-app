@@ -470,7 +470,7 @@ class RefundsScreen extends StatelessWidget {
                     final r = refunds[i];
                     final c = context.colors;
                     final (label, color, note) = switch (r['status']) {
-                      'processed' => ('Sent', c.ok, 'Back in your account'),
+                      'processed' => ('Sent', c.ok, r['to_wallet'] == true ? 'Back in your Vestra wallet' : 'Back in your account'),
                       'pending_approval' => ('Being checked', c.warn, 'Usually done within a few hours'),
                       'failed' => ('Failed', c.danger, 'We\'ll retry or contact you'),
                       _ => ('On its way', c.accent, 'UPI refunds usually arrive within 2 hours'),

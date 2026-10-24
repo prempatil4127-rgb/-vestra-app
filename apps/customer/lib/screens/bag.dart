@@ -202,6 +202,7 @@ class _BagScreenState extends State<BagScreen> {
                     subtitle: Text('${rupees(app.walletBalance)} available', style: context.text.bodySmall),
                   ),
                 ),
+              if (app.walletBalance > 0) const SizedBox(height: 18),
               _Section(
                 title: 'Payment',
                 child: Column(children: [

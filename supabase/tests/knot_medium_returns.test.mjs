@@ -26,9 +26,10 @@ const reserved = async (id) => Number((await sql('select reserved from inventory
 
 let bag = 800
 // Takes an order from placed to delivered the way the store and rider apps do.
-async function deliver(order, barcodes) {
+async function deliver(order, barcodes, onAccepted) {
   const code = `B-${++bag}`
   await rider('rider_accept', { p_order: order })
+  if (onAccepted) await onAccepted()
   await staff('floor_start', { p_order: order })
   await staff('floor_pack', { p_order: order, p_scanned: barcodes, p_bag: code })
   await rider('rider_pickup', { p_order: order, p_code: code })
@@ -64,7 +65,11 @@ test('a delivered dress swaps for another size: the new one goes out free and th
   assert.equal((await dev('order_detail', { p_order: first })).status, 'return_requested')
   await fails(dev('request_exchange', { p_order: first, p_order_item: item.id, p_sku: m.id }), 'RETURN_CLOSED')
 
-  assert.equal((await deliver(swap.order_id, [m.barcode])).amount_due, 0, 'nothing to pay for the new size')
+  const told = async () => {
+    const job = (await rider('rider_jobs', {})).active.find((j) => j.order_id === swap.order_id)
+    assert.equal(job.collect, 'Satin Slip Dress, size S', 'the rider is told to bring the old piece back')
+  }
+  assert.equal((await deliver(swap.order_id, [m.barcode], told)).amount_due, 0, 'nothing to pay for the new size')
   const [ret] = await sql('select r.id, ri.id as item from returns r join return_items ri on ri.return_id = r.id where r.order_id = $1', [first])
   const got = await staff('store_receive_return', { p_return: ret.id, p_grades: [{ return_item_id: ret.item, grade: 'resell' }] })
   assert.deepEqual([got.status, got.refund], ['closed', 0])
