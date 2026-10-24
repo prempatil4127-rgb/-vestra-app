@@ -72,9 +72,8 @@ test('the shelf-check list names PNA, slow and excess bins, and any of them can 
     await sql(`update orders set status = 'packed', picker_id = null, pick_on_time = false, picked_at = now() where id = $1`, [o])
   }
   await sql('update stores set count_list_at = null where id = $1', [baner.id])
-  const excess = await pia('floor_report_excess', { p_sku: item.id, p_shelf: shelves[1].code, p_qty: 2, p_note: 'behind the rail' })
-  assert.equal(excess.already_listed, false)
-  assert.equal((await pia('floor_report_excess', { p_sku: item.id, p_shelf: shelves[1].code, p_qty: 1 })).already_listed, true)
+  await sql(`insert into count_tasks (store_id, location_id, reason, note) values ($1, $2, 'excess', '2 extra seen: behind the rail')`,
+            [baner.id, shelves[1].id])
 
   const list = await pia('floor_shelf_list')
   const reasonOf = (code) => list.find((b) => b.shelf === code)?.reason

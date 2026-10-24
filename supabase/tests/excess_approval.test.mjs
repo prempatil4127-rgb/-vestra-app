@@ -33,8 +33,13 @@ test('extra pieces wait for the manager, and approving adds them to that shelf',
   const r = await staff('floor_excess_request', { p_sku: item.id, p_shelf: shelf.code, p_qty: 2, p_note: 'in a count' })
   assert.match(r.code, /VAR/)
   assert.deepEqual(await stock(), [onHand, 0], 'nothing changes before the manager decides')
+  const [note] = await sql(`select n.title, n.data from notifications n join profiles p on p.id = n.user_id
+                            where p.phone like '%9000000002' and n.kind = 'excess_request'`)
+  assert.equal(note.data.variance_id, r.id, 'the store manager gets a push')
+  assert.match(note.title, new RegExp(shelf.code))
   await manager('store_variance_decide', { p_variance: r.id, p_action: 'approve' })
   assert.deepEqual(await stock(), [onHand + 2, 2])
+  assert.equal((await manager('store_variance', { p_variance: r.id })).can_raise_ticket, false, 'no damage ticket on a gain')
 })
 
 test('declining an excess request leaves stock as it was', async () => {
