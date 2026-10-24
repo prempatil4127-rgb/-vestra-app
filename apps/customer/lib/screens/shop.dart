@@ -549,35 +549,53 @@ void showSizeGuide(BuildContext context, bool men) {
 
 // Lists of products -----------------------------------------------------------------
 
-/// A horizontal row of products from one category, e.g. "You might also like".
-class ProductRail extends StatelessWidget {
-  const ProductRail({super.key, required this.title, required this.category, this.exclude});
-  final String title;
-  final String category;
-  final String? exclude;
+/// Suggestions for the items in [products]: "Similar products" (same category) and what shoppers buy with them
+/// (other categories). The bag shows only the second, under [togetherTitle].
+class Suggestions extends StatelessWidget {
+  const Suggestions({super.key, required this.products, this.similar = true, this.togetherTitle = 'Customers also bought', this.edge = 16});
+  final List<String> products;
+  final bool similar;
+  final String togetherTitle;
+  /// Side padding of each row; 0 inside a list that is already padded.
+  final double edge;
 
   @override
-  Widget build(BuildContext context) => Live<List<Json>>(
-        load: () async => asList(await api('browse', {'p_store': app.storeId, 'p_category': category, 'p_limit': 12})),
+  Widget build(BuildContext context) => Live<Json>(
+        key: ValueKey('${app.storeId}|${products.join(',')}'),
+        load: () async => asJson(await api('suggest', {'p_store': app.storeId, 'p_products': products})),
         wrap: (_) => const SizedBox.shrink(),
-        builder: (context, products, _) {
-          final list = products.where((p) => p['id'] != exclude && p['in_stock'] == true).toList();
-          if (list.isEmpty) return const SizedBox.shrink();
-          return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 10), child: Text(title, style: context.text.titleLarge)),
-            SizedBox(
-              height: 318,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                itemCount: list.length,
-                separatorBuilder: (_, _) => const SizedBox(width: 12),
-                itemBuilder: (context, i) => SizedBox(width: 156, child: ProductCard(product: list[i])),
-              ),
-            ),
-          ]);
-        },
+        builder: (context, s, _) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          if (similar) _Rail(title: 'Similar products', products: asList(s['similar']), edge: edge),
+          _Rail(title: togetherTitle, products: asList(s['together']), edge: edge),
+        ]),
       );
+}
+
+class _Rail extends StatelessWidget {
+  const _Rail({required this.title, required this.products, required this.edge});
+  final String title;
+  final List<Json> products;
+  final double edge;
+
+  @override
+  Widget build(BuildContext context) {
+    final list = products.where((p) => p['in_stock'] == true).toList();
+    if (list.isEmpty) return const SizedBox.shrink();
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Padding(padding: EdgeInsets.fromLTRB(edge, 0, edge, 10), child: Text(title, style: context.text.titleLarge)),
+      SizedBox(
+        height: 330,
+        child: ListView.separated(
+          scrollDirection: Axis.horizontal,
+          padding: EdgeInsets.fromLTRB(edge, 0, edge, 12),
+          itemCount: list.length,
+          separatorBuilder: (_, _) => const SizedBox(width: 12),
+          itemBuilder: (context, i) => SizedBox(width: 156, child: ProductCard(product: list[i])),
+        ),
+      ),
+      const SizedBox(height: 8),
+    ]);
+  }
 }
 
 /// Blinkit-style category page: the section's categories down the left, products on the right.

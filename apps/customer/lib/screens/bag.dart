@@ -132,6 +132,13 @@ class _BagScreenState extends State<BagScreen> {
             body: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 24), children: [
               for (final line in app.bag.values) _LineTile(line: line, quoted: lines[line.skuId]),
               const SizedBox(height: 18),
+              Suggestions(
+                products: {for (final l in app.bag.values) l.product['id'] as String}.toList(),
+                similar: false,
+                togetherTitle: 'Complete your look',
+                edge: 0,
+              ),
+              const SizedBox(height: 18),
               _Section(
                 title: 'Delivering to',
                 trailing: TextButton(onPressed: () => showAddressSheet(context), child: const Text('Change')),
