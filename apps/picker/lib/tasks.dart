@@ -595,11 +595,12 @@ class _ReceiveState extends State<_Receive> {
         if (_seal == null)
           ScanField(hint: 'Scan the seal', onScan: (v) => setState(() => _seal = v.trim()))
         else
+          // Neutral, not green: the phone can't know the seal is right; "Let the truck in" checks it.
           ListTile(
             contentPadding: EdgeInsets.zero,
-            leading: Icon(Icons.verified_rounded, color: c.ok),
-            title: const Text('Seal scanned'),
-            subtitle: Text(_seal!, style: mono(context)),
+            leading: Icon(Icons.qr_code_scanner_rounded, color: c.muted),
+            title: Text(_seal!, style: mono(context, size: 16, weight: FontWeight.w700)),
+            subtitle: const Text('Scanned. Checked when you let the truck in.'),
             trailing: TextButton(onPressed: () => setState(() => _seal = null), child: const Text('Scan again')),
           ),
         const SizedBox(height: 8),
