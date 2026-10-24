@@ -201,18 +201,52 @@ class ReceivingPage extends StatelessWidget {
   final bool manager;
 
   @override
-  Widget build(BuildContext context) => Live<(List<Json>, List<Json>)>(
-        every: const Duration(seconds: 30),
+  Widget build(BuildContext context) => Live<(List<Json>, List<Json>, List<Json>)>(
+        every: const Duration(seconds: 15),
         load: () async => (
+          asList(await api('store_inbound_radar')).map(asJson).toList(),
           asList(await api('store_pending_shipments')).map(asJson).toList(),
           asList(await api('store_stock', {'p_view': 'put_away'})).map(asJson).toList(),
         ),
         builder: (context, data, reload) {
-          final (shipments, waiting) = data;
+          final (radar, shipments, waiting) = data;
           return PageFrame(
             title: 'Receiving',
             subtitle: 'Receive brand shipments, then put each item away on a shelf',
             children: [
+              if (radar.isNotEmpty) ...[
+                const SectionLabel('Inbound trucks & live radar'),
+                const SizedBox(height: 8),
+                for (final t in radar)
+                  Card(
+                    margin: const EdgeInsets.only(bottom: 8),
+                    child: ListTile(
+                      leading: Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: context.colors.accent.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Icon(Icons.local_shipping_rounded, color: context.colors.accent),
+                      ),
+                      title: Text(
+                        "${t['truck_plate'] ?? ''} · ${t['brand'] ?? ''}",
+                        style: context.text.titleSmall,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      subtitle: Text(
+                        "Driver: ${t['driver_name'] ?? 'Driver'} · ${asList(t['items']).fold<num>(0, (n, i) => n + (i['qty_expected'] as num))} pieces",
+                        style: context.text.bodySmall,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      trailing: StatusPill(
+                        t['gating_status'] == 'arrived' ? 'At gate' : "${t['eta_minutes'] ?? 0}m away",
+                        color: t['gating_status'] == 'arrived' ? context.colors.ok : context.colors.accent,
+                      ),
+                    ),
+                  ),
+                const SizedBox(height: 12),
+              ],
               const SectionLabel('Shipments due'),
               const SizedBox(height: 8),
               if (shipments.isEmpty) Text('No shipments due. Brands\' shipments show here when they\'re sent.', style: context.text.bodySmall),
