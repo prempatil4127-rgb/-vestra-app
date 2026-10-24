@@ -210,26 +210,97 @@ class _Count extends StatefulWidget {
 
 class _CountState extends State<_Count> {
   late final Future<Json> _count = api('floor_count_start', {'p_task': widget.task['ref_id']}).then(asJson);
-  final List<Json> _extra = [];
   final Map<String, int> _n = {};
   String? _flash;
 
   Future<void> _scan(List<Json> items, String code) async {
-    var hit = [...items, ..._extra].where((i) => _matches(i, code)).firstOrNull;
-    if (hit == null) {
-      final found = await attempt(context, () async => asList(await api('store_stock', {'p_query': code})));
-      hit = found?.where((i) => _matches(i, code)).firstOrNull;
-      if (hit == null) {
-        setState(() => _flash = '$code isn\'t an item this store stocks. Keep it aside.');
-        return;
-      }
-      _extra.add(hit);
-    }
+    final hit = items.where((i) => _matches(i, code)).firstOrNull;
+    if (hit == null) return _notHere(code);
     HapticFeedback.selectionClick();
     setState(() {
-      _n[hit!['sku_id'] as String] = (_n[hit['sku_id']] ?? 0) + 1;
+      _n[hit['sku_id'] as String] = (_n[hit['sku_id']] ?? 0) + 1;
       _flash = '${_what(hit)}: ${_n[hit['sku_id']]}';
     });
+  }
+
+  /// A piece that doesn't belong on this bin isn't counted. A known item can go to the manager to add as excess here.
+  Future<void> _notHere(String code) async {
+    HapticFeedback.heavyImpact();
+    final found = await attempt(context, () async => asList(await api('store_stock', {'p_query': code})));
+    if (!mounted) return;
+    final item = found?.where((i) => _matches(i, code)).firstOrNull;
+    final home = [
+      for (final l in asList(item?['locations'] ?? []))
+        if (l['kind'] != 'packed') '${l['code']}',
+    ];
+    final c = context.colors;
+    final shelf = '${widget.task['code']}';
+    var qty = 1;
+    final ask = await showDialog<bool>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setQty) => AlertDialog(
+          icon: Icon(Icons.warning_amber_rounded, color: c.warn, size: 40),
+          title: Text(item == null ? 'Unknown barcode' : 'Not on $shelf'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(code, style: mono(context, size: 18, weight: FontWeight.w800)),
+              if (item != null) Text('${_what(item)}${home.isEmpty ? '' : '\nBelongs on ${home.join(', ')}'}', textAlign: TextAlign.center),
+              const SizedBox(height: 12),
+              Text(
+                item == null ? 'This EAN isn\'t an item this store stocks. Put the piece aside and tell your manager.' : 'This EAN doesn\'t belong in this bin, so it isn\'t counted. Ask your manager to add it here as excess, or put it aside.',
+                textAlign: TextAlign.center,
+                style: context.text.bodyMedium?.copyWith(color: c.muted),
+              ),
+              if (item != null) ...[
+                const SizedBox(height: 12),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    IconButton.outlined(
+                      onPressed: qty > 1 ? () => setQty(() => qty--) : null,
+                      icon: const Icon(Icons.remove_rounded),
+                      tooltip: 'One fewer',
+                    ),
+                    SizedBox(
+                      width: 72,
+                      child: Text(
+                        '$qty pc',
+                        textAlign: TextAlign.center,
+                        style: mono(context, size: 20, weight: FontWeight.w800),
+                      ),
+                    ),
+                    IconButton.outlined(
+                      onPressed: qty < 50 ? () => setQty(() => qty++) : null,
+                      icon: const Icon(Icons.add_rounded),
+                      tooltip: 'One more',
+                    ),
+                  ],
+                ),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Put aside')),
+            if (item != null) FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Ask manager to add')),
+          ],
+        ),
+      ),
+    );
+    if (ask != true || item == null || !mounted) return;
+    final r = await attempt(
+      context,
+      () async => asJson(
+        await api('floor_excess_request', {
+          'p_sku': item['sku_id'],
+          'p_shelf': shelf,
+          'p_qty': qty,
+          'p_note': 'Found while counting $shelf',
+        }),
+      ),
+    );
+    if (r != null && mounted) showNote(context, 'Sent to your manager as ${r['code']}. Keep the piece on $shelf.');
   }
 
   Future<void> _submit(List<Json> items) async {
@@ -239,7 +310,7 @@ class _CountState extends State<_Count> {
         await api('floor_count_submit', {
           'p_task': widget.task['ref_id'],
           'p_counts': [
-            for (final i in [...items, ..._extra]) {'sku_id': i['sku_id'], 'qty': _n[i['sku_id']] ?? 0},
+            for (final i in items) {'sku_id': i['sku_id'], 'qty': _n[i['sku_id']] ?? 0},
           ],
         }),
       ),
@@ -361,7 +432,7 @@ class _CountState extends State<_Count> {
           ScanField(hint: 'Scan each piece', onScan: (code) => _scan(items, code)),
           if (_flash != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(_flash!)),
           const SizedBox(height: 12),
-          for (final i in [...items, ..._extra])
+          for (final i in items)
             Builder(
               builder: (context) {
                 final want = ((i['expected'] as num?) ?? 0).toInt();

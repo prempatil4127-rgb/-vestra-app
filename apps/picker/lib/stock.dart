@@ -10,7 +10,7 @@ import 'tasks.dart' show EanTag;
 
 // Shelves & stock (and the Inventory mode): scan an item or a shelf to see where every piece is, then move pieces,
 // mark damaged ones or report extra pieces the system doesn't expect. Damage goes to the store manager to approve;
-// extra pieces put the bin on the shelf-check list, so stock only changes through an approved count.
+// extra pieces too, and approving adds them to stock on that shelf.
 
 /// Inventory mode: pick what you found, then scan it.
 class InventoryHub extends StatefulWidget {
@@ -187,7 +187,7 @@ class _StockTabState extends State<StockTab> {
             ListTile(
               leading: Icon(Icons.add_box_rounded, color: c.drone),
               title: const Text('Report extra here'),
-              subtitle: const Text('The bin gets counted'),
+              subtitle: const Text('Your manager approves it'),
               onTap: () => Navigator.pop(context, 'extra'),
             ),
             const SizedBox(height: 8),
@@ -210,7 +210,7 @@ class _StockTabState extends State<StockTab> {
     final done = await attempt(
       context,
       () async => asJson(
-        await api(damaged ? 'store_damage_report' : 'floor_report_excess', {
+        await api(damaged ? 'store_damage_report' : 'floor_excess_request', {
           'p_sku': item['sku_id'],
           'p_shelf': r.$1,
           'p_qty': r.$2,
@@ -223,9 +223,7 @@ class _StockTabState extends State<StockTab> {
       context,
       damaged
           ? '${r.$2} damaged reported as ${done['code']}. Your manager approves it.'
-          : done['already_listed'] == true
-          ? '${r.$1} is already on the shelf-check list.'
-          : '${r.$1} is on the shelf-check list to be counted.',
+          : '${r.$2} extra on ${r.$1} sent to your manager as ${done['code']}.',
     );
     _search(_query!);
   }
@@ -236,7 +234,7 @@ class _StockTabState extends State<StockTab> {
     final prompt = switch (widget.job) {
       'shelf' => (Icons.shelves, inventoryHue, 'Scan a shelf', 'Scan the shelf label to see every piece on it.'),
       'damaged' => (Icons.broken_image_rounded, c.danger, 'Scan the damaged piece', 'Then say how many, and your manager approves.'),
-      'extra' => (Icons.add_box_rounded, c.drone, 'Scan the extra piece', "Then say which shelf it's on. That bin gets counted."),
+      'extra' => (Icons.add_box_rounded, c.drone, 'Scan the extra piece', "Then say which shelf it's on. Your manager approves adding it."),
       _ => null,
     };
     final children = [

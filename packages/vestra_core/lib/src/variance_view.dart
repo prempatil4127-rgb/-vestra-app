@@ -18,6 +18,7 @@ const varianceSources = {
   'receiving_damage': 'Damaged at receiving',
   'return_write_off': 'Return written off',
   'missing_at_pick': 'Missing at pick',
+  'shelf_excess': 'Extra on shelf',
 };
 
 const varianceStatuses = {
