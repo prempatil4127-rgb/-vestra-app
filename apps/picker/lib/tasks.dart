@@ -491,10 +491,98 @@ class _Receive extends StatefulWidget {
 }
 
 class _ReceiveState extends State<_Receive> {
-  late final Future<Json?> _ship = api('store_pending_shipments')
-      .then((r) => asList(r).where((s) => s['id'] == widget.task['ref_id']).firstOrNull);
+  late Future<(Json?, Json?)> _ship = _load();
   final Map<String, int> _got = {}, _bad = {};
-  String? _flash;
+  final _code = TextEditingController();
+  String? _flash, _seal;
+
+  @override
+  void dispose() {
+    _code.dispose();
+    super.dispose();
+  }
+
+  /// The shipment to count; or, for a truck not let in yet, the truck at the gate (it's counted once it's in).
+  Future<(Json?, Json?)> _load() async {
+    final s = asList(await api('store_pending_shipments')).where((s) => s['id'] == widget.task['ref_id']).firstOrNull;
+    if (s != null) return (s, null);
+    return (null, asList(await api('store_inbound_radar')).where((t) => t['id'] == widget.task['ref_id']).firstOrNull);
+  }
+
+  Future<void> _gateIn() async {
+    final r = await attempt(
+      context,
+      () => api('picker_gate_in_truck', {'p_shipment': widget.task['ref_id'], 'p_gating_code': _code.text.trim(), 'p_seal_barcode': _seal}),
+    );
+    if (r == null || !mounted) return;
+    HapticFeedback.mediumImpact();
+    showNote(context, 'Truck let in. Now count the pieces as you unpack.');
+    setState(() => _ship = _load());
+  }
+
+  /// A sealed truck: the driver's gate code and an unbroken seal, scanned from the lock, let it in.
+  Widget _gate(Json t) {
+    final c = context.colors;
+    final here = t['gating_status'] == 'arrived';
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(18)),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(Icons.local_shipping_rounded, color: c.drone, size: 28),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text('${t['truck_plate']}', style: mono(context, size: 20, weight: FontWeight.w800)),
+                  ),
+                  StatusPill(here ? 'At the gate' : '${t['eta_minutes'] ?? '?'} min away', color: here ? c.ok : c.accent),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Text(
+                '${t['brand']} · ${asList(t['items']).fold<num>(0, (n, i) => n + (i['qty_expected'] as num))} pieces · '
+                'driver ${t['driver_name']}',
+                style: context.text.bodyMedium?.copyWith(color: c.muted),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 18),
+        Text('1. Ask the driver for the gate code', style: context.text.titleSmall),
+        const SizedBox(height: 8),
+        TextField(
+          controller: _code,
+          keyboardType: TextInputType.number,
+          maxLength: 6,
+          style: mono(context, size: 24, weight: FontWeight.w800),
+          decoration: const InputDecoration(hintText: '6-digit code', counterText: ''),
+          onChanged: (_) => setState(() {}),
+        ),
+        const SizedBox(height: 14),
+        Text('2. Scan the seal on the truck\'s lock', style: context.text.titleSmall),
+        const SizedBox(height: 8),
+        if (_seal == null)
+          ScanField(hint: 'Scan the seal', onScan: (v) => setState(() => _seal = v.trim()))
+        else
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: Icon(Icons.verified_rounded, color: c.ok),
+            title: const Text('Seal scanned'),
+            subtitle: Text(_seal!, style: mono(context)),
+            trailing: TextButton(onPressed: () => setState(() => _seal = null), child: const Text('Scan again')),
+          ),
+        const SizedBox(height: 8),
+        Text('If the seal is broken, don\'t let the truck in. Call your manager.', style: context.text.bodySmall),
+        const SizedBox(height: 14),
+        BusyButton(onPressed: _code.text.trim().length == 6 && _seal != null ? _gateIn : null, child: const Text('Let the truck in')),
+      ],
+    );
+  }
 
   void _scan(List<Json> items, String code) {
     final i = items.where((i) => _matches(i, code)).firstOrNull;
@@ -526,11 +614,13 @@ class _ReceiveState extends State<_Receive> {
   }
 
   @override
-  Widget build(BuildContext context) => FutureBuilder<Json?>(
+  Widget build(BuildContext context) => FutureBuilder<(Json?, Json?)>(
     future: _ship,
     builder: (context, snap) {
       if (snap.connectionState != ConnectionState.done) return const Loader();
-      final s = snap.data;
+      if (snap.hasError) return Text('${snap.error}');
+      final (s, truck) = snap.data!;
+      if (s == null && truck != null) return _gate(truck);
       if (s == null) return const MessagePanel(icon: Icons.check_circle_outline_rounded, title: 'Already received', body: '');
       final items = asList(s['items']);
       final c = context.colors;
@@ -562,7 +652,11 @@ class _ReceiveState extends State<_Receive> {
               ),
             ),
           const SizedBox(height: 10),
-          BusyButton(onPressed: () => _take(items), child: const Text('Take in the shipment')),
+          BusyButton(
+            // Nothing counted means nothing to take in.
+            onPressed: items.every((i) => (_got[i['sku_id']] ?? 0) == 0) ? null : () => _take(items),
+            child: const Text('Take in the shipment'),
+          ),
         ],
       );
     },
