@@ -371,9 +371,9 @@ class _SearchFieldState extends State<_SearchField> {
                     child: ClipRect(
                       child: AnimatedSwitcher(
                         duration: const Duration(milliseconds: 350),
-                        // The new word rises from below while the old one leaves upwards.
+                        // The new word rises from below while the old one leaves upwards, a full line apart so they never overlap.
                         transitionBuilder: (child, a) => SlideTransition(
-                          position: Tween(begin: Offset(0, child.key == ValueKey(_i) ? 0.8 : -0.8), end: Offset.zero).animate(a),
+                          position: Tween(begin: Offset(0, child.key == ValueKey(_i) ? 1.0 : -1.0), end: Offset.zero).animate(a),
                           child: FadeTransition(opacity: a, child: child),
                         ),
                         layoutBuilder: (current, previous) =>
@@ -631,7 +631,8 @@ class _CouponStrip extends StatelessWidget {
               final cp = app.coupons[i];
               final on = app.coupon == cp['code'];
               return SizedBox(
-                width: 290,
+                // Nearly the full width, so the offer's title fits, with the next card peeking in.
+                width: MediaQuery.sizeOf(context).width - 48,
                 child: CouponTile(
                   coupon: cp,
                   action: on ? 'Applied' : 'Apply',

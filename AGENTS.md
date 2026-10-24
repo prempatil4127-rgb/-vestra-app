@@ -45,7 +45,9 @@ folders, and which migration numbers you're taking. Remove your line when your w
 
 - `npm run dev:api` runs the API on `localhost:54321` (sign-in code `123456`) and the built web apps on ports 3001
   (customer), 3002 (partner), 3003 (console), 3004 (store) and 3005 (picker). Only one copy can run.
-- Its database lives in memory and resets when it restarts. Don't stop or restart it while the other AI is
+- Its database is saved in `supabase/local/.data` (in the folder it runs from) and survives restarts. A new migration
+  isn't in that saved data: apply it, or restart with `--reset` for fresh seed data. `npm run demo` is a fresh reset
+  with the Baner rider kept online, for showing the app. Don't stop, restart or reset it while the other AI is
   testing: say so in `WORKING.md` first.
 - The tests (`npm run test:db`) use their own database, so they're always safe to run.
 - The web apps are served from `apps/*/build/web`. After changing an app, run `flutter build web` in it.

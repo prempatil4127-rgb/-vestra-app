@@ -115,15 +115,20 @@ class ProductCard extends StatelessWidget {
                 padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   if (app.address != null)
-                    Container(
-                      padding: const EdgeInsets.fromLTRB(3, 1, 6, 1),
-                      decoration: BoxDecoration(color: c.ok.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(6)),
-                      child: Row(mainAxisSize: MainAxisSize.min, children: [
-                        Icon(Icons.bolt_rounded, size: 13, color: c.ok),
-                        Text('${app.address!['eta_min']} MINS',
-                            style: context.text.labelSmall?.copyWith(color: c.ok, fontSize: 10, letterSpacing: 0.4)),
-                      ]),
-                    ),
+                    // Only Express items come in the quick time; the rest take the store's catalogue time.
+                    Builder(builder: (context) {
+                      final express = p['is_express'] == true;
+                      final tone = express ? c.ok : c.muted;
+                      return Container(
+                        padding: const EdgeInsets.fromLTRB(3, 1, 6, 1),
+                        decoration: BoxDecoration(color: tone.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(6)),
+                        child: Row(mainAxisSize: MainAxisSize.min, children: [
+                          Icon(express ? Icons.bolt_rounded : Icons.schedule_rounded, size: 13, color: tone),
+                          Text('${app.address![express ? 'eta_min' : 'catalog_eta_min'] ?? app.address!['eta_min']} MINS',
+                              style: context.text.labelSmall?.copyWith(color: tone, fontSize: 10, letterSpacing: 0.4)),
+                        ]),
+                      );
+                    }),
                   const SizedBox(height: 2),
                   Text(p['title'] as String,
                       maxLines: 2, overflow: TextOverflow.ellipsis, style: context.text.titleSmall?.copyWith(height: 1.2)),
