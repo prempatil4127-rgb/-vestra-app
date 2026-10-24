@@ -3,6 +3,7 @@ import 'package:vestra_core/vestra_core.dart';
 
 import '../state.dart';
 import 'bag.dart';
+import 'reviews.dart';
 import 'shop.dart';
 
 class ProductScreen extends StatelessWidget {
@@ -71,6 +72,21 @@ class _ProductBodyState extends State<_ProductBody> {
             Text(p['brand'] as String, style: context.text.titleSmall?.copyWith(color: c.accent)),
             const SizedBox(height: 2),
             Text(p['title'] as String, style: context.text.headlineSmall),
+            if (p['rating'] case final Json r) ...[
+              const SizedBox(height: 6),
+              Row(children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  decoration: BoxDecoration(color: c.ok, borderRadius: BorderRadius.circular(8)),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    Text('${r['avg']}', style: mono(context, size: 13, weight: FontWeight.w800, color: Colors.white)),
+                    const Icon(Icons.star_rounded, size: 14, color: Colors.white),
+                  ]),
+                ),
+                const SizedBox(width: 8),
+                Text('${r['count']} review${r['count'] == 1 ? '' : 's'}', style: context.text.bodySmall),
+              ]),
+            ],
             const SizedBox(height: 10),
             Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 8, children: [
               Text(rupees(price), style: mono(context, size: 22, weight: FontWeight.w800)),
@@ -140,6 +156,7 @@ class _ProductBodyState extends State<_ProductBody> {
             const SizedBox(height: 24),
           ]),
         ),
+        ProductReviews(product: p['id'] as String),
         Suggestions(products: [p['id'] as String]),
       ]),
       bottomNavigationBar: SafeArea(

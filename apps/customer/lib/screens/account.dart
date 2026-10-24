@@ -6,6 +6,7 @@ import 'address.dart';
 import 'order.dart';
 import 'orders.dart';
 import 'product.dart';
+import 'wallet.dart';
 import 'wishlist.dart';
 
 class AccountScreen extends StatelessWidget {
@@ -26,6 +27,13 @@ class AccountScreen extends StatelessWidget {
               const SizedBox(height: 20),
               Card(
                 child: Column(children: [
+                  _Link(
+                    icon: Icons.account_balance_wallet_outlined,
+                    label: 'Vestra wallet',
+                    detail: app.walletBalance > 0 ? rupees(app.walletBalance) : null,
+                    page: const WalletScreen(),
+                  ),
+                  _Link(icon: Icons.people_alt_outlined, label: 'Invite friends', page: const ReferScreen()),
                   _Link(icon: Icons.favorite_border_rounded, label: 'Wishlist', page: const WishlistScreen()),
                   _Link(icon: Icons.receipt_long_outlined, label: 'Your orders', page: const OrdersScreen()),
                   _Link(icon: Icons.report_problem_outlined, label: 'Complaints & help', page: const HelpScreen()),
@@ -33,6 +41,18 @@ class AccountScreen extends StatelessWidget {
                   _Link(icon: Icons.location_on_outlined, label: 'Saved addresses', onTap: () => showAddressSheet(context)),
                   _Link(icon: Icons.notifications_none_rounded, label: 'Notifications', page: const NotificationsScreen()),
                 ]),
+              ),
+              const SizedBox(height: 20),
+              const SectionLabel('Appearance'),
+              const SizedBox(height: 8),
+              SegmentedButton<String>(
+                segments: const [
+                  ButtonSegment(value: 'system', label: Text('Phone'), icon: Icon(Icons.brightness_auto_rounded)),
+                  ButtonSegment(value: 'light', label: Text('Light'), icon: Icon(Icons.light_mode_rounded)),
+                  ButtonSegment(value: 'dark', label: Text('Dark'), icon: Icon(Icons.dark_mode_rounded)),
+                ],
+                selected: {app.appearance},
+                onSelectionChanged: (v) => attempt(context, () => app.setAppearance(v.first)),
               ),
               const SizedBox(height: 20),
               BusyButton(
@@ -51,9 +71,12 @@ class AccountScreen extends StatelessWidget {
 }
 
 class _Link extends StatelessWidget {
-  const _Link({required this.icon, required this.label, this.page, this.onTap});
+  const _Link({required this.icon, required this.label, this.page, this.onTap, this.detail});
   final IconData icon;
   final String label;
+
+  /// Shown before the arrow, e.g. the wallet balance.
+  final String? detail;
   final Widget? page;
   final VoidCallback? onTap;
 
@@ -61,7 +84,10 @@ class _Link extends StatelessWidget {
   Widget build(BuildContext context) => ListTile(
         leading: Icon(icon),
         title: Text(label, style: context.text.titleSmall),
-        trailing: const Icon(Icons.chevron_right_rounded),
+        trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+          if (detail != null) Text(detail!, style: mono(context, weight: FontWeight.w700, color: context.colors.ok)),
+          const Icon(Icons.chevron_right_rounded),
+        ]),
         onTap: onTap ?? () => Navigator.push(context, MaterialPageRoute(builder: (_) => page!)),
       );
 }
@@ -91,11 +117,13 @@ class NotificationsScreen extends StatelessWidget {
                       title: Text(n['title'] as String, style: context.text.titleSmall),
                       subtitle: Text('${n['body']}\n${dayAndTime(n['created_at'])}'),
                       isThreeLine: true,
-                      // Stock and price alerts open the item.
+                      // Stock and price alerts open the item; gift cards and friend rewards open the wallet.
                       onTap: n['data']?['product'] is String
                           ? () => Navigator.push(
                               context, MaterialPageRoute(builder: (_) => ProductScreen(id: n['data']['product'] as String)))
-                          : null,
+                          : '${n['kind']}'.startsWith('gift_card') || n['kind'] == 'referral_reward'
+                              ? () => Navigator.push(context, MaterialPageRoute(builder: (_) => const WalletScreen()))
+                              : null,
                     );
                   },
                 ),

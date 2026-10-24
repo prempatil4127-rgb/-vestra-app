@@ -19,8 +19,20 @@ begin
     perform _fail('NOTHING_TO_PAY', 'This order doesn''t need a payment.');
   end if;
   perform register_payment_order(o.id, 'dev_order_' || o.id, 'order');
-  perform confirm_payment('dev_order_' || o.id, 'dev_pay_' || gen_random_uuid(), 'upi', o.total);
+  perform confirm_payment('dev_order_' || o.id, 'dev_pay_' || gen_random_uuid(), 'upi', o.total - _wallet_paid(o.id));
   return order_detail(o.id);
+end $$;
+
+-- Pretends Razorpay captured the payment for a gift card the signed-in shopper is buying.
+create function public.dev_pay_gift_card(p_card uuid) returns jsonb
+language plpgsql security definer set search_path = public, extensions as $$
+declare g jsonb;
+begin
+  perform _dev_only();
+  g := begin_gift_card_payment(p_card);
+  perform register_gift_card_payment(p_card, 'dev_gift_' || p_card);
+  perform confirm_payment('dev_gift_' || p_card, 'dev_pay_' || gen_random_uuid(), 'upi', (g ->> 'amount')::bigint);
+  return my_gift_cards();
 end $$;
 
 -- Pretends the customer paid the rider's UPI QR code.
