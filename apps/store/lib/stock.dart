@@ -334,16 +334,35 @@ class _ReceiveScreenState extends State<_ReceiveScreen> {
             ]),
           ),
         const SizedBox(height: 8),
-        TextButton(
-          onPressed: () => setState(() {
-            for (final i in _items) {
-              _got[i['sku_id'] as String] = (i['qty_expected'] as num).toInt();
-            }
-          }),
-          child: const Text('Everything arrived as expected'),
+        // A button that fills every count with what was expected, for a shipment checked in full.
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            icon: const Icon(Icons.done_all_rounded, size: 18),
+            onPressed: () => setState(() {
+              for (final i in _items) {
+                _got[i['sku_id'] as String] = (i['qty_expected'] as num).toInt();
+              }
+            }),
+            label: const Text('Fill in every expected count'),
+          ),
         ),
+        Builder(builder: (context) {
+          final want = _items.fold<int>(0, (n, i) => n + (i['qty_expected'] as num).toInt());
+          final got = _items.fold<int>(0, (n, i) => n + (_got[i['sku_id']] ?? 0));
+          final (text, colour) = got == want
+              ? ('All $want pieces counted.', c.ok)
+              : got < want
+                  ? ('${want - got} short of $want expected. Receive only what you counted.', c.warn)
+                  : ('${got - want} more than the $want expected.', c.warn);
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(text, style: context.text.bodyMedium?.copyWith(color: colour, fontWeight: FontWeight.w600)),
+          );
+        }),
         BusyButton(
-          onPressed: () async {
+          // Nothing counted means nothing to receive: no one-tap way to close a shipment with no stock.
+          onPressed: _items.every((i) => (_got[i['sku_id']] ?? 0) == 0) ? null : () async {
             final r = asJson(await api('store_receive_shipment', {
               'p_shipment': widget.shipment['id'],
               'p_items': [for (final i in _items) {'sku_id': i['sku_id'], 'received': _got[i['sku_id']], 'damaged': _damaged[i['sku_id']] ?? 0}],
@@ -352,7 +371,7 @@ class _ReceiveScreenState extends State<_ReceiveScreen> {
             showNote(context, '${r['received']} pieces received. Put them away next.');
             Navigator.pop(context);
           },
-          child: const Text('Receive'),
+          child: Text('Receive ${_items.fold<int>(0, (n, i) => n + (_got[i['sku_id']] ?? 0))} pieces'),
         ),
       ]),
     );
