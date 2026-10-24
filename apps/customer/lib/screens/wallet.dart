@@ -57,7 +57,7 @@ class WalletScreen extends StatelessWidget {
                   child: ListTile(
                     leading: Icon(Icons.people_alt_rounded, color: c.accent),
                     title: Text('Invite friends, earn ${rupees(10000)} each', style: context.text.titleSmall),
-                    subtitle: const Text('When their first order arrives, you both get wallet money.'),
+                    subtitle: const Text('When they keep their first order, you both get wallet money.'),
                     trailing: const Icon(Icons.chevron_right_rounded),
                     onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ReferScreen())),
                   ),
@@ -310,7 +310,7 @@ class ReferScreen extends StatelessWidget {
                   const SizedBox(height: 8),
                   Text('Give $reward, get $reward', style: context.text.headlineSmall?.copyWith(color: c.bg)),
                   const SizedBox(height: 4),
-                  Text('Your friend gets $reward and so do you, once their first order arrives.',
+                  Text('Your friend gets $reward and so do you, once they keep their first order.',
                       textAlign: TextAlign.center, style: context.text.bodyMedium?.copyWith(color: c.bg.withValues(alpha: 0.75))),
                   const SizedBox(height: 16),
                   Material(
@@ -345,7 +345,7 @@ class ReferScreen extends StatelessWidget {
               for (final (n, t) in [
                 (1, 'Share your code with a friend.'),
                 (2, 'They enter it before their first order.'),
-                (3, 'When it arrives, you both get $reward in your wallets.'),
+                (3, 'Once they keep it (24 hours after delivery), you both get $reward in your wallets.'),
               ])
                 ListTile(
                   contentPadding: EdgeInsets.zero,
@@ -364,7 +364,7 @@ class ReferScreen extends StatelessWidget {
                     await attempt(context, () async {
                       await api('use_referral_code', {'p_code': code});
                       await reload();
-                      if (context.mounted) showNote(context, 'Done! You both get $reward when your first order arrives.');
+                      if (context.mounted) showNote(context, 'Done! You both get $reward once you keep your first order.');
                     });
                   },
                 ),

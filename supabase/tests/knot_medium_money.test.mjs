@@ -63,7 +63,28 @@ test('a friend\'s code works once, before the first order, and never your own', 
   assert.equal((await asha('my_referral', {})).joined, 1)
 })
 
-test('the wallet pays first, the rider collects only the rest, and the first delivery rewards both friends', async () => {
+const job = async (o) => (await rider('rider_jobs', {})).active.find((j) => j.order_id === o)
+const deliverAtDoor = async (o, bag, returned = []) => {
+  await rider('rider_accept', { p_order: o })
+  await staff('floor_start', { p_order: o })
+  await staff('floor_pack', { p_order: o, p_scanned: [item.barcode], p_bag: bag })
+  await rider('rider_pickup', { p_order: o, p_code: bag })
+  await rider('rider_arrived', { p_order: o, ...DROP })
+  if (returned.length) await rider('rider_start_tryon', { p_order: o })
+  return rider('rider_finalize', { p_order: o, p_returned: returned })
+}
+const complete = async (o) => {
+  const [{ otp }] = await sql('select otp from deliveries where order_id = $1', [o])
+  assert.equal((await rider('rider_complete', { p_order: o, p_otp: otp })).ok, true)
+  await rider('rider_back_at_store', STORE)
+}
+// The hourly job that closes the return window, run as if 25 hours had passed.
+const windowCloses = async (o) => {
+  await sql(`update orders set delivered_at = now() - interval '25 hours' where id = $1`, [o])
+  await sql('select complete_old_orders()')
+}
+
+test('the wallet pays first, the rider collects only the rest, and the kept first order rewards both friends', async () => {
   await rider('rider_set_online', { p_online: true, ...STORE })
   await staff('floor_shift', { p_action: 'online' })
   const address = await bela('save_address', { p: { lat: 18.562, lng: 73.79, flat: '4B' } })
@@ -74,22 +95,48 @@ test('the wallet pays first, the rider collects only the rest, and the first del
   assert.equal((await bela('order_detail', { p_order: placed.order_id })).amount_due, placed.total - 20000)
 
   const o = placed.order_id
-  await rider('rider_accept', { p_order: o })
-  await staff('floor_start', { p_order: o })
-  await staff('floor_pack', { p_order: o, p_scanned: [item.barcode], p_bag: 'B-701' })
-  await rider('rider_pickup', { p_order: o, p_code: 'B-701' })
-  await rider('rider_arrived', { p_order: o, ...DROP })
-  assert.equal((await rider('rider_finalize', { p_order: o, p_returned: [] })).amount_due, placed.total - 20000)
+  assert.equal((await deliverAtDoor(o, 'B-701')).amount_due, placed.total - 20000)
+  assert.equal((await job(o)).amount_due, placed.total - 20000, 'the rider app asks for what is left, not the full bill')
   const [due] = await sql(`select amount from payments where order_id = $1 and purpose = 'at_door'`, [o])
   assert.equal(Number(due.amount), placed.total - 20000)
   await rider('dev_pay_door', { p_order: o })
-  const [{ otp }] = await sql('select otp from deliveries where order_id = $1', [o])
-  assert.equal((await rider('rider_complete', { p_order: o, p_otp: otp })).ok, true)
-  await rider('rider_back_at_store', STORE)
+  await complete(o)
 
+  assert.equal(await balance(asha), 0, 'no reward at the door: the order could still come back')
+  await windowCloses(o)
   assert.equal(await balance(asha), 10000, 'Asha earns for inviting')
   assert.equal(await balance(bela), 10000, 'Bela earns for joining')
   assert.equal((await notes(ashaId, 'referral_reward')).length, 1)
+})
+
+test('a door order the wallet fully paid has nothing to collect', async () => {
+  const elanId = await user('919811100704')
+  const elan = as(elanId)
+  const address = await elan('save_address', { p: { lat: 18.562, lng: 73.79, flat: '3A' } })
+  await sql(`select _wallet_add($1, 100000, 'ops', 'Test credit')`, [elanId])
+  const placed = await order(elan, address, 'pay_at_door', true)
+  assert.equal(placed.to_pay, 0)
+  assert.equal((await deliverAtDoor(placed.order_id, 'B-702')).amount_due, 0)
+  assert.equal((await job(placed.order_id)).amount_due, 0)
+  await complete(placed.order_id)
+})
+
+test('a friend who sends their whole first order back earns nothing for either of you', async () => {
+  const finnId = await user('919811100705')
+  const finn = as(finnId)
+  await finn('use_referral_code', { p_code: (await asha('my_referral', {})).code })
+  const address = await finn('save_address', { p: { lat: 18.562, lng: 73.79, flat: '1F' } })
+  const placed = await finn('place_order', { p_address: address.id, p_mode: 'rider', p_try_at_door: true,
+    p_payment: 'pay_at_door', p_items: [{ sku_id: item.id, qty: 1 }] })
+  const [line] = await sql('select id from order_items where order_id = $1', [placed.order_id])
+  const bill = await deliverAtDoor(placed.order_id, 'B-703', [{ order_item_id: line.id, qty: 1 }])
+  assert.equal(bill.amount_due > 0, true, 'only the delivery fee is left')
+  await rider('dev_pay_door', { p_order: placed.order_id })
+  await complete(placed.order_id)
+  await windowCloses(placed.order_id)
+  assert.equal(await balance(finn), 0)
+  assert.equal(await balance(asha), 10000, 'still only the reward for Bela')
+  assert.equal((await finn('my_referral', {})).used_code, true, 'the referral waits for an order Finn keeps')
 })
 
 test('cancelling a pay-at-door order gives the wallet money back', async () => {
@@ -101,6 +148,8 @@ test('cancelling a pay-at-door order gives the wallet money back', async () => {
   assert.equal(await balance(bela), 10000)
   const refunds = await sql('select amount, status from refunds where order_id = $1', [placed.order_id])
   assert.deepEqual(refunds.map((r) => [Number(r.amount), r.status]), [[10000, 'processed']], 'no card refund: nothing else was paid')
+  assert.equal((await bela('order_detail', { p_order: placed.order_id })).refunds[0].to_wallet, true)
+  assert.equal((await bela('my_refunds', {})).find((r) => r.order_id === placed.order_id).to_wallet, true)
 })
 
 test('online: a covered order is paid at once; otherwise Razorpay charges the rest and a cancel splits the refund', async () => {

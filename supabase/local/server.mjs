@@ -216,6 +216,7 @@ if (!hasPickers) console.log('Picker assignment is off: this saved data predates
 setInterval(async () => {
   try {
     await rpc(db, { role: 'service_role' }, 'redispatch_all')
+    await rpc(db, { role: 'service_role' }, 'complete_old_orders') // hourly in production (cron)
     if (hasSla) await rpc(db, { role: 'service_role' }, 'sla_check')
     if (hasRiderOps) await rpc(db, { role: 'service_role' }, 'rider_settle')
     if (hasLoad) await rpc(db, { role: 'service_role' }, 'store_load_check')
