@@ -3,6 +3,8 @@ import 'package:vestra_core/vestra_core.dart';
 
 import '../state.dart';
 import 'address.dart';
+import 'brands.dart';
+import 'collections.dart';
 import 'order.dart';
 import 'orders.dart';
 import 'product.dart';
@@ -35,11 +37,14 @@ class AccountScreen extends StatelessWidget {
                   ),
                   _Link(icon: Icons.people_alt_outlined, label: 'Invite friends', page: const ReferScreen()),
                   _Link(icon: Icons.favorite_border_rounded, label: 'Wishlist', page: const WishlistScreen()),
+                  _Link(icon: Icons.collections_bookmark_outlined, label: 'Collections', page: const CollectionsScreen()),
+                  _Link(icon: Icons.storefront_outlined, label: 'All brands', page: const BrandsScreen()),
                   _Link(icon: Icons.receipt_long_outlined, label: 'Your orders', page: const OrdersScreen()),
                   _Link(icon: Icons.report_problem_outlined, label: 'Complaints & help', page: const HelpScreen()),
                   _Link(icon: Icons.currency_rupee_rounded, label: 'Refunds', page: const RefundsScreen()),
                   _Link(icon: Icons.location_on_outlined, label: 'Saved addresses', onTap: () => showAddressSheet(context)),
                   _Link(icon: Icons.notifications_none_rounded, label: 'Notifications', page: const NotificationsScreen()),
+                  _Link(icon: Icons.tune_rounded, label: 'Notification settings', page: const AlertSettingsScreen()),
                   _Link(
                     icon: Icons.no_photography_outlined,
                     label: 'Delete my try-on photos',
@@ -503,6 +508,47 @@ class RefundsScreen extends StatelessWidget {
                     );
                   },
                 ),
+        ),
+      );
+}
+
+/// Which alerts the shopper gets. Order, payment and refund messages always go out.
+class AlertSettingsScreen extends StatelessWidget {
+  const AlertSettingsScreen({super.key});
+
+  static const _alerts = [
+    ('price_drop', Icons.trending_down_rounded, 'Price drops', 'When something in your wishlist gets cheaper.'),
+    ('back_in_stock', Icons.inventory_2_outlined, 'Back in stock', 'When a size you asked for is back.'),
+    ('tryon_ready', Icons.auto_awesome_outlined, 'AI try-on ready', 'When your try-on picture is done.'),
+    ('referral_reward', Icons.card_giftcard_rounded, 'Rewards', 'When you earn wallet money for inviting a friend.'),
+  ];
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: const Text('Notification settings')),
+        body: ListenableBuilder(
+          listenable: app,
+          builder: (context, _) => ListView(padding: const EdgeInsets.all(16), children: [
+            Card(
+              child: Column(children: [
+                SwitchListTile(
+                  value: true,
+                  onChanged: null,
+                  secondary: const Icon(Icons.local_shipping_outlined),
+                  title: Text('Orders and payments', style: context.text.titleSmall),
+                  subtitle: const Text('Always on, so you know where your order and money are.'),
+                ),
+                for (final (kind, icon, title, body) in _alerts)
+                  SwitchListTile(
+                    value: !app.mutedAlerts.contains(kind),
+                    onChanged: (on) => attempt(context, () => app.setAlert(kind, on)),
+                    secondary: Icon(icon),
+                    title: Text(title, style: context.text.titleSmall),
+                    subtitle: Text(body),
+                  ),
+              ]),
+            ),
+          ]),
         ),
       );
 }

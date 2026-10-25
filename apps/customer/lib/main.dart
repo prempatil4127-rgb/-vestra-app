@@ -60,10 +60,37 @@ class _Ready extends StatelessWidget {
         builder: (context, _, _) => ListenableBuilder(
           listenable: app,
           builder: (context, _) {
+            if (app.settings['maintenance'] == true) return const _Maintenance();
+            if (app.build > 0 && app.build < ((app.settings['min_app_build'] as num?) ?? 0)) {
+              return const Scaffold(
+                body: MessagePanel(
+                  icon: Icons.system_update_rounded,
+                  title: 'Please update Vestra',
+                  body: 'This version is too old. Update the app from the Play Store or App Store to keep shopping.',
+                ),
+              );
+            }
             if ((app.me?['full_name'] as String?)?.isNotEmpty != true) return const ProfileSetup();
+            if (app.me?['shop_for'] == null) return const StyleQuiz();
             if (app.addresses.isEmpty) return const AddressPicker(first: true);
             return const HomeScreen();
           },
+        ),
+      );
+}
+
+/// Ops switched on maintenance in Console > Settings. Try again reloads the settings.
+class _Maintenance extends StatelessWidget {
+  const _Maintenance();
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        body: MessagePanel(
+          icon: Icons.construction_rounded,
+          title: 'Back soon',
+          body: app.settings['maintenance_message'] as String? ?? "We're making Vestra better. Back in a few minutes.",
+          action: 'Try again',
+          onAction: () => attempt(context, app.load),
         ),
       );
 }
