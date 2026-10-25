@@ -128,6 +128,7 @@ test('a friend who sends their whole first order back earns nothing for either o
   const address = await finn('save_address', { p: { lat: 18.562, lng: 73.79, flat: '1F' } })
   const placed = await finn('place_order', { p_address: address.id, p_mode: 'rider', p_try_at_door: true,
     p_payment: 'pay_at_door', p_items: [{ sku_id: item.id, qty: 1 }] })
+  await finn('dev_pay', { p_order: placed.order_id })
   const [line] = await sql('select id from order_items where order_id = $1', [placed.order_id])
   const bill = await deliverAtDoor(placed.order_id, 'B-703', [{ order_item_id: line.id, qty: 1 }])
   assert.equal(bill.amount_due > 0, true, 'only the delivery fee is left')

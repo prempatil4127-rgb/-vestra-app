@@ -1733,6 +1733,7 @@ const _settingHelp = {
   'drone_enabled': 'Turn drone delivery on or off everywhere',
   'drone_fee': 'Drone delivery fee in paise',
   'try_at_door_wait_min': 'Minutes a rider waits for try-on',
+  'try_at_door_fee': 'Try-at-the-door fee in paise, paid online with every try-on order (5000 = Rs 50)',
   'return_window_hours': 'Hours after delivery that returns stay open',
   'pay_at_door_max': 'Largest pay-at-door order, in paise',
   'offer_seconds': 'Seconds a rider has to accept an order',

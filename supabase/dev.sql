@@ -11,15 +11,16 @@ end $$;
 -- Pretends Razorpay captured the customer's online payment.
 create function public.dev_pay(p_order uuid) returns jsonb
 language plpgsql security definer set search_path = public, extensions as $$
-declare o orders;
+declare o orders; due bigint;
 begin
   perform _dev_only();
   select * into o from orders where id = p_order and (customer_id = _uid() or is_ops());
-  if o.id is null or o.status <> 'placed' or o.payment_method <> 'online' then
+  due := _pay_now(o.id);
+  if o.id is null or due = 0 then
     perform _fail('NOTHING_TO_PAY', 'This order doesn''t need a payment.');
   end if;
   perform register_payment_order(o.id, 'dev_order_' || o.id, 'order');
-  perform confirm_payment('dev_order_' || o.id, 'dev_pay_' || gen_random_uuid(), 'upi', o.total - _wallet_paid(o.id));
+  perform confirm_payment('dev_order_' || o.id, 'dev_pay_' || gen_random_uuid(), 'upi', due);
   return order_detail(o.id);
 end $$;
 

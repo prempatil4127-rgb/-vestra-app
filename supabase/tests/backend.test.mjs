@@ -129,7 +129,9 @@ test('pay-at-door order with try-on: store, rider, OTP and stock all line up', a
     p_address: ashaAddress.id, p_items: [{ sku_id: dress.id, qty: 1 }, { sku_id: lipTint.id, qty: 1 }],
     p_mode: 'rider', p_try_at_door: true, p_payment: 'pay_at_door', p_coupon: 'PUNE20' })
   ashaOrder = placed.order_id
-  assert.equal(placed.status, 'confirmed', 'pay-at-door orders confirm straight away')
+  assert.deepEqual([placed.status, placed.pay_now], ['placed', 5000], 'try at the door: the Rs 50 fee is paid online first')
+  await asha('dev_pay', { p_order: ashaOrder })
+  assert.equal((await asha('order_detail', { p_order: ashaOrder })).status, 'confirmed', 'then it confirms')
   assert.match(placed.order_no, /^VT-\d{6}$/)
   assert.equal((await stock('PNQ-BAN-01', dress.id)).reserved, before.reserved + 1)
 
@@ -169,8 +171,8 @@ test('pay-at-door order with try-on: store, rider, OTP and stock all line up', a
   await rider('rider_start_tryon', { p_order: ashaOrder })
   const lipLine = jobs.active[0].items.find((i) => i.sku_id === lipTint.id)
   const bill = await rider('rider_finalize', { p_order: ashaOrder, p_returned: [{ order_item_id: lipLine.id, qty: 1 }] })
-  assert.equal(bill.final_total, 129900 - 30000, 'kept dress, free delivery, discount kept')
-  assert.equal(bill.amount_due, 99900)
+  assert.equal(bill.final_total, 129900 - 30000 + 5000, 'kept dress, free delivery, discount kept, plus the try-at-door fee')
+  assert.equal(bill.amount_due, 99900, 'the fee was paid online before')
   await fails(rider('rider_finalize', { p_order: ashaOrder, p_returned: [] }), 'ALREADY_FINALIZED')
 
   // Hand-over needs the UPI payment, then the right OTP.
