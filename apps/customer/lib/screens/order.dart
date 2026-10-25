@@ -76,15 +76,16 @@ class _OrderBody extends StatelessWidget {
           const SizedBox(height: 18),
           _Steps(status: status, drone: drone),
         ],
-        if (status == 'placed' && o['payment_method'] == 'online') ...[
+        if (status == 'placed' && ((o['pay_now'] as num?) ?? 0) > 0) ...[
           const SizedBox(height: 16),
           BusyButton(
             onPressed: () async {
-              await payOnline(context,
-                  {'order_id': o['id'], 'order_no': o['order_no'], 'total': o['total'], 'wallet_used': o['wallet_used']});
+              await payOnline(context, {'order_id': o['id'], 'order_no': o['order_no'], 'pay_now': o['pay_now']});
               await reload();
             },
-            child: Text('Pay ${rupees((o['total'] as num) - ((o['wallet_used'] as num?) ?? 0))} to confirm'),
+            child: Text(o['payment_method'] == 'online'
+                ? 'Pay ${rupees(o['pay_now'] as num)} to confirm'
+                : 'Pay the ${rupees(o['pay_now'] as num)} try-at-door fee to confirm'),
           ),
           const SizedBox(height: 6),
           Text('Unpaid orders are cancelled after 15 minutes.', style: context.text.bodySmall, textAlign: TextAlign.center),
@@ -166,7 +167,9 @@ class _OrderBody extends StatelessWidget {
           BusyButton(
             outlined: true,
             onPressed: () async {
-              if (!await confirm(context, 'Cancel this order?', 'Anything you paid is refunded to the same account.',
+              if (!await confirm(context, 'Cancel this order?', ((o['try_fee'] as num?) ?? 0) > 0 && ((o['pay_now'] as num?) ?? 0) == 0
+                      ? 'Anything you paid is refunded to the same account, except the ${rupees(o['try_fee'] as num)} try-at-door fee.'
+                      : 'Anything you paid is refunded to the same account.',
                   yes: 'Cancel order', no: 'Keep it')) {
                 return;
               }
@@ -457,6 +460,8 @@ class _OrderBill extends StatelessWidget {
     final surge = (o['surge_fee'] as num?) ?? 0; // already inside delivery_fee
     final delivery = (o['delivery_fee'] as num) - surge;
     final wallet = (o['wallet_used'] as num?) ?? 0;
+    final fee = ((o['prepaid'] as num?) ?? wallet) - wallet; // the try-at-door fee, paid online before the door
+    final paid = wallet + fee;
     Widget row(String l, String v, {bool strong = false}) => Padding(
           padding: const EdgeInsets.symmetric(vertical: 2),
           child: Row(children: [
@@ -472,24 +477,26 @@ class _OrderBill extends StatelessWidget {
         row('Items', rupees(o['subtotal'] as num)),
         row('Delivery', delivery == 0 ? 'Free' : rupees(delivery)),
         if (surge > 0) row('High demand fee', rupees(surge)),
+        if (((o['try_fee'] as num?) ?? 0) > 0) row('Try at the door', rupees(o['try_fee'] as num)),
         if ((o['discount'] as num) > 0)
           row(o['exchange_of'] != null ? 'Exchange' : 'Coupon ${o['coupon_code'] ?? ''}', '−${rupees(o['discount'] as num)}'),
         if (wallet > 0) row('Vestra wallet', '−${rupees(wallet)}'),
+        if (fee > 0) row('Try-at-door fee paid online', '−${rupees(fee)}'),
         const Divider(height: 16),
         if (o['final_total'] != null && o['final_total'] != o['total']) ...[
           row('Order total', rupees(o['total'] as num)),
           row(o['payment_method'] == 'online' ? 'Kept after try-on' : 'Paid after try-on',
-              rupees(((o['final_total'] as num) - wallet).clamp(0, double.infinity)), strong: true),
+              rupees(((o['final_total'] as num) - paid).clamp(0, double.infinity)), strong: true),
         ] else
           row(
               (o['total'] as num) == 0
                   ? 'Nothing to pay'
-                  : (o['total'] as num) - wallet <= 0
+                  : (o['total'] as num) - paid <= 0
                       ? 'Paid from your wallet'
                       : o['payment_method'] == 'online'
                       ? 'Paid online'
                       : (o['payment_status'] == 'paid' ? 'Paid at the door' : 'Pay at the door'),
-              rupees((o['total'] as num) - wallet),
+              rupees((o['total'] as num) - paid),
               strong: true),
       ]),
     );
