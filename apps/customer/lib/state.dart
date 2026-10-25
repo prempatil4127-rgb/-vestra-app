@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:vestra_core/vestra_core.dart';
 
 /// One size/colour in the bag, with the product details needed to draw it.
@@ -49,6 +50,44 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  /// Named boards of saved pieces, newest first, each with its product ids.
+  List<Json> collections = [];
+
+  Future<void> loadCollections() => _setCollections(api('my_collections'));
+  Future<void> createCollection(String name, {String? product}) =>
+      _setCollections(api('collection_create', {'p_name': name, 'p_product': product}));
+  Future<void> renameCollection(String id, String name) =>
+      _setCollections(api('collection_rename', {'p_collection': id, 'p_name': name}));
+  Future<void> deleteCollection(String id) => _setCollections(api('collection_delete', {'p_collection': id}));
+  Future<void> toggleInCollection(String id, String product) async {
+    await api('collection_toggle', {'p_collection': id, 'p_product': product});
+    await loadCollections();
+  }
+
+  bool inACollection(String product) => collections.any((c) => (c['product_ids'] as List).contains(product));
+
+  Future<void> _setCollections(Future<Object?> call) async {
+    collections = asList(await call);
+    notifyListeners();
+  }
+
+  /// This app's build number (the +N in pubspec), compared with min_app_build in settings.
+  int build = 0;
+
+  /// Alerts the shopper switched off (set_alert).
+  List<String> get mutedAlerts => [for (final k in me?['muted_alerts'] as List? ?? const []) '$k'];
+
+  Future<void> setAlert(String kind, bool on) async {
+    me = {...?me, 'muted_alerts': await api('set_alert', {'p_kind': kind, 'p_on': on})};
+    notifyListeners();
+  }
+
+  /// The style quiz: who they shop for ('women', 'men', 'all') and the vibes they like.
+  Future<void> setStyle(String shopFor, List<String> vibes) async {
+    me = asJson(await api('set_style', {'p_shop_for': shopFor, 'p_vibes': vibes}));
+    notifyListeners();
+  }
+
   Json get settings => asJson(me?['settings'] ?? const {});
   bool get isDev => settings['env'] == 'dev';
   String? get storeId => address?['store_id'] as String?;
@@ -68,8 +107,9 @@ class AppState extends ChangeNotifier {
 
   Future<void> load() async {
     me = await loadMe();
+    build = int.tryParse((await PackageInfo.fromPlatform()).buildNumber) ?? 0;
     appearanceMode.value = me?['appearance'] as String? ?? 'system';
-    await Future.wait([loadAddresses(), loadStorefront(), loadWishlist(), loadWallet()]);
+    await Future.wait([loadAddresses(), loadStorefront(), loadWishlist(), loadWallet(), loadCollections()]);
   }
 
   /// Money in the Vestra wallet (gift cards, referral rewards, refunds), in paise.
@@ -161,6 +201,7 @@ class AppState extends ChangeNotifier {
     bag.clear();
     storefront = const {};
     coupon = null;
+    collections = [];
   }
 }
 

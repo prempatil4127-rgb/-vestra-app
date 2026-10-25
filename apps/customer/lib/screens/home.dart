@@ -12,6 +12,7 @@ import 'order.dart';
 import 'orders.dart';
 import 'brand.dart';
 import 'discover.dart';
+import 'brands.dart';
 import 'effects.dart';
 import 'shop.dart';
 import 'trends.dart';
@@ -40,6 +41,9 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
+    // Opens on the section the style quiz picked, when the store has it.
+    final shopFor = app.me?['shop_for'];
+    if (app.sections.any((s) => s['slug'] == shopFor)) _section = shopFor as String;
     WidgetsBinding.instance.addPostFrameCallback((_) => checkLocationAccess(context));
   }
 
@@ -151,7 +155,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                             const _Heading('Shop by vibe'),
                             _ChipRow(children: [
-                              for (final e in occasionNames.entries)
+                              for (final e in _vibesYoursFirst())
                                 _VibeTile(
                                   label: e.value,
                                   icon: _vibeIcons[e.key] ?? Icons.style_rounded,
@@ -163,6 +167,12 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                       // Knot-style brand strips, only on the All tab with no vibe picked. Ops order them in Console.
                       if (_section == null && _occasion == null) const SliverToBoxAdapter(child: _DiscoverBanner()),
+                      if (_section == null && _occasion == null)
+                        SliverToBoxAdapter(
+                          child: _Heading('Shop by brand',
+                              action: 'All brands',
+                              onAction: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BrandsScreen()))),
+                        ),
                       if (_section == null && _occasion == null)
                         SliverList.builder(
                           itemCount: asList(app.storefront['rails']).length,
@@ -836,6 +846,12 @@ class _ActiveOrder extends StatelessWidget {
           );
         },
       );
+}
+
+/// The vibes the style quiz picked come first.
+List<MapEntry<String, String>> _vibesYoursFirst() {
+  final mine = [for (final v in app.me?['vibes'] as List? ?? const []) '$v'];
+  return [...occasionNames.entries]..sort((a, b) => (mine.contains(a.key) ? 0 : 1).compareTo(mine.contains(b.key) ? 0 : 1));
 }
 
 const _vibeIcons = {

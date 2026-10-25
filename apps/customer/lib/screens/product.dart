@@ -3,7 +3,10 @@ import 'package:vestra_core/vestra_core.dart';
 
 import '../state.dart';
 import 'bag.dart';
+import 'brand.dart';
+import 'collections.dart';
 import 'reviews.dart';
+import 'share.dart';
 import 'shop.dart';
 import 'tryon.dart';
 
@@ -50,6 +53,19 @@ class _ProductBodyState extends State<_ProductBody> {
     ].where((s) => s.$2 != null && s.$2!.isNotEmpty).toList();
     return Scaffold(
       appBar: AppBar(actions: [
+        IconButton(
+          tooltip: 'Share',
+          icon: const Icon(Icons.ios_share_rounded),
+          onPressed: () => shareProduct(context, p, price: price),
+        ),
+        ListenableBuilder(
+          listenable: app,
+          builder: (context, _) => IconButton(
+            tooltip: 'Save to collection',
+            icon: Icon(app.inACollection(p['id'] as String) ? Icons.bookmark_rounded : Icons.bookmark_border_rounded),
+            onPressed: () => showSaveToCollection(context, p['id'] as String),
+          ),
+        ),
         WishHeart(product: p['id'] as String, size: 24),
         ListenableBuilder(
           listenable: app,
@@ -70,7 +86,13 @@ class _ProductBodyState extends State<_ProductBody> {
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(p['brand'] as String, style: context.text.titleSmall?.copyWith(color: c.accent)),
+            InkWell(
+              onTap: p['brand_id'] == null
+                  ? null
+                  : () => Navigator.push(context,
+                      MaterialPageRoute(builder: (_) => BrandScreen(brandId: p['brand_id'] as String, name: p['brand'] as String))),
+              child: Text(p['brand'] as String, style: context.text.titleSmall?.copyWith(color: c.accent)),
+            ),
             const SizedBox(height: 2),
             Text(p['title'] as String, style: context.text.headlineSmall),
             if (p['rating'] case final Json r) ...[
