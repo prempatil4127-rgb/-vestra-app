@@ -5,6 +5,7 @@ import '../state.dart';
 import 'bag.dart';
 import 'reviews.dart';
 import 'shop.dart';
+import 'tryon.dart';
 
 class ProductScreen extends StatelessWidget {
   const ProductScreen({super.key, required this.id});
@@ -97,6 +98,40 @@ class _ProductBodyState extends State<_ProductBody> {
               ],
             ]),
             Text('Inclusive of all taxes', style: context.text.bodySmall),
+            if (p['tryon'] == true) ...[
+              const SizedBox(height: 14),
+              Material(
+                color: c.accent.withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(16),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => TryOnScreen(product: p))),
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Row(children: [
+                      Container(
+                        width: 44,
+                        height: 44,
+                        decoration: BoxDecoration(color: c.accent, borderRadius: BorderRadius.circular(12)),
+                        child: const Icon(Icons.auto_awesome_rounded, color: Colors.white),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Row(children: [
+                            Text('Try it on with AI', style: context.text.titleSmall),
+                            const SizedBox(width: 8),
+                            const BetaBadge(),
+                          ]),
+                          Text('Take or upload a photo and see it on you.', style: context.text.bodySmall),
+                        ]),
+                      ),
+                      Icon(Icons.chevron_right_rounded, color: c.accent),
+                    ]),
+                  ),
+                ),
+              ),
+            ],
             if (app.coupons.isNotEmpty) ...[
               const SizedBox(height: 18),
               const SectionLabel('Offers for you'),

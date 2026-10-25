@@ -40,6 +40,20 @@ class AccountScreen extends StatelessWidget {
                   _Link(icon: Icons.currency_rupee_rounded, label: 'Refunds', page: const RefundsScreen()),
                   _Link(icon: Icons.location_on_outlined, label: 'Saved addresses', onTap: () => showAddressSheet(context)),
                   _Link(icon: Icons.notifications_none_rounded, label: 'Notifications', page: const NotificationsScreen()),
+                  _Link(
+                    icon: Icons.no_photography_outlined,
+                    label: 'Delete my try-on photos',
+                    onTap: () => attempt(context, () async {
+                      if (!await confirm(context, 'Delete your try-on photos?',
+                          'Your photos and AI try-on pictures are removed now. This can\'t be undone.',
+                          yes: 'Delete', no: 'Keep')) {
+                        return;
+                      }
+                      final paths = [for (final p in await api('tryon_forget') as List) '$p'];
+                      await removePrivate('tryon', paths);
+                      if (context.mounted) showNote(context, paths.isEmpty ? 'You have no try-on photos.' : 'Deleted.');
+                    }),
+                  ),
                 ]),
               ),
               const SizedBox(height: 20),

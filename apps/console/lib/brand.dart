@@ -464,6 +464,7 @@ class _ProductEditorState extends State<ProductEditor> {
                     'Up to 8 photos; the first is the cover. JPG, PNG or WebP under 5 MB. Saved with the draft.',
                     style: context.text.bodySmall,
                   ),
+                  if (_id != null) _TryOnPicture(productId: _id!),
                   const SizedBox(height: 16),
                   DropdownButtonFormField<String>(
                     initialValue: _category,
@@ -1179,4 +1180,74 @@ String _week(Json p) {
   return a.month == b.month && a.year == b.year
       ? '${a.day}–${DateFormat('d MMM yyyy').format(b)}'
       : '${DateFormat('d MMM').format(a)} – ${DateFormat('d MMM yyyy').format(b)}';
+}
+
+/// The flat-lay picture shoppers try on with AI. Separate from the product photos, and can change any time, even
+/// on a live product: just the piece on a plain background, no model wearing it.
+class _TryOnPicture extends StatelessWidget {
+  const _TryOnPicture({required this.productId});
+  final String productId;
+
+  static const _categories = {'tops': 'Top', 'bottoms': 'Bottom', 'one-pieces': 'Full outfit (dress, jumpsuit)'};
+
+  @override
+  Widget build(BuildContext context) => Live<Json>(
+        load: () async => asJson(await api('product_detail', {'p_product': productId})),
+        builder: (context, p, reload) {
+          final c = context.colors;
+          final image = p['tryon_image'] as String?;
+          final category = p['tryon_category'] as String? ?? 'tops';
+          Future<void> save(String? img, String cat) async {
+            await api('brand_set_tryon', {'p_product': productId, 'p_image': img ?? '', 'p_category': cat});
+            await reload();
+          }
+
+          return Container(
+            margin: const EdgeInsets.only(top: 16),
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(color: c.accent.withValues(alpha: 0.06), borderRadius: BorderRadius.circular(14)),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: Container(
+                  width: 96,
+                  height: 120,
+                  color: c.surface,
+                  child: image == null
+                      ? Icon(Icons.auto_awesome_outlined, color: c.muted)
+                      : Image.network(imageUrl(image), fit: BoxFit.contain),
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('AI try-on picture', style: context.text.titleSmall),
+                  const SizedBox(height: 4),
+                  Text('Shoppers see this piece on their own photo. Upload a flat-lay: just the piece, laid flat or on a '
+                      'hanger, on a plain background. No model wearing it.', style: context.text.bodySmall),
+                  const SizedBox(height: 10),
+                  Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                    DropdownButton<String>(
+                      value: category,
+                      items: [for (final e in _categories.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
+                      onChanged: image == null ? null : (v) => attempt(context, () => save(image, v!)),
+                    ),
+                    FilledButton.tonalIcon(
+                      icon: const Icon(Icons.upload_rounded),
+                      label: Text(image == null ? 'Upload flat-lay' : 'Replace'),
+                      onPressed: () => attempt(context, () async {
+                        final brands = asList(asJson(await api('me'))['brands']);
+                        final path = await pickAndUploadImage(brands.isEmpty ? 'vestra' : brands.first['id'] as String);
+                        if (path != null) await save(path, category);
+                      }),
+                    ),
+                    if (image != null)
+                      TextButton(onPressed: () => attempt(context, () => save(null, category)), child: const Text('Turn off')),
+                  ]),
+                ]),
+              ),
+            ]),
+          );
+        },
+      );
 }

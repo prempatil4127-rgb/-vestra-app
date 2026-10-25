@@ -674,9 +674,9 @@ const kycDocs = <String, (String, String, IconData)>{
 const bloodGroups = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
 
 /// Takes or picks a photo, shrinks it, and uploads it privately into [bucket]. Returns its path, or null if
-/// the person cancels.
-Future<String?> pickPrivatePhoto(BuildContext context, String bucket, {bool selfie = false}) async {
-  final source = await showModalBottomSheet<ImageSource>(
+/// the person cancels. [camera] true or false skips the "camera or gallery" sheet.
+Future<String?> pickPrivatePhoto(BuildContext context, String bucket, {bool selfie = false, bool? camera}) async {
+  final source = camera != null ? (camera ? ImageSource.camera : ImageSource.gallery) : await showModalBottomSheet<ImageSource>(
     context: context,
     showDragHandle: true,
     builder: (context) => SafeArea(

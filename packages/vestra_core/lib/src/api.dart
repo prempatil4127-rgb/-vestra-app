@@ -95,6 +95,15 @@ Future<String> uploadImage(String folder, Uint8List bytes, String extension) =>
 Future<String> uploadPrivate(String bucket, Uint8List bytes, String extension) =>
     _upload(bucket, _db.auth.currentUser!.id, bytes, extension);
 
+/// Deletes files from the signed-in person's own folder of [bucket].
+Future<void> removePrivate(String bucket, List<String> paths) async {
+  if (paths.isEmpty) return;
+  await _db.storage.from(bucket).remove(paths);
+  for (final p in paths) {
+    _privateFiles.remove('$bucket/$p');
+  }
+}
+
 Future<String> _upload(String bucket, String folder, Uint8List bytes, String extension) async {
   final ext = extension.toLowerCase() == 'jpg' ? 'jpeg' : extension.toLowerCase();
   final path = '$folder/${DateTime.now().millisecondsSinceEpoch}.$ext';

@@ -113,7 +113,21 @@ async function api(req, res) {
   const chunks = []
   for await (const chunk of req) chunks.push(chunk)
   const raw = Buffer.concat(chunks)
-  const photo = url.pathname.match(/^\/storage\/v1\/object\/(public\/)?(product-images|reviews|kyc|complaints|damage)\/([\w.\/-]+)$/)
+  const photo = url.pathname.match(/^\/storage\/v1\/object\/(public\/)?(product-images|reviews|tryon|kyc|complaints|damage)\/([\w.\/-]+)$/)
+  // Deleting files: DELETE /storage/v1/object/<bucket> with {prefixes: [paths]}, own folder only (or the service key).
+  const removing = req.method === 'DELETE' && url.pathname.match(/^\/storage\/v1\/object\/(reviews|tryon|kyc|complaints)$/)
+  if (removing) {
+    const claims = verify(req.headers.authorization?.replace(/^Bearer /i, ''))
+    if (!claims) return send(401, { message: 'Please sign in again.' })
+    const root = join(dataDir, 'storage', removing[1])
+    const done = []
+    for (const key of JSON.parse(raw.toString() || '{}').prefixes ?? []) {
+      const file = join(root, normalize(key))
+      if (!file.startsWith(root + sep) || (key.split('/')[0] !== claims.sub && claims.role !== 'service_role')) continue
+      if (await rm(file).then(() => true, () => false)) done.push({ name: key })
+    }
+    return send(200, done)
+  }
   if (photo) {
     return storage(req, res, cors, send, photo, raw).catch((e) => {
       console.error(e)
@@ -173,7 +187,8 @@ async function storage(req, res, cors, send, [, isPublic, bucket, key], raw) {
   if (isPublic) return isPrivate ? send(404, { message: 'Object not found' }) : serve()
   const claims = verify(req.headers.authorization?.replace(/^Bearer /i, ''))
   if (!claims) return send(401, { message: 'Please sign in again.' })
-  const own = key.split('/')[0] === claims.sub
+  // The service key (the try-on GPU worker) reads and writes any folder, like Supabase's.
+  const own = key.split('/')[0] === claims.sub || claims.role === 'service_role'
   if (req.method === 'GET') {
     const ops = isPrivate && !own && await rpc(db, { role: 'authenticated', sub: claims.sub },
       bucket === 'damage' ? 'can_see_damage_photo' : 'is_ops', bucket === 'damage' ? { p_path: key } : {})
