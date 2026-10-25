@@ -142,7 +142,10 @@ async function api(req, res) {
       // Like PostgREST: a stale or foreign session token is a 401, not a silent fall back to anon.
       if (!claims && token?.split('.').length === 3) return send(401, { code: 'PGRST301', message: 'JWT expired or invalid' })
       const args = req.method === 'GET' ? Object.fromEntries(url.searchParams) : body
-      const result = await rpc(db, claims ? { role: 'authenticated', sub: claims.sub } : { role: 'anon' }, m[1], args)
+      // A service-role token (Edge Functions run locally) gets full rights, like Supabase's service key.
+      const who = claims?.role === 'service_role' ? { role: 'service_role' }
+        : claims ? { role: 'authenticated', sub: claims.sub } : { role: 'anon' }
+      const result = await rpc(db, who, m[1], args)
       return result === null ? send(204, null) : send(200, result) // PostgREST answers "no content" the same way
     }
     return send(404, { message: 'Not found' })
