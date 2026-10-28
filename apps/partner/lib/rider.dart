@@ -193,7 +193,9 @@ class _RiderHomeState extends State<RiderHome> {
                     child: ListTile(
                       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
                       title: Text(job['order_no'] as String, style: mono(context, size: 16, weight: FontWeight.w700)),
-                      subtitle: Text(_jobLine(job)),
+                      subtitle: Text(job['together_with'] == null
+                          ? _jobLine(job)
+                          : '${_jobLine(job)}\nSame customer and address as ${job['together_with']}: pick up both bags.'),
                       trailing: FilledButton(
                         style: FilledButton.styleFrom(minimumSize: const Size(90, 44)),
                         onPressed: () => _open(context, job['order_id'] as String, reload),

@@ -103,6 +103,12 @@ class _OrderBody extends StatelessWidget {
           const SizedBox(height: 16),
           SizedBox(height: 230, child: _TrackMap(order: o)),
         ],
+        if (o['together_with'] != null && active)
+          _InfoRow(
+            icon: Icons.layers_outlined,
+            title: 'Coming together with ${o['together_with']}',
+            body: "Same rider, one trip. You'll get both orders at once.",
+          ),
         if (delivery['rider_name'] != null && active) ...[
           const SizedBox(height: 12),
           _InfoRow(
@@ -170,7 +176,8 @@ class _OrderBody extends StatelessWidget {
         const SizedBox(height: 6),
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Expanded(child: Text(_address(asJson(o['address'])), style: context.text.bodyMedium)),
-          if (changeable && !drone) TextButton(onPressed: () => _changeAddress(context, o, reload), child: const Text('Change')),
+          if (changeable && !drone && o['together_with'] == null)
+            TextButton(onPressed: () => _changeAddress(context, o, reload), child: const Text('Change')),
         ]),
         const SizedBox(height: 20),
         if (o['can_cancel'] == true)
