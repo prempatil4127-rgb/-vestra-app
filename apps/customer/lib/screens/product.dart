@@ -120,6 +120,8 @@ class _ProductBodyState extends State<_ProductBody> {
               ],
             ]),
             Text('Inclusive of all taxes', style: context.text.bodySmall),
+            const SizedBox(height: 12),
+            _Reactions(product: p['id'] as String, initial: asJson(p['reactions'] ?? const {})),
             if (p['tryon'] == true) ...[
               const SizedBox(height: 14),
               Material(
@@ -356,4 +358,59 @@ class _Zoom extends StatelessWidget {
           ),
         ),
       );
+}
+
+/// Fire, heart, like, think: one per shopper, tap again to take it off.
+class _Reactions extends StatefulWidget {
+  const _Reactions({required this.product, required this.initial});
+  final String product;
+  final Json initial;
+
+  @override
+  State<_Reactions> createState() => _ReactionsState();
+}
+
+class _ReactionsState extends State<_Reactions> {
+  late Json _r = widget.initial;
+
+  static const _kinds = [('fire', '🔥', 'Fire'), ('heart', '❤️', 'Love it'), ('like', '👍', 'Like'), ('think', '🤔', 'Not sure')];
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final counts = asJson(_r['counts'] ?? const {});
+    return Wrap(spacing: 8, runSpacing: 8, children: [
+      for (final (kind, emoji, label) in _kinds)
+        Semantics(
+          button: true,
+          selected: _r['mine'] == kind,
+          label: '$label, ${counts[kind] ?? 0}',
+          child: InkWell(
+            borderRadius: BorderRadius.circular(999),
+            onTap: () => attempt(context, () async {
+              final r = asJson(await api('react', {'p_product': widget.product, 'p_kind': kind}));
+              if (mounted) setState(() => _r = r);
+            }),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 180),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              decoration: BoxDecoration(
+                color: _r['mine'] == kind ? c.accent.withValues(alpha: 0.14) : c.surface,
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(color: _r['mine'] == kind ? c.accent : c.line),
+              ),
+              child: ExcludeSemantics(
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Text(emoji, style: const TextStyle(fontSize: 16)),
+                  if ((counts[kind] ?? 0) > 0) ...[
+                    const SizedBox(width: 6),
+                    Text('${counts[kind]}', style: mono(context, size: 13, weight: FontWeight.w700)),
+                  ],
+                ]),
+              ),
+            ),
+          ),
+        ),
+    ]);
+  }
 }

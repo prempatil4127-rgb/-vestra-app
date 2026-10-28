@@ -709,6 +709,32 @@ class _TryOnState extends State<_TryOn> {
           ? 'Time\'s up. Politely ask the customer to decide.'
           : '${left.inMinutes}:${(left.inSeconds % 60).toString().padLeft(2, '0')} left. Mark anything they hand back.',
       action: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        // The customer marked on their own phone what goes back; the rider checks the pieces, then confirms.
+        if (widget.job['door_choice'] case final List choice) ...[
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(color: c.accent.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(12)),
+            child: Row(children: [
+              Icon(Icons.phone_android_rounded, color: c.accent),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  choice.isEmpty
+                      ? 'The customer is keeping everything.'
+                      : 'The customer is sending back ${choice.fold<num>(0, (n, r) => n + (r['qty'] as num))} piece(s).',
+                  style: context.text.bodyMedium,
+                ),
+              ),
+              TextButton(
+                onPressed: () => setState(() => _returned
+                  ..clear()
+                  ..addAll({for (final r in choice) r['order_item_id'] as String: (r['qty'] as num).toInt()})),
+                child: const Text('Use it'),
+              ),
+            ]),
+          ),
+          const SizedBox(height: 8),
+        ],
         for (final i in items)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 4),
