@@ -83,6 +83,12 @@ class AccountScreen extends StatelessWidget {
                 },
                 child: const Text('Sign out'),
               ),
+              const SizedBox(height: 8),
+              TextButton(
+                style: TextButton.styleFrom(foregroundColor: context.colors.danger),
+                onPressed: () => _deleteAccount(context),
+                child: const Text('Delete my account'),
+              ),
             ]),
           );
         },
@@ -551,4 +557,21 @@ class AlertSettingsScreen extends StatelessWidget {
           ]),
         ),
       );
+}
+
+/// Removes the account and personal data. Past orders stay for the records, without the shopper's name.
+Future<void> _deleteAccount(BuildContext context) async {
+  final wallet = app.walletBalance > 0 ? ' The ${rupees(app.walletBalance)} in your Vestra wallet will be lost.' : '';
+  if (!await confirm(context, 'Delete your account?',
+      'Your name, addresses, wishlist, collections, saved bag and try-on photos are deleted. Past orders are kept '
+      'for our records, without your name.$wallet This can\'t be undone.',
+      yes: 'Delete account', no: 'Keep it')) {
+    return;
+  }
+  if (!context.mounted) return;
+  final photos = await attempt(context, () => api('delete_my_account'));
+  if (photos == null) return;
+  await removePrivate('tryon', [for (final p in photos as List) '$p']);
+  await signOut();
+  if (context.mounted) Navigator.of(context).popUntil((r) => r.isFirst);
 }

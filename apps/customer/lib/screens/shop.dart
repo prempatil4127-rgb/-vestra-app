@@ -650,6 +650,7 @@ class CategoryScreen extends StatefulWidget {
 class _CategoryScreenState extends State<CategoryScreen> {
   late String _slug = widget.initial ?? widget.section['slug'] as String;
   late String? _sub = widget.sub;
+  var _filter = const ListFilter();
 
   @override
   Widget build(BuildContext context) {
@@ -706,11 +707,12 @@ class _CategoryScreenState extends State<CategoryScreen> {
                     ),
                 ]),
               ),
+            FilterBar(filter: _filter, onChanged: (f) => setState(() => _filter = f)),
             Expanded(
               child: Live<List<Json>>(
-                key: ValueKey(_sub ?? _slug),
-                load: () async =>
-                    asList(await api('browse', {'p_store': app.storeId, 'p_category': _sub ?? _slug, 'p_limit': 60})),
+                key: ValueKey('${_sub ?? _slug}|${_filter.key}'),
+                load: () async => asList(await api(
+                    'browse', {'p_store': app.storeId, 'p_category': _sub ?? _slug, 'p_limit': 60, ..._filter.args})),
                 placeholder: const SkeletonGrid(padding: EdgeInsets.fromLTRB(10, 10, 10, 24)),
                 builder: (context, products, _) => products.isEmpty
                     ? const MessagePanel(
@@ -890,5 +892,160 @@ class BagBar extends StatelessWidget {
             ),
           );
         },
+      );
+}
+
+/// Sort and filters for a product list, sent to browse().
+class ListFilter {
+  const ListFilter({this.sort, this.price, this.sizes = const {}, this.brands = const {}});
+  final String? sort;
+
+  /// One of [prices]' keys.
+  final String? price;
+  final Set<String> sizes;
+  final Set<String> brands;
+
+  static const sorts = {null: 'Best match', 'price_low': 'Price: low to high', 'price_high': 'Price: high to low',
+      'new': 'Newest first', 'discount': 'Biggest discount'};
+  static const prices = {'u500': ('Under ₹500', null, 50000), '500': ('₹500 – ₹1,000', 50000, 100000),
+      '1000': ('₹1,000 – ₹2,000', 100000, 200000), '2000': ('Above ₹2,000', 200000, null)};
+  static const sizeOptions = ['XS', 'S', 'M', 'L', 'XL', 'XXL', 'Free'];
+
+  int get count => (price == null ? 0 : 1) + sizes.length + brands.length;
+  Json get args => {
+        'p_sort': sort,
+        'p_min_price': prices[price]?.$2,
+        'p_max_price': prices[price]?.$3,
+        if (sizes.isNotEmpty) 'p_sizes': [...sizes],
+        if (brands.isNotEmpty) 'p_brands': [...brands],
+      };
+
+  /// Changes when anything changes, to key the list so it reloads.
+  String get key => '$sort|$price|${sizes.join(',')}|${brands.join(',')}';
+}
+
+/// "Sort" and "Filters" chips over a product list.
+class FilterBar extends StatelessWidget {
+  const FilterBar({super.key, required this.filter, required this.onChanged});
+  final ListFilter filter;
+  final ValueChanged<ListFilter> onChanged;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+        height: 48,
+        child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.fromLTRB(10, 8, 10, 0), children: [
+          ActionChip(
+            avatar: const Icon(Icons.swap_vert_rounded, size: 18),
+            label: Text(ListFilter.sorts[filter.sort]!),
+            onPressed: () {
+              FocusScope.of(context).unfocus(); // or the search box takes the keyboard back when the sheet closes
+              _pickSort(context);
+            },
+          ),
+          const SizedBox(width: 8),
+          ActionChip(
+            avatar: const Icon(Icons.tune_rounded, size: 18),
+            label: Text(filter.count == 0 ? 'Filters' : 'Filters · ${filter.count}'),
+            onPressed: () async {
+              FocusScope.of(context).unfocus();
+              final next = await showModalBottomSheet<ListFilter>(
+                context: context,
+                isScrollControlled: true,
+                showDragHandle: true,
+                builder: (_) => _FilterSheet(initial: filter),
+              );
+              if (next != null) onChanged(next);
+            },
+          ),
+          if (filter.count > 0) ...[
+            const SizedBox(width: 8),
+            ActionChip(
+              label: const Text('Clear'),
+              onPressed: () => onChanged(ListFilter(sort: filter.sort)),
+            ),
+          ],
+        ]),
+      );
+
+  Future<void> _pickSort(BuildContext context) async {
+    final picked = await showModalBottomSheet<(String?,)>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: RadioGroup<String?>(
+          groupValue: filter.sort,
+          onChanged: (v) => Navigator.pop(context, (v,)),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            for (final e in ListFilter.sorts.entries) RadioListTile<String?>(value: e.key, title: Text(e.value)),
+          ]),
+        ),
+      ),
+    );
+    if (picked != null) {
+      onChanged(ListFilter(sort: picked.$1, price: filter.price, sizes: filter.sizes, brands: filter.brands));
+    }
+  }
+}
+
+class _FilterSheet extends StatefulWidget {
+  const _FilterSheet({required this.initial});
+  final ListFilter initial;
+
+  @override
+  State<_FilterSheet> createState() => _FilterSheetState();
+}
+
+class _FilterSheetState extends State<_FilterSheet> {
+  late String? _price = widget.initial.price;
+  late final _sizes = {...widget.initial.sizes};
+  late final _brands = {...widget.initial.brands};
+
+  @override
+  Widget build(BuildContext context) => SafeArea(
+        child: ListView(shrinkWrap: true, padding: const EdgeInsets.fromLTRB(20, 0, 20, 16), children: [
+          Text('Filters', style: context.text.titleLarge),
+          const SizedBox(height: 16),
+          const SectionLabel('Price'),
+          const SizedBox(height: 8),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            for (final e in ListFilter.prices.entries)
+              ChoiceChip(
+                label: Text(e.value.$1),
+                selected: _price == e.key,
+                onSelected: (on) => setState(() => _price = on ? e.key : null),
+              ),
+          ]),
+          const SizedBox(height: 18),
+          const SectionLabel('Size'),
+          const SizedBox(height: 8),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            for (final s in ListFilter.sizeOptions)
+              ChoiceChip(
+                label: Text(s),
+                selected: _sizes.contains(s),
+                onSelected: (on) => setState(() => on ? _sizes.add(s) : _sizes.remove(s)),
+              ),
+          ]),
+          const SizedBox(height: 18),
+          const SectionLabel('Brand'),
+          const SizedBox(height: 8),
+          FutureBuilder(
+            future: api('shop_brands', {'p_store': app.storeId}).then(asList),
+            builder: (context, snap) => Wrap(spacing: 8, runSpacing: 8, children: [
+              for (final b in snap.data ?? const <Json>[])
+                ChoiceChip(
+                  label: Text(b['name'] as String),
+                  selected: _brands.contains(b['id']),
+                  onSelected: (on) => setState(() => on ? _brands.add(b['id'] as String) : _brands.remove(b['id'])),
+                ),
+            ]),
+          ),
+          const SizedBox(height: 24),
+          FilledButton(
+            onPressed: () => Navigator.pop(
+                context, ListFilter(sort: widget.initial.sort, price: _price, sizes: _sizes, brands: _brands)),
+            child: const Text('Show results'),
+          ),
+        ]),
       );
 }

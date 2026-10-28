@@ -10,6 +10,7 @@ import 'account.dart';
 import 'address.dart';
 import 'order.dart';
 import 'orders.dart';
+import 'product.dart';
 import 'brand.dart';
 import 'discover.dart';
 import 'brands.dart';
@@ -959,7 +960,11 @@ class SearchScreen extends StatefulWidget {
 class _SearchScreenState extends State<SearchScreen> {
   final _query = TextEditingController();
   Timer? _debounce;
-  String _term = '';
+  String _term = ''; // what suggestions are shown for, a moment after typing stops
+
+  /// The search the shopper ran (submitted or picked); null while they're still typing.
+  String? _shown;
+  var _filter = const ListFilter();
 
   @override
   void dispose() {
@@ -970,12 +975,54 @@ class _SearchScreenState extends State<SearchScreen> {
 
   void _changed(String v) {
     _debounce?.cancel();
-    _debounce = Timer(const Duration(milliseconds: 300), () => setState(() => _term = v.trim()));
+    setState(() => _shown = null);
+    _debounce = Timer(const Duration(milliseconds: 250), () => setState(() => _term = v.trim()));
   }
 
   void _use(String term) {
     _query.text = term;
-    setState(() => _term = term);
+    FocusScope.of(context).unfocus();
+    final t = term.trim();
+    setState(() {
+      _term = t;
+      _shown = t.isEmpty ? null : t;
+    });
+  }
+
+  void _open(Json s) => switch (s['kind']) {
+        'product' => Navigator.push(context, MaterialPageRoute(builder: (_) => ProductScreen(id: s['ref'] as String))),
+        'brand' => Navigator.push(context,
+            MaterialPageRoute(builder: (_) => BrandScreen(brandId: s['ref'] as String, name: s['label'] as String))),
+        _ => openCategory(context, s['ref'] as String),
+      };
+
+  /// What the shopper may be typing: categories, brands and products, plus "Search for ...".
+  Widget _suggestions() {
+    final typed = _query.text.trim();
+    return Live<List<Json>>(
+      key: ValueKey(_term),
+      load: () async => _term.isEmpty ? const <Json>[] : asList(await api('search_suggest', {'p_query': _term, 'p_store': app.storeId})),
+      placeholder: const SizedBox.shrink(),
+      builder: (context, found, _) => ListView(children: [
+        ListTile(
+          leading: const Icon(Icons.search_rounded),
+          title: Text('Search for "$typed"'),
+          onTap: () => _use(typed),
+        ),
+        for (final s in found)
+          ListTile(
+            leading: Icon(switch (s['kind']) {
+              'brand' => Icons.storefront_outlined,
+              'category' => Icons.category_outlined,
+              _ => Icons.checkroom_outlined,
+            }),
+            title: Text(s['label'] as String),
+            subtitle: Text(switch (s['kind']) { 'brand' => 'Brand', 'category' => 'Category', _ => 'Product' }),
+            trailing: const Icon(Icons.north_west_rounded, size: 18),
+            onTap: () => _open(s),
+          ),
+      ]),
+    );
   }
 
   @override
@@ -991,7 +1038,7 @@ class _SearchScreenState extends State<SearchScreen> {
               autofocus: true,
               textInputAction: TextInputAction.search,
               onChanged: _changed,
-              onSubmitted: (v) => setState(() => _term = v.trim()),
+              onSubmitted: _use,
               decoration: InputDecoration(
                 hintText: 'Search Vestra',
                 prefixIcon: const Icon(Icons.search_rounded),
@@ -1002,7 +1049,7 @@ class _SearchScreenState extends State<SearchScreen> {
             ),
           ),
         ),
-        body: _term.isEmpty
+        body: _query.text.trim().isEmpty
             ? ListView(padding: const EdgeInsets.all(16), children: [
                 const SectionLabel('Popular in Pune'),
                 const SizedBox(height: 10),
@@ -1012,12 +1059,14 @@ class _SearchScreenState extends State<SearchScreen> {
                     ActionChip(label: Text(t), onPressed: () => _use(t)),
                 ]),
               ])
+            : _shown == null
+                ? _suggestions()
             : Live<(List<Json>, List<Json>)>(
-                key: ValueKey(_term),
-                loadingLabel: 'Searching for "$_term"…',
+                key: ValueKey('$_shown|${_filter.key}'),
+                loadingLabel: 'Searching for "$_shown"…',
                 load: () async => (
-                  asList(await api('search_categories', {'p_query': _term})),
-                  asList(await api('browse', {'p_store': app.storeId, 'p_query': _term, 'p_limit': 60})),
+                  asList(await api('search_categories', {'p_query': _shown})),
+                  asList(await api('browse', {'p_store': app.storeId, 'p_query': _shown, 'p_limit': 60, ..._filter.args})),
                 ),
                 builder: (context, found, _) {
                   final (categories, products) = found;
@@ -1042,11 +1091,12 @@ class _SearchScreenState extends State<SearchScreen> {
                                 ),
                             ]),
                       ),
+                    FilterBar(filter: _filter, onChanged: (f) => setState(() => _filter = f)),
                     Expanded(
                       child: products.isEmpty
                           ? MessagePanel(
                               icon: Icons.search_off_rounded,
-                              title: 'No matches for "$_term"',
+                              title: 'No matches for "$_shown"',
                               body: 'Try a simpler word like "dress" or "candle".',
                             )
                           : GridView.builder(

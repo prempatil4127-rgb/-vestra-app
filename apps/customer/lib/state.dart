@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:vestra_core/vestra_core.dart';
@@ -109,7 +111,7 @@ class AppState extends ChangeNotifier {
     me = await loadMe();
     build = int.tryParse((await PackageInfo.fromPlatform()).buildNumber) ?? 0;
     appearanceMode.value = me?['appearance'] as String? ?? 'system';
-    await Future.wait([loadAddresses(), loadStorefront(), loadWishlist(), loadWallet(), loadCollections()]);
+    await Future.wait([loadAddresses(), loadStorefront(), loadWishlist(), loadWallet(), loadCollections(), _loadBag()]);
   }
 
   /// Money in the Vestra wallet (gift cards, referral rewards, refunds), in paise.
@@ -166,6 +168,26 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// The bag saved to the account, so it follows the shopper to another phone. The phone's own bag wins.
+  Future<void> _loadBag() async {
+    if (bag.isNotEmpty) return _saveBag();
+    for (final l in asList(await api('my_bag'))) {
+      final sku = asJson(l['sku']);
+      bag[sku['id'] as String] = BagLine(product: asJson(l['product']), sku: sku, qty: (l['qty'] as num).toInt());
+    }
+    notifyListeners();
+  }
+
+  Timer? _bagSave;
+
+  // Saved a moment after the last change, so tapping + five times sends one save.
+  void _saveBag() {
+    _bagSave?.cancel();
+    _bagSave = Timer(const Duration(milliseconds: 700), () {
+      api('save_bag', {'p_items': bagItems}).catchError((_) => null); // shortcut: a failed save is retried on the next change
+    });
+  }
+
   int qtyOf(String skuId) => bag[skuId]?.qty ?? 0;
   int productQty(String productId) => bag.values.where((l) => l.product['id'] == productId).fold(0, (n, l) => n + l.qty);
 
@@ -176,6 +198,7 @@ class AppState extends ChangeNotifier {
     } else {
       bag[sku['id'] as String] = BagLine(product: product, sku: sku, qty: 1);
     }
+    _saveBag();
     notifyListeners();
   }
 
@@ -185,16 +208,19 @@ class AppState extends ChangeNotifier {
     } else {
       bag[skuId]?.qty = qty.clamp(1, 5);
     }
+    _saveBag();
     notifyListeners();
   }
 
   void clearBag() {
     bag.clear();
     coupon = null;
+    _saveBag();
     notifyListeners();
   }
 
   void reset() {
+    _bagSave?.cancel();
     me = null;
     addresses = [];
     address = null;
