@@ -574,7 +574,9 @@ class _ReturnSheetState extends State<_ReturnSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final items = asList(widget.order['items']).where((i) => (i['qty'] as num) > (i['returned_qty'] as num)).toList();
+    final items = asList(widget.order['items'])
+        .where((i) => (i['qty'] as num) > (i['returned_qty'] as num) && i['no_returns'] != true)
+        .toList();
     final refund = items.where((i) => _picked.containsKey(i['id'])).fold<num>(0, (n, i) => n + (i['unit_price'] as num) * _picked[i['id']]!);
     return SafeArea(
       child: Padding(
@@ -726,11 +728,13 @@ class _ExchangeSheet extends StatefulWidget {
 class _ExchangeSheetState extends State<_ExchangeSheet> {
   Json? _item;
   String? _sku;
+  String? _why;
+  static const _reasons = ['Too tight', 'Too loose', 'Too short', 'Too long'];
 
   @override
   Widget build(BuildContext context) {
     final items = asList(widget.order['items'])
-        .where((i) => i['size'] != 'Free' && (i['qty'] as num) > (i['returned_qty'] as num))
+        .where((i) => i['size'] != 'Free' && (i['qty'] as num) > (i['returned_qty'] as num) && i['no_returns'] != true)
         .toList();
     final item = _item ?? (items.length == 1 ? items.first : null);
     return SafeArea(
@@ -782,12 +786,23 @@ class _ExchangeSheetState extends State<_ExchangeSheet> {
                       ),
                   ]),
                   const SizedBox(height: 16),
+                  const SectionLabel('Why? (optional)'),
+                  const SizedBox(height: 8),
+                  Wrap(spacing: 8, runSpacing: 8, children: [
+                    for (final r in _reasons)
+                      ChoiceChip(
+                        label: Text(r),
+                        selected: _why == r,
+                        onSelected: (on) => setState(() => _why = on ? r : null),
+                      ),
+                  ]),
+                  const SizedBox(height: 16),
                   BusyButton(
                     onPressed: _sku == null
                         ? null
                         : () async {
                             final r = asJson(await api('request_exchange',
-                                {'p_order': widget.order['id'], 'p_order_item': item['id'], 'p_sku': _sku}));
+                                {'p_order': widget.order['id'], 'p_order_item': item['id'], 'p_sku': _sku, 'p_reason': _why}));
                             if (context.mounted) Navigator.pop(context, r['order_id'] as String);
                           },
                     child: const Text('Send the new size'),
@@ -846,7 +861,7 @@ class _DoorChoiceState extends State<_DoorChoice> {
               _PieceChoice(
                 item: i,
                 back: n < (_back[i['id']] ?? 0),
-                onTap: () => setState(() {
+                onTap: i['no_returns'] == true ? null : () => setState(() {
                   final id = i['id'] as String;
                   final now = _back[id] ?? 0;
                   _back[id] = n < now ? now - 1 : now + 1;
@@ -881,7 +896,9 @@ class _PieceChoice extends StatelessWidget {
   const _PieceChoice({required this.item, required this.back, required this.onTap});
   final Json item;
   final bool back;
-  final VoidCallback onTap;
+
+  /// Null for a no-returns piece, which can't be handed back.
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -912,7 +929,9 @@ class _PieceChoice extends StatelessWidget {
               ),
               AnimatedSwitcher(
                 duration: const Duration(milliseconds: 180),
-                child: back
+                child: onTap == null
+                    ? StatusPill('No returns', key: const ValueKey('fixed'), color: c.muted)
+                    : back
                     ? StatusPill('Send back', key: const ValueKey('back'), color: c.warn)
                     : StatusPill('Keep', key: const ValueKey('keep'), color: c.ok),
               ),

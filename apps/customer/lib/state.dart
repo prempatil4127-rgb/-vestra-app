@@ -8,8 +8,11 @@ import 'package:vestra_core/vestra_core.dart';
 class BagLine {
   BagLine({required this.product, required this.sku, required this.qty});
   final Json product;
-  final Json sku;
+  Json sku;
   int qty;
+
+  /// The price when it was added, once the store's price has changed since (see AppState.repriceBag).
+  int? was;
 
   String get skuId => sku['id'] as String;
   int get price => (sku['price'] as num).toInt();
@@ -186,6 +189,23 @@ class AppState extends ChangeNotifier {
     _bagSave = Timer(const Duration(milliseconds: 700), () {
       api('save_bag', {'p_items': bagItems}).catchError((_) => null); // shortcut: a failed save is retried on the next change
     });
+  }
+
+  /// Takes today's prices from a quote, so the bag bar and totals follow; each line remembers what it was.
+  void repriceBag(List<Json> quoted) {
+    var changed = false;
+    for (final q in quoted) {
+      final line = bag[q['sku_id']];
+      final now = (q['price'] as num?)?.toInt();
+      if (line == null || now == null || now == line.price) continue;
+      line.was ??= line.price;
+      line.sku = {...line.sku, 'price': now};
+      changed = true;
+    }
+    if (changed) {
+      _saveBag();
+      notifyListeners();
+    }
   }
 
   int qtyOf(String skuId) => bag[skuId]?.qty ?? 0;

@@ -71,6 +71,7 @@ class _BagScreenState extends State<BagScreen> {
         _quote = q;
         _error = null;
       });
+      app.repriceBag(asList(q['lines']));
     } catch (e) {
       if (mounted) setState(() => _error = e);
     }
@@ -331,6 +332,8 @@ class _LineTile extends StatelessWidget {
       'unavailable' => 'No longer available',
       _ => null,
     };
+    final now = line.price;
+    final was = line.was;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -351,7 +354,14 @@ class _LineTile extends StatelessWidget {
             Text(sku['size'] == 'Free' ? sku['colour'] as String : 'Size ${sku['size']} · ${sku['colour']}',
                 style: context.text.bodySmall),
             const SizedBox(height: 4),
-            Text(rupees(line.price * line.qty), style: mono(context, weight: FontWeight.w700)),
+            Text(rupees(now * line.qty), style: mono(context, weight: FontWeight.w700)),
+            if (was != null && was != now)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                    now < was ? 'Price dropped from ${rupees(was)} to ${rupees(now)}' : 'Price went up from ${rupees(was)} to ${rupees(now)}',
+                    style: context.text.bodySmall?.copyWith(color: now < was ? c.ok : c.warn, fontWeight: FontWeight.w700)),
+              ),
             if (warning != null)
               Padding(
                 padding: const EdgeInsets.only(top: 4),

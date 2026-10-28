@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:vestra_core/vestra_core.dart';
 
 import '../state.dart';
@@ -161,7 +162,17 @@ class HelpScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Complaints & help')),
+        appBar: AppBar(title: const Text('Complaints & help'), actions: [
+          // Shown once ops set whatsapp_support (a number with country code) in Console > Settings.
+          if ('${app.settings['whatsapp_support'] ?? ''}'.replaceAll(RegExp(r'\D'), '') case final String number
+              when number.length >= 10)
+            TextButton.icon(
+              icon: const Icon(Icons.chat_outlined),
+              label: const Text('WhatsApp'),
+              onPressed: () => launchUrl(Uri.parse('https://wa.me/$number?text=${Uri.encodeComponent('Hi Vestra, I need help.')}'),
+                  mode: LaunchMode.externalApplication),
+            ),
+        ]),
         floatingActionButton: FloatingActionButton.extended(
           icon: const Icon(Icons.report_problem_outlined),
           label: const Text('Raise a complaint'),
@@ -561,6 +572,24 @@ class AlertSettingsScreen extends StatelessWidget {
 
 /// Removes the account and personal data. Past orders stay for the records, without the shopper's name.
 Future<void> _deleteAccount(BuildContext context) async {
+  // Why they're leaving, kept without who it was. Skipping is fine.
+  final reason = await showModalBottomSheet<(String?,)>(
+    context: context,
+    showDragHandle: true,
+    builder: (context) => SafeArea(
+      child: ListView(shrinkWrap: true, padding: const EdgeInsets.fromLTRB(16, 0, 16, 16), children: [
+        Text('Why are you leaving?', style: context.text.titleLarge),
+        const SizedBox(height: 4),
+        Text('It helps us get better. You can skip this.', style: context.text.bodySmall?.copyWith(color: context.colors.muted)),
+        const SizedBox(height: 8),
+        for (final r in const ['I don\'t use it enough', 'Too few brands or sizes', 'Delivery was slow', 'Prices are too high',
+            'I have another account', 'Something else'])
+          ListTile(title: Text(r), trailing: const Icon(Icons.chevron_right_rounded), onTap: () => Navigator.pop(context, (r,))),
+        TextButton(onPressed: () => Navigator.pop(context, (null,)), child: const Text('Skip')),
+      ]),
+    ),
+  );
+  if (reason == null || !context.mounted) return;
   final wallet = app.walletBalance > 0 ? ' The ${rupees(app.walletBalance)} in your Vestra wallet will be lost.' : '';
   if (!await confirm(context, 'Delete your account?',
       'Your name, addresses, wishlist, collections, saved bag and try-on photos are deleted. Past orders are kept '
@@ -569,7 +598,7 @@ Future<void> _deleteAccount(BuildContext context) async {
     return;
   }
   if (!context.mounted) return;
-  final photos = await attempt(context, () => api('delete_my_account'));
+  final photos = await attempt(context, () => api('delete_my_account', {'p_reason': reason.$1}));
   if (photos == null) return;
   await removePrivate('tryon', [for (final p in photos as List) '$p']);
   await signOut();
