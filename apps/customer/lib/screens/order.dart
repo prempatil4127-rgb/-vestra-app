@@ -47,6 +47,7 @@ class _OrderBody extends StatelessWidget {
     final active = _active.contains(status);
     final delivery = asJson(o['delivery'] ?? {});
     final (title, subtitle) = _headline(o, status, drone, delivery);
+    final changeable = status == 'placed' || status == 'confirmed';
     return RefreshIndicator(
       onRefresh: reload,
       child: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 32), children: [
@@ -135,7 +136,9 @@ class _OrderBody extends StatelessWidget {
         const SizedBox(height: 20),
         const SectionLabel('Items'),
         const SizedBox(height: 8),
-        for (final i in asList(o['items'])) _ItemRow(item: i),
+        // Before packing starts, a piece can change to another size at the same price, and the address can change.
+        for (final i in asList(o['items']))
+          _ItemRow(item: i, onChangeSize: changeable ? () => _changeSize(context, o, i, reload) : null),
         const SizedBox(height: 14),
         _OrderBill(order: o),
         if (o['exchange_of'] != null)
@@ -165,7 +168,10 @@ class _OrderBody extends StatelessWidget {
         const SizedBox(height: 20),
         const SectionLabel('Delivered to'),
         const SizedBox(height: 6),
-        Text(_address(asJson(o['address'])), style: context.text.bodyMedium),
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(child: Text(_address(asJson(o['address'])), style: context.text.bodyMedium)),
+          if (changeable && !drone) TextButton(onPressed: () => _changeAddress(context, o, reload), child: const Text('Change')),
+        ]),
         const SizedBox(height: 20),
         if (o['can_cancel'] == true)
           BusyButton(
@@ -420,8 +426,9 @@ class _InfoRow extends StatelessWidget {
 }
 
 class _ItemRow extends StatelessWidget {
-  const _ItemRow({required this.item});
+  const _ItemRow({required this.item, this.onChangeSize});
   final Json item;
+  final VoidCallback? onChangeSize;
 
   @override
   Widget build(BuildContext context) {
@@ -446,6 +453,15 @@ class _ItemRow extends StatelessWidget {
             if (returned > 0)
               Text(returned == qty ? 'Returned' : '$returned returned',
                   style: context.text.bodySmall?.copyWith(color: context.colors.warn, fontWeight: FontWeight.w700)),
+            if (onChangeSize != null && i['size'] != 'Free')
+              InkWell(
+                onTap: onChangeSize,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Text('Change size',
+                      style: context.text.bodySmall?.copyWith(color: context.colors.accent, fontWeight: FontWeight.w700)),
+                ),
+              ),
           ]),
         ),
         Text(rupees((i['unit_price'] as num) * qty), style: mono(context)),
@@ -899,4 +915,71 @@ class _PieceChoice extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Sizes of the same piece at the same price that are in stock here; picking one changes the order.
+Future<void> _changeSize(BuildContext context, Json order, Json item, Future<void> Function() reload) async {
+  final product = asJson(await attempt(context, () => api('product_detail', {'p_product': item['product_id'], 'p_store': app.storeId})));
+  if (!context.mounted || product.isEmpty) return;
+  final sizes = [
+    for (final s in asList(product['skus']))
+      if (s['colour'] == item['colour'] && s['price'] == item['unit_price'] && s['id'] != item['sku_id']) s,
+  ];
+  final picked = await showModalBottomSheet<Json>(
+    context: context,
+    showDragHandle: true,
+    builder: (context) => SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text('Change size', style: context.text.titleLarge),
+          const SizedBox(height: 4),
+          Text('${item['title']} · now ${item['size']}', style: context.text.bodyMedium?.copyWith(color: context.colors.muted)),
+          const SizedBox(height: 16),
+          if (sizes.isEmpty)
+            const Text('No other size at this price is in stock right now.')
+          else
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              for (final s in sizes)
+                ChoiceChip(
+                  label: Text(s['size'] as String),
+                  selected: false,
+                  onSelected: (s['available'] as num) > 0 ? (_) => Navigator.pop(context, s) : null,
+                ),
+            ]),
+        ]),
+      ),
+    ),
+  );
+  if (picked == null || !context.mounted) return;
+  await attempt(context, () => api('order_change_size', {'p_order': order['id'], 'p_item': item['id'], 'p_sku': picked['id']}));
+  await reload();
+}
+
+/// Another saved address in the same delivery area.
+Future<void> _changeAddress(BuildContext context, Json order, Future<void> Function() reload) async {
+  final picked = await showModalBottomSheet<Json>(
+    context: context,
+    showDragHandle: true,
+    builder: (context) => SafeArea(
+      child: ListView(shrinkWrap: true, padding: const EdgeInsets.fromLTRB(16, 0, 16, 16), children: [
+        Text('Deliver to', style: context.text.titleLarge),
+        const SizedBox(height: 4),
+        Text('Addresses nearby only, so your delivery fee and time stay the same.',
+            style: context.text.bodySmall?.copyWith(color: context.colors.muted)),
+        const SizedBox(height: 8),
+        for (final a in app.addresses)
+          ListTile(
+            leading: const Icon(Icons.location_on_outlined),
+            title: Text(a['label'] as String? ?? 'Address'),
+            subtitle: Text([a['flat'], a['society']].whereType<String>().where((x) => x.isNotEmpty).join(', ')),
+            enabled: a['serviceable'] == true,
+            onTap: () => Navigator.pop(context, a),
+          ),
+      ]),
+    ),
+  );
+  if (picked == null || !context.mounted) return;
+  await attempt(context, () => api('order_change_address', {'p_order': order['id'], 'p_address': picked['id']}));
+  await reload();
 }
