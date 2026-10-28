@@ -27,6 +27,10 @@ test('the second order to the same address goes to the same rider, marked as com
 
   const second = await order(home)
   assert.deepEqual(await delivery(second), { status: 'assigned', rider_id: riderId, combined_with: first })
+  const fees = await sql('select delivery_fee, total, subtotal, discount from orders where id = any($1) order by placed_at', [[first, second]])
+  assert.ok(Number(fees[0].delivery_fee) > 0, 'the first order pays for the trip')
+  assert.deepEqual([Number(fees[1].delivery_fee), Number(fees[1].total)], [0, Number(fees[1].subtotal) - Number(fees[1].discount)],
+    'the joining order pays no delivery fee')
   const [firstNo, secondNo] = await Promise.all([first, second].map(async (o) => (await nina('order_detail', { p_order: o })).order_no))
   assert.equal((await nina('order_detail', { p_order: second })).together_with, firstNo)
   assert.equal((await nina('order_detail', { p_order: first })).together_with, secondNo, 'both orders show the link')
@@ -49,4 +53,16 @@ test('no joining once the rider has left the store, or for another address', asy
   const far = await nina('save_address', { p: { lat: 18.5605, lng: 73.7885, flat: '2Z' } })
   assert.equal((await delivery(await order(far))).combined_with, null, 'another address goes out on its own')
   assert.equal((await delivery(await order(home))).combined_with, late, 'the same address still joins')
+})
+
+test('a joining order paid online gets its delivery fee back', async () => {
+  const home = (await nina('my_addresses', {}))[0]
+  const placed = await nina('place_order', { p_address: home.id, p_mode: 'rider', p_try_at_door: false,
+    p_payment: 'online', p_items: [{ sku_id: kajal.id, qty: 1 }] })
+  const [before] = await sql('select delivery_fee from orders where id = $1', [placed.order_id])
+  await nina('dev_pay', { p_order: placed.order_id })
+  assert.ok((await delivery(placed.order_id)).combined_with, 'it joined the trip')
+  const refunds = await sql('select amount, reason from refunds where order_id = $1', [placed.order_id])
+  assert.deepEqual(refunds.map((r) => Number(r.amount)), [Number(before.delivery_fee)])
+  assert.match(refunds[0].reason, /Delivery fee off/)
 })
