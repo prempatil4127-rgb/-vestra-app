@@ -253,6 +253,7 @@ class _ProductEditorState extends State<ProductEditor> {
   late final _care = TextEditingController(text: p['care'] as String?);
   late final _hsn = TextEditingController(text: p['hsn_code'] as String?);
   late final _gst = TextEditingController(text: '${p['gst_rate'] ?? 5}');
+  late bool _noReturns = p['no_returns'] == true;
   late String? _category = p['category_slug'] as String?;
   late String _gender = p['gender'] as String? ?? 'women';
   late final Set<String> _occ = {for (final o in (p['occasions'] as List? ?? [])) o as String};
@@ -314,6 +315,7 @@ class _ProductEditorState extends State<ProductEditor> {
           'occasions': _occ.toList(),
           'hsn_code': _hsn.text.trim(),
           'gst_rate': double.tryParse(_gst.text) ?? 5,
+          'no_returns': _noReturns,
           'skus': skus,
         },
       }),
@@ -538,6 +540,13 @@ class _ProductEditorState extends State<ProductEditor> {
                         ),
                       ),
                     ],
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    value: _noReturns,
+                    onChanged: _editable ? (v) => setState(() => _noReturns = v) : null,
+                    title: const Text('No returns'),
+                    subtitle: const Text('For innerwear, opened beauty and similar. Shoppers can\'t return, swap or hand it back at the door.'),
                   ),
                   const SizedBox(height: 14),
                   const SectionLabel('Occasions'),

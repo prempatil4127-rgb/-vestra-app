@@ -189,7 +189,9 @@ class _ProductBodyState extends State<_ProductBody> {
                         text: 'Arrives in about ${address?['catalog_eta_min'] ?? address?['eta_min']} min from ${address?['store_name']}'),
                 if (isApparel(slug))
                   const _Promise(icon: Icons.checkroom_rounded, text: 'Try it on at the door. Pay only for what you keep.'),
-                const _Promise(icon: Icons.replay_rounded, text: 'Easy returns within 24 hours, refund to your original payment'),
+                p['no_returns'] == true
+                    ? const _Promise(icon: Icons.block_rounded, text: "No returns or exchanges on this piece. It can't be handed back at the door.")
+                    : const _Promise(icon: Icons.replay_rounded, text: 'Easy returns within 24 hours, refund to your original payment'),
               ]),
             ),
             const SizedBox(height: 22),

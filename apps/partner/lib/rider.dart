@@ -744,18 +744,22 @@ class _TryOnState extends State<_TryOn> {
               Expanded(
                 child: Text('${i['title']} · ${i['size'] == 'Free' ? i['colour'] : i['size']}', style: context.text.bodyMedium),
               ),
-              Text('Returned', style: context.text.bodySmall),
-              IconButton(
-                tooltip: 'One less returned',
-                icon: const Icon(Icons.remove_circle_outline_rounded),
-                onPressed: (_returned[i['id']] ?? 0) == 0 ? null : () => setState(() => _returned[i['id'] as String] = _returned[i['id']]! - 1),
-              ),
-              Text('${_returned[i['id']] ?? 0}', style: mono(context, weight: FontWeight.w700, color: (_returned[i['id']] ?? 0) > 0 ? c.warn : c.ink)),
-              IconButton(
-                tooltip: 'One more returned',
-                icon: const Icon(Icons.add_circle_outline_rounded),
-                onPressed: (_returned[i['id']] ?? 0) >= (i['qty'] as num) ? null : () => setState(() => _returned[i['id'] as String] = (_returned[i['id']] ?? 0) + 1),
-              ),
+              if (i['no_returns'] == true)
+                Text('No returns', style: context.text.bodySmall?.copyWith(color: c.muted))
+              else ...[
+                Text('Returned', style: context.text.bodySmall),
+                IconButton(
+                  tooltip: 'One less returned',
+                  icon: const Icon(Icons.remove_circle_outline_rounded),
+                  onPressed: (_returned[i['id']] ?? 0) == 0 ? null : () => setState(() => _returned[i['id'] as String] = _returned[i['id']]! - 1),
+                ),
+                Text('${_returned[i['id']] ?? 0}', style: mono(context, weight: FontWeight.w700, color: (_returned[i['id']] ?? 0) > 0 ? c.warn : c.ink)),
+                IconButton(
+                  tooltip: 'One more returned',
+                  icon: const Icon(Icons.add_circle_outline_rounded),
+                  onPressed: (_returned[i['id']] ?? 0) >= (i['qty'] as num) ? null : () => setState(() => _returned[i['id'] as String] = (_returned[i['id']] ?? 0) + 1),
+                ),
+              ],
             ]),
           ),
         const Divider(height: 20),
