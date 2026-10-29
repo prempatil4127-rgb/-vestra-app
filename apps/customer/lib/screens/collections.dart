@@ -3,6 +3,7 @@ import 'package:vestra_core/vestra_core.dart';
 
 import '../state.dart';
 import 'effects.dart';
+import 'poll.dart';
 import 'share.dart';
 import 'shop.dart';
 
@@ -112,11 +113,29 @@ class CollectionScreen extends StatelessWidget {
                           top: false,
                           child: Padding(
                             padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                            child: FilledButton.icon(
-                              onPressed: () => shareCollection(context, col['name'] as String, cards),
-                              icon: const Icon(Icons.ios_share_rounded),
-                              label: const Text('Share this collection'),
-                            ),
+                            child: Row(children: [
+                              Expanded(
+                                child: OutlinedButton.icon(
+                                  onPressed: () => shareCollection(context, col['name'] as String, cards),
+                                  icon: const Icon(Icons.ios_share_rounded),
+                                  label: const Text('Share'),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: FilledButton.icon(
+                                  // Friends on Vestra vote fire or no on each piece, by a code.
+                                  onPressed: () => attempt(context, () async {
+                                    final poll = asJson(await api('poll_create', {'p_collection': id}));
+                                    if (!context.mounted) return;
+                                    await Navigator.push(
+                                        context, MaterialPageRoute(builder: (_) => PollScreen(code: poll['code'] as String)));
+                                  }),
+                                  icon: const Icon(Icons.how_to_vote_outlined),
+                                  label: const Text('Ask friends'),
+                                ),
+                              ),
+                            ]),
                           ),
                         ),
                       ]);
