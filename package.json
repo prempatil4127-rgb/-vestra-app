@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test:db": "node --test supabase/tests/*.test.mjs",
+    "test:security": "node --test supabase/tests/security.test.mjs supabase/tests/security_http.test.mjs",
+    "test:db": "node --test --test-concurrency=2 supabase/tests/*.test.mjs",
     "dev:api": "node supabase/local/server.mjs",
     "demo": "node supabase/local/server.mjs --demo"
   },
