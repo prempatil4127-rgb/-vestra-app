@@ -181,21 +181,30 @@ class _BagScreenState extends State<BagScreen> {
                     ),
                 ]),
               ),
+              // Two plain choices with the trade-off spelled out, instead of a switch.
               if (!_drone)
-                Card(
-                  child: SwitchListTile(
-                    value: _tryOn,
-                    onChanged: (v) async {
-                      if (v && !await showTryAtDoorRules(context, agree: true)) return;
-                      _set(() => _tryOn = v);
-                    },
-                    title: Text('Try at the door · ${rupees(tryFee())}', style: context.text.titleSmall),
-                    subtitle: Text(
-                      'Your rider waits up to ${app.settings['try_at_door_wait_min'] ?? 10} minutes. '
-                      'Keep what fits, hand back the rest.',
-                      style: context.text.bodySmall,
+                _Section(
+                  title: 'Try it on first?',
+                  child: Column(children: [
+                    _Option(
+                      selected: _tryOn,
+                      icon: Icons.checkroom_rounded,
+                      title: 'Try at the door · ${rupees(tryFee())}',
+                      subtitle: 'Your rider waits up to ${app.settings['try_at_door_wait_min'] ?? 10} minutes. '
+                          'Pay only for what you keep.',
+                      onTap: () async {
+                        if (!_tryOn && !await showTryAtDoorRules(context, agree: true)) return;
+                        _set(() => _tryOn = true);
+                      },
                     ),
-                  ),
+                    _Option(
+                      selected: !_tryOn,
+                      icon: Icons.local_shipping_outlined,
+                      title: 'Just deliver it',
+                      subtitle: 'No extra fee. Changed your mind? Most pieces can be returned within 24 hours.',
+                      onTap: () => _set(() => _tryOn = false),
+                    ),
+                  ]),
                 ),
               if (!_drone)
                 Align(

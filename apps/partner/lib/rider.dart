@@ -636,7 +636,7 @@ class _JobStep extends StatelessWidget {
     if (status == 'arrived' && job['try_at_door'] == true) {
       return _StepCard(
         title: 'Hand over the bag for try-on',
-        body: 'The customer has up to 10 minutes. Wait at the door.',
+        body: 'The customer has up to ${job['tryon_minutes'] ?? 10} minutes. Wait at the door.',
         action: BusyButton(onPressed: () => _call('rider_start_tryon'), child: const Text('Start try-on')),
       );
     }
@@ -684,7 +684,7 @@ class _TryOn extends StatefulWidget {
 
 class _TryOnState extends State<_TryOn> {
   final Map<String, int> _returned = {};
-  final _started = DateTime.now();
+  final _opened = DateTime.now();
   Timer? _tick;
 
   @override
@@ -702,7 +702,10 @@ class _TryOnState extends State<_TryOn> {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    final left = const Duration(minutes: 10) - DateTime.now().difference(_started);
+    // The end comes from the server, so reopening the app doesn't restart the clock.
+    final ends = parseTime(widget.job['tryon_ends_at']) ??
+        _opened.add(Duration(minutes: (widget.job['tryon_minutes'] as num? ?? 10).toInt()));
+    final left = ends.difference(DateTime.now());
     final items = asList(widget.job['items']);
     final kept = items.fold<num>(0, (s, i) => s + (i['unit_price'] as num) * ((i['qty'] as num) - (_returned[i['id']] ?? 0)));
     return _StepCard(
