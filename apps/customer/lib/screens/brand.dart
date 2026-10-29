@@ -17,7 +17,7 @@ class BrandScreen extends StatelessWidget {
           load: () async => asList(await api('browse', {'p_store': app.storeId, 'p_brand': brandId, 'p_limit': 100})),
           placeholder: const SkeletonGrid(),
           builder: (context, products, _) => products.isEmpty
-              ? const MessagePanel(icon: Icons.checkroom_rounded, title: 'Nothing here right now', body: 'New pieces arrive every week.')
+              ? const MessagePanel(icon: Icons.checkroom_rounded, title: 'Nothing here right now', body: 'This brand is restocking. New pieces land every week, so check back soon.')
               : GridView.builder(
                   padding: const EdgeInsets.all(16),
                   gridDelegate: productGridDelegate,

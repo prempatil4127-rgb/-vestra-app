@@ -71,6 +71,12 @@ TextStyle mono(BuildContext context, {double size = 14, FontWeight weight = Font
     fontFamily: 'JetBrains Mono', package: 'vestra_core', fontFamilyFallback: devanagari, fontSize: size, fontWeight: weight,
     color: color ?? context.colors.ink, fontFeatures: const [FontFeature.tabularFigures()]);
 
+/// Magazine-style headings: occasions, edits and stories. It has one weight, so size and italics do the work.
+TextStyle editorial(BuildContext context, {double size = 26, bool italic = false, Color? color}) => TextStyle(
+    fontFamily: 'Instrument Serif', package: 'vestra_core', fontFamilyFallback: devanagari, fontSize: size,
+    fontWeight: FontWeight.w400, fontStyle: italic ? FontStyle.italic : FontStyle.normal, height: 1.05, letterSpacing: -0.2,
+    color: color ?? context.colors.ink);
+
 ThemeData vestraTheme(Brightness brightness) {
   final c = brightness == Brightness.dark ? VestraColors.dark : VestraColors.light;
   final body = ThemeData(brightness: brightness, fontFamily: 'Figtree', fontFamilyFallback: devanagari, package: 'vestra_core')

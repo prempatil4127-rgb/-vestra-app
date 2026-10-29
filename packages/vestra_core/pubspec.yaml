@@ -42,6 +42,11 @@ flutter:
           weight: 700
         - asset: fonts/BricolageGrotesque-800.ttf
           weight: 800
+    - family: Instrument Serif
+      fonts:
+        - asset: fonts/InstrumentSerif-Regular.ttf
+        - asset: fonts/InstrumentSerif-Italic.ttf
+          style: italic
     - family: JetBrains Mono
       fonts:
         - asset: fonts/JetBrainsMono-500.ttf

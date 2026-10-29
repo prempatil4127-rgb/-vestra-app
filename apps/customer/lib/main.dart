@@ -65,8 +65,8 @@ class _Ready extends StatelessWidget {
               return const Scaffold(
                 body: MessagePanel(
                   icon: Icons.system_update_rounded,
-                  title: 'Please update Vestra',
-                  body: 'This version is too old. Update the app from the Play Store or App Store to keep shopping.',
+                  title: 'Time for a quick update',
+                  body: 'This version of Vestra can\'t place orders any more. Update it from the Play Store or App Store. It takes a minute.',
                 ),
               );
             }

@@ -77,22 +77,18 @@ class ProductCard extends StatelessWidget {
     final price = p['price'] as num;
     final mrp = p['mrp'] as num?;
     final off = mrp == null ? 0 : percentOff(price, mrp);
-    final radius = BorderRadius.circular(18);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: radius,
-        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.06), blurRadius: 16, offset: const Offset(0, 6))],
-      ),
-      child: Material(
-        color: c.surface,
-        shape: RoundedRectangleBorder(borderRadius: radius, side: BorderSide(color: c.line.withValues(alpha: 0.7))),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
+    final radius = BorderRadius.circular(14);
+    return Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+          borderRadius: radius,
           onTap: () => openProduct(context, p['id'] as String),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             // The photo takes whatever height the grid gives; the text block below is fixed.
             Expanded(
-              child: Stack(fit: StackFit.expand, children: [
+              child: ClipRRect(
+                borderRadius: radius,
+                child: Stack(fit: StackFit.expand, children: [
                 Hero(
                   tag: 'product-${p['id']}',
                   child: ProductSwatch(
@@ -104,34 +100,29 @@ class ProductCard extends StatelessWidget {
                     child: Center(child: StatusPill('Sold out', color: c.ink)),
                   )
                 else ...[
-                  if (off > 0)
-                    Positioned(left: 0, top: 10, child: _Ribbon('$off% OFF', color: sectionHue(context, null)))
-                  else if (p['is_new'] == true)
-                    Positioned(left: 0, top: 10, child: _Ribbon('NEW', color: c.ink)),
+                  if (p['is_new'] == true) Positioned(left: 0, top: 10, child: _Ribbon('New in', color: c.ink)),
                   Positioned(right: 8, bottom: 8, child: _AddButton(product: p)),
                 ],
                 Positioned(right: 4, top: 4, child: WishHeart(product: p['id'] as String)),
               ]),
+              ),
             ),
             SizedBox(
-              height: p['best'] == null ? 112 : 128,
+              height: p['best'] == null ? 108 : 124,
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
+                padding: const EdgeInsets.fromLTRB(2, 8, 2, 4),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   if (app.address != null)
                     // Only Express items come in the quick time; the rest take the store's catalogue time.
                     Builder(builder: (context) {
                       final express = p['is_express'] == true;
                       final tone = express ? c.ok : c.muted;
-                      return Container(
-                        padding: const EdgeInsets.fromLTRB(3, 1, 6, 1),
-                        decoration: BoxDecoration(color: tone.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(6)),
-                        child: Row(mainAxisSize: MainAxisSize.min, children: [
-                          Icon(express ? Icons.bolt_rounded : Icons.schedule_rounded, size: 13, color: tone),
-                          Text('${app.address![express ? 'eta_min' : 'catalog_eta_min'] ?? app.address!['eta_min']} MINS',
-                              style: context.text.labelSmall?.copyWith(color: tone, fontSize: 10, letterSpacing: 0.4)),
-                        ]),
-                      );
+                      return Row(mainAxisSize: MainAxisSize.min, children: [
+                        Icon(express ? Icons.bolt_rounded : Icons.schedule_rounded, size: 13, color: tone),
+                        const SizedBox(width: 2),
+                        Text('In ${app.address![express ? 'eta_min' : 'catalog_eta_min'] ?? app.address!['eta_min']} min',
+                            style: context.text.labelSmall?.copyWith(color: tone, fontSize: 11, letterSpacing: 0)),
+                      ]);
                     }),
                   const SizedBox(height: 2),
                   Text(p['title'] as String,
@@ -140,15 +131,17 @@ class ProductCard extends StatelessWidget {
                   const Spacer(),
                   Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 6, children: [
                     Text(rupees(price), style: mono(context, size: 14, weight: FontWeight.w700)),
-                    if (off > 0)
+                    if (off > 0) ...[
                       Text(rupees(mrp), style: mono(context, size: 12, color: c.muted).copyWith(decoration: TextDecoration.lineThrough)),
+                      Text('$off% off', style: context.text.labelSmall?.copyWith(color: c.accent, letterSpacing: 0)),
+                    ],
                   ]),
                   // The price the shopper really pays with the best coupon they can use on this item.
                   if (p['best'] case final Json best)
                     Text.rich(
                       TextSpan(children: [
-                        TextSpan(text: 'Best ${rupees(best['price'] as num)}', style: const TextStyle(fontWeight: FontWeight.w800)),
-                        TextSpan(text: ' · ${best['code']}', style: const TextStyle(fontSize: 10)),
+                        TextSpan(text: rupees(best['price'] as num), style: const TextStyle(fontWeight: FontWeight.w800)),
+                        TextSpan(text: ' with ${best['code']}'),
                       ]),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -159,7 +152,6 @@ class ProductCard extends StatelessWidget {
             ),
           ]),
         ),
-      ),
     );
   }
 }
@@ -716,7 +708,7 @@ class _CategoryScreenState extends State<CategoryScreen> {
                 placeholder: const SkeletonGrid(padding: EdgeInsets.fromLTRB(10, 10, 10, 24)),
                 builder: (context, products, _) => products.isEmpty
                     ? const MessagePanel(
-                        icon: Icons.checkroom_rounded, title: 'Nothing here yet', body: 'New pieces arrive every week.')
+                        icon: Icons.checkroom_rounded, title: 'Nothing here yet', body: 'We\'re still stocking this shelf. New pieces arrive every week.')
                     : GridView.builder(
                         padding: const EdgeInsets.fromLTRB(10, 10, 10, 24),
                         gridDelegate: productGridDelegate,

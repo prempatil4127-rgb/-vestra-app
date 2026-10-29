@@ -32,7 +32,7 @@ class _TrendsScreenState extends State<TrendsScreen> {
         SizedBox(
           height: 48,
           child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 16), children: [
-            for (final (key, name) in [(null, 'Everything'), ...occasionNames.entries.map((e) => (e.key, e.value))])
+            for (final (key, name) in [(null, 'Everything'), ...occasionChoices()])
               Padding(
                 padding: const EdgeInsets.only(right: 8),
                 child: ChoiceChip(
