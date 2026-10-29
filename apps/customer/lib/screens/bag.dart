@@ -85,7 +85,7 @@ class _BagScreenState extends State<BagScreen> {
     _requote();
   }
 
-  Future<void> _place() async {
+  Future<void> _place({bool whenOpen = false}) async {
     try {
       final order = asJson(await api('place_order', {
         'p_address': app.address!['id'],
@@ -96,6 +96,7 @@ class _BagScreenState extends State<BagScreen> {
         'p_coupon': app.coupon,
         'p_expected_total': _quote?['total'], // the server refuses if a surge started since this total was shown
         'p_use_wallet': _useWallet && app.walletBalance > 0,
+        'p_when_open': whenOpen,
       }));
       app.me?['last_payment'] = _payment; // preselected next time, as the server will also say
       if ((order['pay_now'] as num? ?? 0) > 0 && mounted) await payOnline(context, order);
@@ -253,13 +254,18 @@ class _BagScreenState extends State<BagScreen> {
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
                 child: BusyButton(
-                  onPressed: q == null || q['ok'] != true || q['store_open'] != true ? null : _place,
+                  // While the store is closed, rider orders can be booked for opening time.
+                  onPressed: q == null || q['ok'] != true || (q['store_open'] != true && _drone)
+                      ? null
+                      : () => _place(whenOpen: q['store_open'] != true),
                   child: Text(q == null
                       ? 'Pricing your bag…'
                       : q['ok'] != true
                           ? 'Fix the items marked above'
                           : q['store_open'] != true
-                              ? 'Store is closed right now'
+                              ? _drone
+                                  ? 'Store is closed. Choose rider to book for later'
+                                  : 'Book for when the store opens · ${rupees(total - wallet)}'
                               : feeNow > 0
                                   ? 'Pay ${rupees(feeNow)} and place order'
                                   : 'Place order · ${rupees(total - wallet)}'),

@@ -1738,6 +1738,8 @@ const _settingHelp = {
   'maintenance_message': 'The words on the "Back soon" screen',
   'min_app_build': 'Shopper apps older than this build number are asked to update (0 = never)',
   'whatsapp_support': 'WhatsApp number for shopper help, with country code (e.g. 919876543210). Empty hides the button',
+  'vestra_legal_name': "Vestra's registered company name, printed on invoices for delivery and try-at-door fees",
+  'vestra_gstin': "Vestra's GSTIN for those invoices (15 characters). Empty prints 'not given'",
   'return_window_hours': 'Hours after delivery that returns stay open',
   'pay_at_door_max': 'Largest pay-at-door order, in paise',
   'offer_seconds': 'Seconds a rider has to accept an order',

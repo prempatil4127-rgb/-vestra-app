@@ -230,6 +230,7 @@ if (!hasRiderOps) console.log('Rider shifts and SOS are off: this saved data pre
 const hasLoad = (await db.query(`select to_regproc('public.store_load_check') as f`)).rows[0].f
 if (!hasLoad) console.log('Store auto pause is off: this saved data predates it. Restart with --reset to turn it on.')
 const hasPickers = (await db.query(`select to_regproc('public.picker_check') as f`)).rows[0].f
+const hasBookings = (await db.query(`select to_regproc('public.release_scheduled_orders') as f`)).rows[0].f
 if (!hasPickers) console.log('Picker assignment is off: this saved data predates it. Restart with --reset to turn it on.')
 setInterval(async () => {
   try {
@@ -239,6 +240,7 @@ setInterval(async () => {
     if (hasRiderOps) await rpc(db, { role: 'service_role' }, 'rider_settle')
     if (hasLoad) await rpc(db, { role: 'service_role' }, 'store_load_check')
     if (hasPickers) await rpc(db, { role: 'service_role' }, 'picker_check')
+    if (hasBookings) await rpc(db, { role: 'service_role' }, 'release_scheduled_orders') // every minute in production (cron)
   } catch (e) {
     console.error(`scheduled jobs: ${e.message}`)
   }
