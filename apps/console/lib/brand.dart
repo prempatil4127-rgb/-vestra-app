@@ -253,6 +253,10 @@ class _ProductEditorState extends State<ProductEditor> {
   late final _care = TextEditingController(text: p['care'] as String?);
   late final _hsn = TextEditingController(text: p['hsn_code'] as String?);
   late final _gst = TextEditingController(text: '${p['gst_rate'] ?? 5}');
+  late final _country = TextEditingController(text: p['country_of_origin'] as String? ?? 'India');
+  late final _maker = TextEditingController(text: p['manufacturer'] as String?);
+  late final _packer = TextEditingController(text: p['packer'] as String?);
+  late final _importer = TextEditingController(text: p['importer'] as String?);
   late bool _noReturns = p['no_returns'] == true;
   late String? _category = p['category_slug'] as String?;
   late String _gender = p['gender'] as String? ?? 'women';
@@ -274,7 +278,7 @@ class _ProductEditorState extends State<ProductEditor> {
 
   @override
   void dispose() {
-    for (final c in [_title, _description, _fabric, _care, _hsn, _gst]) {
+    for (final c in [_title, _description, _fabric, _care, _hsn, _gst, _country, _maker, _packer, _importer]) {
       c.dispose();
     }
     for (final s in _skus) {
@@ -316,6 +320,10 @@ class _ProductEditorState extends State<ProductEditor> {
           'hsn_code': _hsn.text.trim(),
           'gst_rate': double.tryParse(_gst.text) ?? 5,
           'no_returns': _noReturns,
+          'country_of_origin': _country.text.trim(),
+          'manufacturer': _maker.text.trim(),
+          'packer': _packer.text.trim(),
+          'importer': _importer.text.trim(),
           'skus': skus,
         },
       }),
@@ -549,6 +557,31 @@ class _ProductEditorState extends State<ProductEditor> {
                     subtitle: const Text('For innerwear, opened beauty and similar. Shoppers can\'t return, swap or hand it back at the door.'),
                   ),
                   const SizedBox(height: 14),
+                  // The law asks for these on the product page. Needed before the product can go to review.
+                  const SectionLabel('Who made it (shown to shoppers)'),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: _country,
+                    enabled: _editable,
+                    decoration: const InputDecoration(labelText: 'Country of origin'),
+                  ),
+                  const SizedBox(height: 12),
+                  for (final (controller, label) in [
+                    (_maker, 'Manufacturer: name and full address with PIN code'),
+                    (_packer, 'Packer: name and address (if not the manufacturer)'),
+                    (_importer, 'Importer: name and address (if made outside India)'),
+                  ]) ...[
+                    TextField(
+                      controller: controller,
+                      enabled: _editable,
+                      maxLength: 400,
+                      minLines: 1,
+                      maxLines: 3,
+                      decoration: InputDecoration(labelText: label),
+                    ),
+                    const SizedBox(height: 4),
+                  ],
+                  const SizedBox(height: 14),
                   const SectionLabel('Occasions'),
                   const SizedBox(height: 6),
                   Wrap(
@@ -710,7 +743,8 @@ class _ProductEditorState extends State<ProductEditor> {
 // Bulk upload ----------------------------------------------------------------
 
 const _template =
-    'title,category_slug,size,colour,colour_hex,mrp,price,sku_code,barcode,weight_g,hsn_code,gst_rate,gender,occasions,fabric,description';
+    'title,category_slug,size,colour,colour_hex,mrp,price,sku_code,barcode,weight_g,hsn_code,gst_rate,gender,occasions,fabric,description,'
+    'country_of_origin,manufacturer,packer,importer';
 
 class _BulkUpload extends StatefulWidget {
   const _BulkUpload();
@@ -762,7 +796,8 @@ class _BulkUploadState extends State<_BulkUpload> {
               SelectableText(_template, style: mono(context, size: 12)),
               const SizedBox(height: 8),
               Text(
-                'Category codes look like women-dresses, men-tees, beauty-lips. Separate occasions with |, e.g. party|festive.',
+                'Category codes look like women-dresses, men-tees, beauty-lips. Separate occasions with |, e.g. party|festive. '
+                'Manufacturer is needed before review (name and address with PIN code); importer too if made outside India.',
                 style: context.text.bodySmall,
               ),
               TextButton.icon(

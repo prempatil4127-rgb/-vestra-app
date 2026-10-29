@@ -336,7 +336,8 @@ test('brand portal: bulk upload, review, approval and stock shipment', async () 
 
   const good = await brand('brand_bulk_import', { p_rows: [
     { title: 'Ikat Wrap Skirt', category_slug: 'women-bottoms', size: 'S', colour: 'Rust', colour_hex: '#A4462B',
-      mrp: '1499', price: '1099.50', occasions: 'brunch|festive', barcode: '8909990000011' },
+      mrp: '1499', price: '1099.50', occasions: 'brunch|festive', barcode: '8909990000011',
+      manufacturer: 'Kesari Studio Pvt. Ltd., 12 Laxmi Road, Pune 411030' },
     { title: 'Ikat Wrap Skirt', category_slug: 'women-bottoms', size: 'M', colour: 'Rust', colour_hex: '#A4462B',
       mrp: '1499', price: '1099.50', occasions: 'brunch|festive' },
   ] })

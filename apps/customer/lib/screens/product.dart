@@ -253,6 +253,7 @@ class _ProductBodyState extends State<_ProductBody> {
               const SizedBox(height: 14),
               Text(p['description'] as String, style: context.text.bodyMedium),
             ],
+            if (p['origin'] case final Json origin) _Origin(origin: origin),
             const SizedBox(height: 24),
           ]),
         ),
@@ -456,5 +457,48 @@ class _ReactionsState extends State<_Reactions> {
           ),
         ),
     ]);
+  }
+}
+
+/// Where it was made and who made, packed and imported it: the law asks for these on every product page.
+class _Origin extends StatelessWidget {
+  const _Origin({required this.origin});
+  final Json origin;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final rows = <(String, String?)>[
+      ('Country of origin', origin['country'] as String?),
+      ('Manufacturer', origin['manufacturer'] as String?),
+      ('Packer', origin['packer'] as String?),
+      ('Importer', origin['importer'] as String?),
+    ].where((r) => r.$2 != null && r.$2!.isNotEmpty).toList();
+    if (rows.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 16),
+      child: Theme(
+        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+        child: Material(
+          color: c.surface,
+          borderRadius: BorderRadius.circular(16),
+          clipBehavior: Clip.antiAlias,
+          child: ExpansionTile(
+            title: Text('Made by', style: context.text.titleSmall),
+            subtitle: Text('Made in ${origin['country']}', style: context.text.bodySmall),
+            childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+            expandedCrossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final (label, value) in rows) ...[
+                Text(label, style: context.text.labelSmall),
+                const SizedBox(height: 2),
+                Text(value!, style: context.text.bodyMedium),
+                const SizedBox(height: 10),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }
