@@ -7,6 +7,7 @@ import '../payment.dart';
 import '../state.dart';
 import 'account.dart';
 import 'effects.dart';
+import 'invoice.dart';
 import 'reviews.dart';
 
 const _active = ['placed', 'confirmed', 'picking', 'packed', 'out_for_delivery', 'arrived', 'trying_on'];
@@ -211,6 +212,14 @@ class _OrderBody extends StatelessWidget {
               trailing: const Icon(Icons.chevron_right_rounded),
               onTap: () => showComplaint(context, orderId: o['id'] as String, orderNo: o['order_no'] as String),
             ),
+            if (const {'delivered', 'return_requested', 'completed'}.contains(status))
+              ListTile(
+                leading: Icon(Icons.receipt_long_outlined, color: c.accent),
+                title: Text('Invoice', style: context.text.titleSmall),
+                subtitle: const Text('Tax invoice for this order, to view or share'),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => InvoiceScreen(orderId: o['id'] as String))),
+              ),
             if (o['can_return'] == true)
               ListTile(
                 leading: Icon(Icons.assignment_return_outlined, color: c.accent),
@@ -257,6 +266,10 @@ class _OrderBody extends StatelessWidget {
   }
 
   static (String, String) _headline(Json o, String status, bool drone, Json delivery) => switch (status) {
+        'placed' when o['scheduled_for'] != null && ((o['pay_now'] as num?) ?? 0) == 0 => (
+            'Booked for ${dayAndTime(o['scheduled_for'])}',
+            'The store is closed now. We start packing when it opens.'
+          ),
         'placed' => ('Waiting for payment', 'Pay to confirm your order.'),
         'confirmed' => ('Order confirmed', 'Your store is starting on it.'),
         'picking' => ('Packing your order', 'Checking every piece, size and colour.'),
