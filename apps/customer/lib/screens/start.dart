@@ -84,7 +84,9 @@ class _StyleQuizState extends State<StyleQuiz> {
             const Spacer(),
             TextButton(onPressed: () => attempt(context, () => app.setStyle('all', const [])), child: const Text('Skip')),
           ]),
-          const SizedBox(height: 24),
+          const SizedBox(height: 28),
+          _Welcome(name: '${app.me?['full_name'] ?? ''}'.trim().split(' ').first),
+          const SizedBox(height: 26),
           Text('Who are you shopping for?', style: context.text.headlineMedium),
           const SizedBox(height: 16),
           Row(children: [
@@ -122,6 +124,37 @@ class _StyleQuizState extends State<StyleQuiz> {
       ),
     );
   }
+}
+
+/// Right after they give their name: a greeting in the magazine serif that rises into place, then one plain line.
+class _Welcome extends StatelessWidget {
+  const _Welcome({required this.name});
+  final String name;
+
+  @override
+  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
+        tween: Tween(begin: 0, end: 1),
+        duration: Duration(milliseconds: MediaQuery.of(context).disableAnimations ? 0 : 900),
+        curve: Curves.easeOutCubic,
+        builder: (context, t, _) => Opacity(
+          opacity: t,
+          child: Transform.translate(
+            offset: Offset(0, 18 * (1 - t)),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text.rich(
+                TextSpan(children: [
+                  TextSpan(text: name.isEmpty ? 'Welcome' : 'Welcome, $name'),
+                  TextSpan(text: '.', style: TextStyle(color: context.colors.accent)),
+                ]),
+                style: editorial(context, size: 42),
+              ),
+              const SizedBox(height: 6),
+              Text('Two quick questions, and home is set up for you.',
+                  style: context.text.bodyLarge?.copyWith(color: context.colors.muted)),
+            ]),
+          ),
+        ),
+      );
 }
 
 class _Choice extends StatelessWidget {

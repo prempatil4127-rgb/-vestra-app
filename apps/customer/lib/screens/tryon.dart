@@ -90,7 +90,7 @@ class _TryOnScreenState extends State<TryOnScreen> {
     final left = (info['left_today'] as num).toInt();
     final last = info['last_photo'] as String?;
     if (info['enabled'] != true) {
-      return const MessagePanel(icon: Icons.bedtime_outlined, title: 'Try-on is resting', body: 'Please try again in a little while.');
+      return const MessagePanel(icon: Icons.hourglass_empty_rounded, title: 'Try-on isn\'t available right now', body: 'Please try again in a few minutes.');
     }
     if (left == 0) {
       return const MessagePanel(icon: Icons.hourglass_empty_rounded, title: 'That\'s all for today',

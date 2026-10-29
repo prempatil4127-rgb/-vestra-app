@@ -133,7 +133,7 @@ class NotificationsScreen extends StatelessWidget {
             return list;
           },
           builder: (context, items, _) => items.isEmpty
-              ? const MessagePanel(icon: Icons.notifications_none_rounded, title: 'Nothing new')
+              ? const MessagePanel(icon: Icons.notifications_none_rounded, title: 'You\'re all caught up', body: 'Order updates, price drops and replies from us show up here.')
               : ListView.separated(
                   itemCount: items.length,
                   separatorBuilder: (_, _) => const Divider(),
@@ -497,8 +497,8 @@ class RefundsScreen extends StatelessWidget {
           builder: (context, refunds, reload) => refunds.isEmpty
               ? const MessagePanel(
                   icon: Icons.currency_rupee_rounded,
-                  title: 'No refunds',
-                  body: 'Refunds for returns, cancellations and complaints show up here.',
+                  title: 'No refunds to show',
+                  body: 'When you return or cancel something, you can follow the money back here.',
                 )
               : ListView.separated(
                   padding: const EdgeInsets.symmetric(vertical: 8),

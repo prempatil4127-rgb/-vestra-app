@@ -20,7 +20,10 @@ class ApiException implements Exception {
   String toString() => message;
 }
 
-Future<void> initBackend() => Supabase.initialize(url: supabaseUrl, publishableKey: supabaseKey);
+Future<void> initBackend() async {
+  await Supabase.initialize(url: supabaseUrl, publishableKey: supabaseKey);
+  _db.auth.onAuthStateChange.listen((_) => _privateFiles.clear());
+}
 
 SupabaseClient get _db => Supabase.instance.client;
 
@@ -77,6 +80,7 @@ Future<void> verifyOtp(String phone, String code) async {
 }
 
 Future<void> signOut() async {
+  _privateFiles.clear();
   await forgetPush();
   await _db.auth.signOut();
 }
@@ -100,7 +104,7 @@ Future<void> removePrivate(String bucket, List<String> paths) async {
   if (paths.isEmpty) return;
   await _db.storage.from(bucket).remove(paths);
   for (final p in paths) {
-    _privateFiles.remove('$bucket/$p');
+    _privateFiles.remove('${_db.auth.currentUser?.id}/$bucket/$p');
   }
 }
 
@@ -122,7 +126,9 @@ final _privateFiles = <String, Future<Uint8List>>{};
 /// Downloads a private photo with the signed-in person's access. Kept for the session so screens that
 /// refresh don't download it again; a failed download is retried next time.
 Future<Uint8List> privateFile(String bucket, String path) {
-  final key = '$bucket/$path';
+  final user = _db.auth.currentUser;
+  if (user == null) return Future.error(ApiException('NOT_SIGNED_IN', 'Please sign in again.'));
+  final key = '${user.id}/$bucket/$path';
   return _privateFiles[key] ??= _db.storage.from(bucket).download(path).catchError((Object e) {
     _privateFiles.remove(key);
     throw e;

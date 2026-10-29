@@ -29,7 +29,7 @@ class _BrandsScreenState extends State<BrandsScreen> {
               ),
               const SizedBox(height: 8),
               if (shown.isEmpty)
-                const MessagePanel(icon: Icons.storefront_outlined, title: 'No brands found', body: 'Try another name.'),
+                const MessagePanel(icon: Icons.storefront_outlined, title: 'No brand by that name', body: 'Check the spelling, or try a shorter name.'),
               for (final (i, b) in shown.indexed) ...[
                 if (i == 0 || _letter(b) != _letter(shown[i - 1]))
                   Padding(padding: const EdgeInsets.fromLTRB(4, 16, 0, 4), child: SectionLabel(_letter(b))),

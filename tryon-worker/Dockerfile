@@ -11,6 +11,6 @@ RUN git clone https://github.com/fashn-AI/fashn-vton-1.5.git fashn && cd fashn &
  && pip install --no-cache-dir safetensors huggingface_hub pillow numpy opencv-python-headless tqdm einops onnxruntime-gpu matplotlib requests \
  && pip install --no-cache-dir --no-deps -e . \
  && python scripts/download_weights.py --weights-dir /app/weights
-COPY worker.py .
+COPY worker.py storage_url.py ./
 ENV FASHN_WEIGHTS_DIR=/app/weights TRYON_STEPS=30
 CMD ["python", "worker.py"]

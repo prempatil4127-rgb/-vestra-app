@@ -22,17 +22,21 @@ class _TrendsScreenState extends State<TrendsScreen> {
   Widget build(BuildContext context) {
     final c = context.colors;
     return Scaffold(
-      appBar: AppBar(title: const Text('Trending now')),
+      appBar: AppBar(),
       body: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-          child: Text('Most ordered and loved this week near ${app.address?['store_name'] ?? 'you'}.',
-              style: context.text.bodyMedium?.copyWith(color: c.muted)),
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('Trending near you', style: editorial(context, size: 36)),
+            const SizedBox(height: 6),
+            Text('What people around ${app.address?['store_name'] ?? 'you'} ordered and saved most this week.',
+                style: context.text.bodyMedium?.copyWith(color: c.muted)),
+          ]),
         ),
         SizedBox(
           height: 48,
           child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 16), children: [
-            for (final (key, name) in [(null, 'Everything'), ...occasionNames.entries.map((e) => (e.key, e.value))])
+            for (final (key, name) in [(null, 'Everything'), ...occasionChoices()])
               Padding(
                 padding: const EdgeInsets.only(right: 8),
                 child: ChoiceChip(

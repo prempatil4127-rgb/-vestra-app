@@ -88,7 +88,7 @@ class CollectionScreen extends StatelessWidget {
             body: ids.isEmpty
                 ? const MessagePanel(
                     icon: Icons.add_photo_alternate_outlined,
-                    title: 'Nothing here yet',
+                    title: 'This collection is empty',
                     body: 'Open any product and tap "Save to collection".',
                   )
                 : FutureBuilder<List<Json>>(
