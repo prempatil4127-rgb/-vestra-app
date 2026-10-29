@@ -110,6 +110,22 @@ class _OrderBody extends StatelessWidget {
             title: 'Coming together with ${o['together_with']}',
             body: "Same rider, one trip. You'll get both orders at once.",
           ),
+        // While the shopper tries things on: the same clock the rider sees, ticking every second.
+        if (o['status'] == 'trying_on')
+          if (_trialEnds(o) case final ends?)
+          StreamBuilder<void>(
+            stream: Stream.periodic(const Duration(seconds: 1)),
+            builder: (context, _) {
+              final left = ends.difference(DateTime.now());
+              return _InfoRow(
+                icon: Icons.timer_outlined,
+                title: left.isNegative
+                    ? 'Try-on time is up'
+                    : '${left.inMinutes}:${(left.inSeconds % 60).toString().padLeft(2, '0')} left to try things on',
+                body: left.isNegative ? "Tell your rider what you're keeping." : 'Keep what fits, hand back the rest.',
+              );
+            },
+          ),
         if (delivery['rider_name'] != null && active) ...[
           const SizedBox(height: 12),
           _InfoRow(
@@ -416,6 +432,14 @@ class _TrackMapState extends State<_TrackMap> {
       ),
     );
   }
+}
+
+/// When this try-on ends: the minutes set in Console, from when the rider started it.
+DateTime? _trialEnds(Json o) {
+  final started = asList(o['timeline']).where((s) => s['status'] == 'trying_on').lastOrNull;
+  return started == null
+      ? null
+      : parseTime(started['at'])?.add(Duration(minutes: ((app.settings['try_at_door_wait_min'] as num?) ?? 10).toInt()));
 }
 
 class _InfoRow extends StatelessWidget {
