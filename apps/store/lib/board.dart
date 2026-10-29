@@ -203,6 +203,21 @@ class OrdersPage extends StatelessWidget {
                     ),
                 ],
               ),
+              if (asList(b['booked']).isNotEmpty) ...[
+                const SizedBox(height: 16),
+                const SectionLabel('Booked for opening'),
+                TableCard(
+                  columns: const ['Order', 'Comes in at', 'Pieces'],
+                  rows: [
+                    for (final o in asList(b['booked']))
+                      DataRow(cells: [
+                        DataCell(Text(o['order_no'] as String, style: mono(context, weight: FontWeight.w700))),
+                        DataCell(Text(clock(o['scheduled_for']))),
+                        DataCell(Text('${o['items']}')),
+                      ]),
+                  ],
+                ),
+              ],
             ],
           );
         },
