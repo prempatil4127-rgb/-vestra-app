@@ -1007,7 +1007,9 @@ class _RefundsState extends State<_Refunds> {
   Widget build(BuildContext context) => Live<List<Json>>(
     key: ValueKey(_status),
     load: () async => asList(await api('ops_refunds', {'p_status': _status})),
-    builder: (context, refunds, reload) => PageFrame(
+    builder: (context, refunds, reload) {
+      final payable = _status == 'processing' || _status == 'failed';
+      return PageFrame(
       title: 'Refunds',
       subtitle: 'Large refunds need a second person before money goes out.',
       children: [
@@ -1028,7 +1030,15 @@ class _RefundsState extends State<_Refunds> {
         const SizedBox(height: 14),
         TableCard(
           empty: 'Nothing here.',
-          columns: ['Order', 'Customer', 'Reason', 'Amount', 'Requested', if (_status == 'pending_approval') ''],
+          columns: [
+            'Order',
+            'Customer',
+            'Reason',
+            'Amount',
+            'Requested',
+            if (payable) 'Pay to',
+            if (_status == 'pending_approval' || payable) '',
+          ],
           rows: [
             for (final r in refunds)
               DataRow(
@@ -1038,6 +1048,26 @@ class _RefundsState extends State<_Refunds> {
                   DataCell(Text(r['reason'] as String)),
                   monoCell(context, rupees(r['amount'] as num)),
                   DataCell(Text(dayAndTime(r['created_at']))),
+                  if (payable)
+                    r['upi'] != null
+                        ? monoCell(context, r['upi'] as String)
+                        : DataCell(Text(r['cash'] == true ? 'Waiting for the shopper to pick' : '')),
+                  // Paid in cash and sent to UPI by hand, or failed and sorted out by hand: close it with the reference.
+                  if (payable)
+                    DataCell(
+                      r['upi'] != null || _status == 'failed'
+                          ? OutlinedButton(
+                              onPressed: () async {
+                                final f = await _form(context, 'Mark ${rupees(r['amount'] as num)} paid', {'Payment reference (UTR)': ''});
+                                if (f == null || !context.mounted) return;
+                                await attempt(context,
+                                    () => api('ops_mark_refund_paid', {'p_refund': r['id'], 'p_ref': f['Payment reference (UTR)']}));
+                                await reload();
+                              },
+                              child: const Text('Mark paid'),
+                            )
+                          : const SizedBox.shrink(),
+                    ),
                   if (_status == 'pending_approval')
                     DataCell(
                       FilledButton(
@@ -1054,7 +1084,8 @@ class _RefundsState extends State<_Refunds> {
           ],
         ),
       ],
-    ),
+    );
+    },
   );
 }
 

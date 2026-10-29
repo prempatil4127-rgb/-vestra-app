@@ -133,7 +133,7 @@ class NotificationsScreen extends StatelessWidget {
             return list;
           },
           builder: (context, items, _) => items.isEmpty
-              ? const MessagePanel(icon: Icons.notifications_none_rounded, title: 'Nothing new')
+              ? const MessagePanel(icon: Icons.notifications_none_rounded, title: 'You\'re all caught up', body: 'Order updates, price drops and replies from us show up here.')
               : ListView.separated(
                   itemCount: items.length,
                   separatorBuilder: (_, _) => const Divider(),
@@ -494,11 +494,11 @@ class RefundsScreen extends StatelessWidget {
         appBar: AppBar(title: const Text('Refunds')),
         body: Live<List<Json>>(
           load: () async => asList(await api('my_refunds')),
-          builder: (context, refunds, _) => refunds.isEmpty
+          builder: (context, refunds, reload) => refunds.isEmpty
               ? const MessagePanel(
                   icon: Icons.currency_rupee_rounded,
-                  title: 'No refunds',
-                  body: 'Refunds for returns, cancellations and complaints show up here.',
+                  title: 'No refunds to show',
+                  body: 'When you return or cancel something, you can follow the money back here.',
                 )
               : ListView.separated(
                   padding: const EdgeInsets.symmetric(vertical: 8),
@@ -508,6 +508,8 @@ class RefundsScreen extends StatelessWidget {
                     final r = refunds[i];
                     final c = context.colors;
                     final (label, color, note) = switch (r['status']) {
+                      _ when r['needs_choice'] == true => ('Pick how', c.warn, 'You paid in cash, so pick where it goes'),
+                      'processing' when r['upi'] != null => ('On its way', c.accent, 'We\'re sending it to ${r['upi']}'),
                       'processed' => ('Sent', c.ok, r['to_wallet'] == true ? 'Back in your Vestra wallet' : 'Back in your account'),
                       'pending_approval' => ('Being checked', c.warn, 'Usually done within a few hours'),
                       'failed' => ('Failed', c.danger, 'We\'ll retry or contact you'),
@@ -521,7 +523,14 @@ class RefundsScreen extends StatelessWidget {
                       title: Text('${rupees(r['amount'] as num)} · ${r['order_no']}', style: context.text.titleSmall),
                       subtitle: Text('${r['reason']}\n$note · ${dayAndTime(r['created_at'])}'),
                       isThreeLine: true,
-                      trailing: StatusPill(label, color: color),
+                      trailing: r['needs_choice'] == true
+                          ? FilledButton(
+                              onPressed: () async {
+                                if (await _pickRefund(context, r) == true) await reload();
+                              },
+                              child: const Text('Pick'),
+                            )
+                          : StatusPill(label, color: color),
                       onTap: () =>
                           Navigator.push(context, MaterialPageRoute(builder: (_) => OrderScreen(id: r['order_id'] as String))),
                     );
@@ -529,6 +538,41 @@ class RefundsScreen extends StatelessWidget {
                 ),
         ),
       );
+}
+
+/// A cash refund can't go back to cash: the shopper picks the Vestra wallet (instant) or a UPI ID we pay to.
+Future<bool?> _pickRefund(BuildContext context, Json r) {
+  final upi = TextEditingController();
+  Future<void> pick(BuildContext sheet, String? to) async {
+    final ok = await attempt(sheet, () => api('choose_refund', {'p_refund': r['id'], 'p_upi': to}));
+    if (ok != null && sheet.mounted) Navigator.pop(sheet, true);
+  }
+
+  return showModalBottomSheet<bool>(
+    context: context,
+    isScrollControlled: true,
+    builder: (sheet) => Padding(
+      padding: EdgeInsets.fromLTRB(16, 8, 16, 16 + MediaQuery.viewInsetsOf(sheet).bottom),
+      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text('Where should ${rupees(r['amount'] as num)} go?', style: sheet.text.titleLarge),
+        const SizedBox(height: 4),
+        Text('You paid in cash, so we can\'t send it back the same way.', style: sheet.text.bodySmall),
+        const SizedBox(height: 16),
+        FilledButton(onPressed: () => pick(sheet, null), child: const Text('Vestra wallet, right now')),
+        const SizedBox(height: 20),
+        TextField(
+          controller: upi,
+          keyboardType: TextInputType.emailAddress,
+          autocorrect: false,
+          decoration: const InputDecoration(labelText: 'Or your UPI ID', hintText: 'name@bank'),
+        ),
+        const SizedBox(height: 8),
+        OutlinedButton(onPressed: () => pick(sheet, upi.text), child: const Text('Send to this UPI ID')),
+        const SizedBox(height: 4),
+        Text('We pay UPI refunds by hand, usually within a working day.', style: sheet.text.bodySmall),
+      ]),
+    ),
+  ).whenComplete(upi.dispose);
 }
 
 /// Which alerts the shopper gets. Order, payment and refund messages always go out.

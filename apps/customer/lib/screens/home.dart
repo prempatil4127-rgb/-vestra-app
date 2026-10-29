@@ -34,7 +34,8 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   String? _section; // null = All
-  String? _occasion;
+  Json? _picked; // the occasion card picked, from Console
+  String? get _occasion => _picked?['tag'] as String?;
   int _version = 0;
 
   Json? get _current => app.sections.where((s) => s['slug'] == _section).firstOrNull;
@@ -74,6 +75,7 @@ class _HomeScreenState extends State<HomeScreen> {
               if (_section == null || o['link'] == _section || (o['link'] as String? ?? '').startsWith('$_section-')) o,
           ];
           final fashion = _section == null || _section == 'women' || _section == 'men';
+          final occasions = _occasionsYoursFirst();
           return Scaffold(
             backgroundColor: Color.alphaBlend(hue.withValues(alpha: 0.07), c.bg),
             bottomNavigationBar: const BagBar(),
@@ -105,7 +107,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             selected: _section,
                             onSelected: (s) => setState(() {
                               _section = s;
-                              _occasion = null;
+                              _picked = null;
                             }),
                           ),
                         ]),
@@ -151,19 +153,24 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                       if (_section == null && app.coupons.isNotEmpty) const SliverToBoxAdapter(child: _CouponStrip()),
                       SliverToBoxAdapter(child: _CategoryGrid(section: _current)),
-                      if (fashion)
+                      if (fashion && occasions.isNotEmpty)
                         SliverToBoxAdapter(
                           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                            const _Heading('Shop by vibe'),
-                            _ChipRow(children: [
-                              for (final e in _vibesYoursFirst())
-                                _VibeTile(
-                                  label: e.value,
-                                  icon: _vibeIcons[e.key] ?? Icons.style_rounded,
-                                  selected: _occasion == e.key,
-                                  onTap: () => setState(() => _occasion = _occasion == e.key ? null : e.key),
+                            const _Heading('What are you dressing for?'),
+                            SizedBox(
+                              height: 200,
+                              child: ListView.separated(
+                                scrollDirection: Axis.horizontal,
+                                padding: const EdgeInsets.fromLTRB(14, 0, 14, 4),
+                                itemCount: occasions.length,
+                                separatorBuilder: (_, _) => const SizedBox(width: 6),
+                                itemBuilder: (context, i) => _OccasionCard(
+                                  occasion: occasions[i],
+                                  selected: _picked?['id'] == occasions[i]['id'],
+                                  onTap: () => setState(() => _picked = _picked?['id'] == occasions[i]['id'] ? null : occasions[i]),
                                 ),
-                            ]),
+                              ),
+                            ),
                           ]),
                         ),
                       // Knot-style brand strips, only on the All tab with no vibe picked. Ops order them in Console.
@@ -181,8 +188,8 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                       SliverToBoxAdapter(
                         child: _Heading(
-                          _occasion != null
-                              ? occasionNames[_occasion]!
+                          _picked != null
+                              ? _picked!['title'] as String
                               : _current == null
                                   ? 'Trending near you'
                                   : 'All in ${_current!['name']}',
@@ -198,8 +205,8 @@ class _HomeScreenState extends State<HomeScreen> {
                         placeholder: const SkeletonGrid(padding: EdgeInsets.fromLTRB(16, 0, 16, 24)),
                         builder: (context, products, _) => products.isEmpty
                             ? const SliverToBoxAdapter(
-                                child: MessagePanel(icon: Icons.checkroom_rounded, title: 'Nothing here yet',
-                                    body: 'New pieces arrive every week. Try another filter.'),
+                                child: MessagePanel(icon: Icons.checkroom_rounded, title: 'Nothing for this yet',
+                                    body: 'We\'re still stocking up here. Try another occasion or section.'),
                               )
                             : SliverPadding(
                                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
@@ -735,7 +742,7 @@ class _Heading extends StatelessWidget {
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.fromLTRB(16, 18, 8, 8),
         child: Row(children: [
-          Expanded(child: Text(text, style: context.text.titleLarge)),
+          Expanded(child: Text(text, style: editorial(context, size: 26))),
           if (action != null) TextButton(onPressed: onAction, child: Text(action!)),
         ]),
       );
@@ -849,56 +856,81 @@ class _ActiveOrder extends StatelessWidget {
       );
 }
 
-/// The vibes the style quiz picked come first.
-List<MapEntry<String, String>> _vibesYoursFirst() {
-  final mine = [for (final v in app.me?['vibes'] as List? ?? const []) '$v'];
-  return [...occasionNames.entries]..sort((a, b) => (mine.contains(a.key) ? 0 : 1).compareTo(mine.contains(b.key) ? 0 : 1));
+/// The occasions to filter by, one per product tag, named as in Console. The quiz's fixed vibes stand in when Console
+/// has none live.
+List<(String, String)> occasionChoices() {
+  final named = <String, String>{for (final o in asList(app.storefront['occasions']).reversed) '${o['tag']}': '${o['title']}'};
+  final tags = {for (final o in asList(app.storefront['occasions'])) '${o['tag']}'};
+  return tags.isEmpty ? [for (final e in occasionNames.entries) (e.key, e.value)] : [for (final t in tags) (t, named[t]!)];
 }
 
-const _vibeIcons = {
-  'party': Icons.celebration_rounded,
-  'festive': Icons.festival_rounded,
-  'work': Icons.work_outline_rounded,
-  'college': Icons.school_rounded,
-  'brunch': Icons.brunch_dining_rounded,
-};
+/// Occasions from Console. Festivals in season stay first, then the vibes the style quiz picked, then the rest.
+List<Json> _occasionsYoursFirst() {
+  final mine = [for (final v in app.me?['vibes'] as List? ?? const []) '$v'];
+  int rank(Json o) => o['seasonal'] == true ? 0 : mine.contains(o['tag']) ? 1 : 2;
+  final all = asList(app.storefront['occasions']);
+  return [for (final r in [0, 1, 2]) ...all.where((o) => rank(o) == r)];
+}
 
-/// A vibe to shop by: a big icon tile, ringed when picked.
-class _VibeTile extends StatelessWidget {
-  const _VibeTile({required this.label, required this.icon, required this.selected, required this.onTap});
-  final String label;
-  final IconData icon;
+/// An occasion to dress for: a real photo with its name in the magazine serif, ringed when picked.
+class _OccasionCard extends StatelessWidget {
+  const _OccasionCard({required this.occasion, required this.selected, required this.onTap});
+  final Json occasion;
   final bool selected;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final c = context.colors;
+    final o = occasion;
     return Semantics(
       button: true,
       selected: selected,
-      label: label,
+      label: [o['title'], o['line']].whereType<String>().join('. '),
       excludeSemantics: true,
       child: GestureDetector(
         onTap: onTap,
-        child: SizedBox(
-          width: 76,
-          child: Column(children: [
-            AnimatedContainer(
-              duration: const Duration(milliseconds: 200),
-              width: 64,
-              height: 64,
-              decoration: BoxDecoration(
-                color: selected ? c.accent : c.tint,
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: selected ? c.accent : c.line, width: 1.5),
-                boxShadow: selected ? [BoxShadow(color: c.accent.withValues(alpha: 0.35), blurRadius: 12, offset: const Offset(0, 4))] : null,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          width: 140,
+          padding: const EdgeInsets.all(2),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: selected ? context.colors.accent : Colors.transparent, width: 2),
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(15),
+            child: Stack(fit: StackFit.expand, children: [
+              ProductSwatch(hex: null, image: o['image'] as String?, radius: 0),
+              // Darkens the bottom so the white words read on any photo.
+              const DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    stops: [0.4, 1],
+                    colors: [Color(0x00000000), Color(0xB8000000)],
+                  ),
+                ),
               ),
-              child: Icon(icon, size: 30, color: selected ? Colors.white : c.accent),
-            ),
-            const SizedBox(height: 6),
-            Text(label, maxLines: 2, textAlign: TextAlign.center, style: context.text.labelMedium?.copyWith(height: 1.15)),
-          ]),
+              Positioned(
+                left: 10,
+                right: 10,
+                bottom: 10,
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  if (o['seasonal'] == true)
+                    Text('In season', style: editorial(context, size: 14, italic: true, color: Colors.white.withValues(alpha: 0.85))),
+                  Text(o['title'] as String, maxLines: 2, style: editorial(context, size: 23, color: Colors.white)),
+                  if (o['line'] case final String line) ...[
+                    const SizedBox(height: 4),
+                    Text(line,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: context.text.bodySmall?.copyWith(color: Colors.white.withValues(alpha: 0.88), fontSize: 11.5, height: 1.25)),
+                  ],
+                ]),
+              ),
+            ]),
+          ),
         ),
       ),
     );
@@ -934,20 +966,6 @@ class _BrandRail extends StatelessWidget {
           ),
         ),
       ]);
-}
-
-class _ChipRow extends StatelessWidget {
-  const _ChipRow({required this.children});
-  final List<Widget> children;
-
-  @override
-  Widget build(BuildContext context) => SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 2),
-        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          for (final c in children) Padding(padding: const EdgeInsets.only(right: 8), child: c),
-        ]),
-      );
 }
 
 class SearchScreen extends StatefulWidget {
@@ -1141,7 +1159,7 @@ class _DiscoverBanner extends StatelessWidget {
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text('Swipe to discover', style: context.text.titleMedium?.copyWith(color: c.bg)),
                   const SizedBox(height: 2),
-                  Text('Right to save, left to skip. We learn your style as you go.',
+                  Text('Right if you\'d wear it, left if you wouldn\'t.',
                       style: context.text.bodySmall?.copyWith(color: c.bg.withValues(alpha: 0.75))),
                 ]),
               ),

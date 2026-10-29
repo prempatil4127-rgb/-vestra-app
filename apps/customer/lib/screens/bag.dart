@@ -121,9 +121,9 @@ class _BagScreenState extends State<BagScreen> {
               appBar: AppBar(title: const Text('Your bag')),
               body: MessagePanel(
                 icon: Icons.shopping_bag_outlined,
-                title: 'Your bag is empty',
-                body: 'Add something you\'d like to try on tonight.',
-                action: 'Start shopping',
+                title: 'Nothing in your bag yet',
+                body: 'Find something for tonight. We\'ll bring it to your door.',
+                action: 'Find something',
                 onAction: () => Navigator.of(context).popUntil((r) => r.isFirst),
               ),
             );

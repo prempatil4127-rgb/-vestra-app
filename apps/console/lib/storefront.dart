@@ -22,16 +22,25 @@ class OffersPage extends StatelessWidget {
   const OffersPage({super.key});
 
   @override
-  Widget build(BuildContext context) => Live<(List<Json>, List<Json>, List<Json>)>(
-    load: () async => (asList(await api('ops_offers')), asList(await api('ops_coupons')), asList(await api('categories_tree'))),
+  Widget build(BuildContext context) => Live<(List<Json>, List<Json>, List<Json>, List<Json>)>(
+    load: () async => (
+      asList(await api('ops_offers')),
+      asList(await api('ops_coupons')),
+      asList(await api('categories_tree')),
+      asList(await api('ops_occasions')),
+    ),
     builder: (context, d, reload) {
-      final (offers, coupons, tree) = d;
+      final (offers, coupons, tree, occasions) = d;
       Future<void> editOffer([Json? o]) async {
         final saved = await showDialog<bool>(
           context: context,
           builder: (_) => _OfferDialog(offer: o, coupons: coupons, tree: tree),
         );
         if (saved == true) await reload();
+      }
+
+      Future<void> editOccasion([Json? o]) async {
+        if (await showDialog<bool>(context: context, builder: (_) => _OccasionDialog(occasion: o)) == true) await reload();
       }
 
       Future<void> editCoupon([Json? cp]) async {
@@ -92,6 +101,41 @@ class OffersPage extends StatelessWidget {
                       ),
                     ],
                   ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 28),
+          Row(
+            children: [
+              const Expanded(child: SectionLabel('What shoppers dress for')),
+              TextButton.icon(onPressed: editOccasion, icon: const Icon(Icons.add_rounded), label: const Text('New occasion')),
+            ],
+          ),
+          Text(
+            'Photo cards on the home screen. Each opens the products tagged with its tag. Give a festival dates and it shows '
+            'only then, ahead of the rest. Without a photo, it uses the newest product photo.',
+            style: context.text.bodySmall,
+          ),
+          const SizedBox(height: 10),
+          TableCard(
+            empty: 'No occasions yet. Home shows none until you add one.',
+            columns: const ['Occasion', 'Tag', 'When', 'Position', 'Shows', ''],
+            rows: [
+              for (final o in occasions)
+                DataRow(
+                  cells: [
+                    DataCell(Text(o['title'] as String)),
+                    monoCell(context, o['tag'] as String),
+                    DataCell(Text(_when(o))),
+                    monoCell(context, '${o['sort']}'),
+                    DataCell(
+                      Switch(
+                        value: o['is_active'] == true,
+                        onChanged: (on) => save('ops_save_occasion', {...o, 'is_active': on}),
+                      ),
+                    ),
+                    DataCell(TextButton(onPressed: () => editOccasion(o), child: const Text('Edit'))),
+                  ],
                 ),
             ],
           ),
@@ -370,6 +414,148 @@ class _OfferDialogState extends State<_OfferDialog> {
         style: FilledButton.styleFrom(minimumSize: const Size(90, 44)),
         onPressed: () async {
           final ok = await attempt(context, () => api('ops_save_offer', {'p': _value}));
+          if (ok != null && context.mounted) Navigator.pop(context, true);
+        },
+        child: const Text('Save'),
+      ),
+    ],
+  );
+}
+
+String _day(String? iso) => iso == null ? '' : DateFormat('d MMM y').format(DateTime.parse(iso));
+
+String _when(Json o) => switch ((o['starts_on'] as String?, o['ends_on'] as String?)) {
+  (null, null) => 'Always',
+  (final from?, null) => 'From ${_day(from)}',
+  (null, final to?) => 'Till ${_day(to)}',
+  (final from?, final to?) => '${_day(from)} to ${_day(to)}',
+};
+
+class _OccasionDialog extends StatefulWidget {
+  const _OccasionDialog({this.occasion});
+  final Json? occasion;
+
+  @override
+  State<_OccasionDialog> createState() => _OccasionDialogState();
+}
+
+class _OccasionDialogState extends State<_OccasionDialog> {
+  late final Json o = widget.occasion ?? {};
+  late final _title = TextEditingController(text: o['title'] as String?);
+  late final _line = TextEditingController(text: o['line'] as String?);
+  late final _tag = TextEditingController(text: o['tag'] as String?);
+  late final _sort = TextEditingController(text: '${o['sort'] ?? 0}');
+  late String? _image = o['image'] as String?;
+  late String? _from = o['starts_on'] as String?;
+  late String? _to = o['ends_on'] as String?;
+  late bool _active = o['is_active'] as bool? ?? true;
+
+  @override
+  void dispose() {
+    for (final c in [_title, _line, _tag, _sort]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Json get _value => {
+    'id': o['id'],
+    'title': _title.text.trim(),
+    'line': _line.text.trim(),
+    'tag': _tag.text.trim(),
+    'image': _image,
+    'starts_on': _from,
+    'ends_on': _to,
+    'sort': int.tryParse(_sort.text) ?? 0,
+    'is_active': _active,
+  };
+
+  Future<void> _pick(bool start) async {
+    final now = DateTime.now();
+    final current = start ? _from : _to;
+    final d = await showDatePicker(
+      context: context,
+      initialDate: current == null ? now : DateTime.parse(current),
+      firstDate: DateTime(now.year - 1),
+      lastDate: DateTime(now.year + 2),
+    );
+    if (d == null) return;
+    final iso = DateFormat('yyyy-MM-dd').format(d);
+    setState(() => start ? _from = iso : _to = iso);
+  }
+
+  Widget _date(String label, String? iso, bool start) => Expanded(
+    child: InputDecorator(
+      decoration: InputDecoration(labelText: label),
+      child: Row(
+        children: [
+          Expanded(
+            child: InkWell(onTap: () => _pick(start), child: Text(iso == null ? 'Any day' : _day(iso))),
+          ),
+          if (iso != null)
+            IconButton(
+              tooltip: 'Clear',
+              visualDensity: VisualDensity.compact,
+              onPressed: () => setState(() => start ? _from = null : _to = null),
+              icon: const Icon(Icons.close_rounded, size: 18),
+            ),
+        ],
+      ),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(widget.occasion == null ? 'New occasion' : 'Edit occasion'),
+    content: SizedBox(
+      width: 520,
+      child: SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TextField(
+              controller: _title,
+              maxLength: 40,
+              decoration: const InputDecoration(labelText: 'Name, e.g. Diwali nights'),
+            ),
+            TextField(
+              controller: _line,
+              maxLength: 80,
+              decoration: const InputDecoration(labelText: 'Short line under it, e.g. Lights, family, a little sparkle.'),
+            ),
+            TextField(
+              controller: _tag,
+              decoration: const InputDecoration(
+                labelText: 'Product tag it opens',
+                helperText: 'One lowercase word, as on products: party, festive, haldi, work',
+              ),
+            ),
+            const SizedBox(height: 14),
+            ImageField(value: _image, onChanged: (v) => setState(() => _image = v), hint: 'Tall photo, about 600 × 840 (optional)'),
+            const SizedBox(height: 14),
+            Row(children: [_date('Shows from', _from, true), const SizedBox(width: 12), _date('Shows till', _to, false)]),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _sort,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: 'Position (lower shows first)'),
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              value: _active,
+              onChanged: (v) => setState(() => _active = v),
+              title: const Text('Show on the home screen'),
+            ),
+          ],
+        ),
+      ),
+    ),
+    actions: [
+      TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+      FilledButton(
+        style: FilledButton.styleFrom(minimumSize: const Size(90, 44)),
+        onPressed: () async {
+          final ok = await attempt(context, () => api('ops_save_occasion', {'p': _value}));
           if (ok != null && context.mounted) Navigator.pop(context, true);
         },
         child: const Text('Save'),
