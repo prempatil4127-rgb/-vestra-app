@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:vestra_core/vestra_core.dart';
 
 import 'account.dart';
@@ -21,23 +20,28 @@ class _MainTabsState extends State<MainTabs> {
   int _tab = 0;
   final _opened = {0}; // a tab is built the first time it's opened, then kept with its scroll position
   bool _barHidden = false;
+  double _drift = 0; // how far the page has scrolled one way since it last turned
 
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
     WidgetStateProperty<T> pick<T>(T on, T off) => WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? on : off);
     return Scaffold(
-      body: NotificationListener<UserScrollNotification>(
-        // Only a page's own scrolling: sideways rows (occasions, brands) don't move the bar.
+      body: NotificationListener<ScrollUpdateNotification>(
+        // Only a page's own scrolling (sideways rows don't count), and only after it has gone a little way in one
+        // direction: the end of a drag often twitches back a pixel or two, which must not flip the bar.
         onNotification: (n) {
-          if (n.depth == 0 && n.metrics.axis == Axis.vertical && n.direction != ScrollDirection.idle) {
-            final hide = n.direction == ScrollDirection.reverse;
-            if (hide != _barHidden) setState(() => _barHidden = hide);
-          }
+          if (n.depth != 0 || n.metrics.axis != Axis.vertical) return false;
+          final d = n.scrollDelta ?? 0;
+          _drift = (d > 0) == (_drift > 0) ? _drift + d : d;
+          final hide = n.metrics.pixels <= 0 ? false : _drift > 24 ? true : _drift < -24 ? false : _barHidden;
+          if (hide != _barHidden) setState(() => _barHidden = hide);
           return false;
         },
         child: IndexedStack(index: _tab, children: [
-          for (var i = 0; i < _pages.length; i++) _opened.contains(i) ? _pages[i] : const SizedBox.shrink(),
+          // Each tab keeps its own scroll position; without the key they would share one.
+          for (var i = 0; i < _pages.length; i++)
+            _opened.contains(i) ? KeyedSubtree(key: PageStorageKey(i), child: _pages[i]) : const SizedBox.shrink(),
         ]),
       ),
       bottomNavigationBar: Column(mainAxisSize: MainAxisSize.min, children: [

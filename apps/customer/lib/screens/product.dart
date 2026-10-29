@@ -129,7 +129,11 @@ class _ProductBodyState extends State<_ProductBody> {
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(16)),
               child: Column(children: [
-                app.opensAt != null
+                app.storeBusy
+                    ? _Promise(
+                        icon: Icons.hourglass_top_rounded,
+                        text: '${address?['store_name']} is very busy right now. Try again in a few minutes.')
+                    : app.opensAt != null
                     ? _Promise(
                         icon: Icons.schedule_rounded,
                         text: '${address?['store_name']} is closed now. It opens ${app.opensAt}, and delivers from then.')

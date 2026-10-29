@@ -238,10 +238,11 @@ class _Header extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(8, 5, 10, 5),
               decoration: BoxDecoration(color: c.tint, borderRadius: BorderRadius.circular(99)),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
-                Icon(opens == null ? Icons.bolt_rounded : Icons.schedule_rounded, size: 16, color: c.accent),
+                Icon(app.storeBusy ? Icons.hourglass_top_rounded : opens == null ? Icons.bolt_rounded : Icons.schedule_rounded,
+                    size: 16, color: c.accent),
                 const SizedBox(width: 3),
                 // Plum words on the rose wash: raspberry text there is below 4.5:1.
-                Text(opens == null ? '${a?['eta_min']} min' : 'Opens $opens', style: context.text.titleSmall),
+                Text(app.storeBusy ? 'Busy now' : opens == null ? '${a?['eta_min']} min' : 'Opens $opens', style: context.text.titleSmall),
               ]),
             ),
           if (drone && a?['drone_available'] == true) ...[

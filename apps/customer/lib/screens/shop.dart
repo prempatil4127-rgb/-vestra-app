@@ -122,7 +122,9 @@ class ProductCard extends StatelessWidget {
                         const SizedBox(width: 2),
                         Flexible(
                           child: Text(
-                              opens != null
+                              app.storeBusy
+                                  ? 'Busy now'
+                                  : opens != null
                                   ? 'Opens $opens'
                                   : 'In ${app.address![express ? 'eta_min' : 'catalog_eta_min'] ?? app.address!['eta_min']} min',
                               maxLines: 1,

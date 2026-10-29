@@ -265,13 +265,16 @@ class _BagScreenState extends State<BagScreen> {
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
                 child: BusyButton(
                   // While the store is closed, rider orders can be booked for opening time.
-                  onPressed: q == null || q['ok'] != true || (q['store_open'] != true && _drone)
+                  // A busy store is open, just not taking orders for a few minutes: there's nothing to book for later.
+                  onPressed: q == null || q['ok'] != true || (q['store_open'] != true && (_drone || app.storeBusy))
                       ? null
                       : () => _place(whenOpen: q['store_open'] != true),
                   child: Text(q == null
                       ? 'Pricing your bag…'
                       : q['ok'] != true
                           ? 'Fix the items marked above'
+                          : q['store_open'] != true && app.storeBusy
+                              ? 'The store is very busy. Try again in a few minutes'
                           : q['store_open'] != true
                               ? _drone
                                   ? 'Store is closed. Choose rider to book for later'

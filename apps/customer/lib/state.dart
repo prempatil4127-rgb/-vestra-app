@@ -105,6 +105,9 @@ class AppState extends ChangeNotifier {
     final time = clock(t).replaceAll(':00', '');
     return t.day == DateTime.now().day ? time : 'tomorrow, $time';
   }
+
+  /// Within its hours but not taking orders for a few minutes (too busy, or paused by staff).
+  bool get storeBusy => address?['store_open'] == false && opensAt == null;
   int get bagCount => bag.values.fold(0, (n, l) => n + l.qty);
   int get bagEstimate => bag.values.fold(0, (n, l) => n + l.price * l.qty);
   List<Json> get bagItems => [for (final l in bag.values) {'sku_id': l.skuId, 'qty': l.qty}];
