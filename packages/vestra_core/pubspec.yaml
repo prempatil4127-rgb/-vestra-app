@@ -22,17 +22,17 @@ dev_dependencies:
 flutter:
   # Bundled so text looks right offline. All three are SIL Open Font License fonts from Google Fonts.
   fonts:
-    - family: Figtree
+    - family: Plus Jakarta Sans
       fonts:
-        - asset: fonts/Figtree-400.ttf
+        - asset: fonts/PlusJakartaSans-400.ttf
           weight: 400
-        - asset: fonts/Figtree-500.ttf
+        - asset: fonts/PlusJakartaSans-500.ttf
           weight: 500
-        - asset: fonts/Figtree-600.ttf
+        - asset: fonts/PlusJakartaSans-600.ttf
           weight: 600
-        - asset: fonts/Figtree-700.ttf
+        - asset: fonts/PlusJakartaSans-700.ttf
           weight: 700
-        - asset: fonts/Figtree-800.ttf
+        - asset: fonts/PlusJakartaSans-800.ttf
           weight: 800
     - family: Bricolage Grotesque
       fonts:
@@ -42,6 +42,11 @@ flutter:
           weight: 700
         - asset: fonts/BricolageGrotesque-800.ttf
           weight: 800
+    - family: Instrument Serif
+      fonts:
+        - asset: fonts/InstrumentSerif-Regular.ttf
+        - asset: fonts/InstrumentSerif-Italic.ttf
+          style: italic
     - family: JetBrains Mono
       fonts:
         - asset: fonts/JetBrainsMono-500.ttf

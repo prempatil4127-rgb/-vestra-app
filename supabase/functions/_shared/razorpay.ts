@@ -25,7 +25,7 @@ function same(a: string, b: string): boolean {
 }
 
 export async function validSignature(body: string, signature: string | null, secret: string): Promise<boolean> {
-  return !!signature && same(await hmacSha256(secret, body), signature)
+  return !!secret && !!signature && /^[0-9a-f]{64}$/.test(signature) && same(await hmacSha256(secret, body), signature)
 }
 
 export class Razorpay {

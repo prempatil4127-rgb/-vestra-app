@@ -7,6 +7,7 @@ import '../payment.dart';
 import '../state.dart';
 import 'account.dart';
 import 'effects.dart';
+import 'invoice.dart';
 import 'reviews.dart';
 
 const _active = ['placed', 'confirmed', 'picking', 'packed', 'out_for_delivery', 'arrived', 'trying_on'];
@@ -47,6 +48,7 @@ class _OrderBody extends StatelessWidget {
     final active = _active.contains(status);
     final delivery = asJson(o['delivery'] ?? {});
     final (title, subtitle) = _headline(o, status, drone, delivery);
+    final changeable = status == 'placed' || status == 'confirmed';
     return RefreshIndicator(
       onRefresh: reload,
       child: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 32), children: [
@@ -76,15 +78,16 @@ class _OrderBody extends StatelessWidget {
           const SizedBox(height: 18),
           _Steps(status: status, drone: drone),
         ],
-        if (status == 'placed' && o['payment_method'] == 'online') ...[
+        if (status == 'placed' && ((o['pay_now'] as num?) ?? 0) > 0) ...[
           const SizedBox(height: 16),
           BusyButton(
             onPressed: () async {
-              await payOnline(context,
-                  {'order_id': o['id'], 'order_no': o['order_no'], 'total': o['total'], 'wallet_used': o['wallet_used']});
+              await payOnline(context, {'order_id': o['id'], 'order_no': o['order_no'], 'pay_now': o['pay_now']});
               await reload();
             },
-            child: Text('Pay ${rupees((o['total'] as num) - ((o['wallet_used'] as num?) ?? 0))} to confirm'),
+            child: Text(o['payment_method'] == 'online'
+                ? 'Pay ${rupees(o['pay_now'] as num)} to confirm'
+                : 'Pay the ${rupees(o['pay_now'] as num)} try-at-door fee to confirm'),
           ),
           const SizedBox(height: 6),
           Text('Unpaid orders are cancelled after 15 minutes.', style: context.text.bodySmall, textAlign: TextAlign.center),
@@ -93,10 +96,36 @@ class _OrderBody extends StatelessWidget {
           const SizedBox(height: 16),
           _CodeCard(code: delivery['otp'] as String),
         ],
+        if (status == 'trying_on' && o['final_total'] == null) ...[
+          const SizedBox(height: 16),
+          _DoorChoice(order: o, reload: reload),
+        ],
         if (active && status != 'placed') ...[
           const SizedBox(height: 16),
           SizedBox(height: 230, child: _TrackMap(order: o)),
         ],
+        if (o['together_with'] != null && active)
+          _InfoRow(
+            icon: Icons.layers_outlined,
+            title: 'Coming together with ${o['together_with']}',
+            body: "Same rider, one trip. You'll get both orders at once.",
+          ),
+        // While the shopper tries things on: the same clock the rider sees, ticking every second.
+        if (o['status'] == 'trying_on')
+          if (_trialEnds(o) case final ends?)
+          StreamBuilder<void>(
+            stream: Stream.periodic(const Duration(seconds: 1)),
+            builder: (context, _) {
+              final left = ends.difference(DateTime.now());
+              return _InfoRow(
+                icon: Icons.timer_outlined,
+                title: left.isNegative
+                    ? 'Try-on time is up'
+                    : '${left.inMinutes}:${(left.inSeconds % 60).toString().padLeft(2, '0')} left to try things on',
+                body: left.isNegative ? "Tell your rider what you're keeping." : 'Keep what fits, hand back the rest.',
+              );
+            },
+          ),
         if (delivery['rider_name'] != null && active) ...[
           const SizedBox(height: 12),
           _InfoRow(
@@ -130,7 +159,9 @@ class _OrderBody extends StatelessWidget {
         const SizedBox(height: 20),
         const SectionLabel('Items'),
         const SizedBox(height: 8),
-        for (final i in asList(o['items'])) _ItemRow(item: i),
+        // Before packing starts, a piece can change to another size at the same price, and the address can change.
+        for (final i in asList(o['items']))
+          _ItemRow(item: i, onChangeSize: changeable ? () => _changeSize(context, o, i, reload) : null),
         const SizedBox(height: 14),
         _OrderBill(order: o),
         if (o['exchange_of'] != null)
@@ -160,13 +191,19 @@ class _OrderBody extends StatelessWidget {
         const SizedBox(height: 20),
         const SectionLabel('Delivered to'),
         const SizedBox(height: 6),
-        Text(_address(asJson(o['address'])), style: context.text.bodyMedium),
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(child: Text(_address(asJson(o['address'])), style: context.text.bodyMedium)),
+          if (changeable && !drone && o['together_with'] == null)
+            TextButton(onPressed: () => _changeAddress(context, o, reload), child: const Text('Change')),
+        ]),
         const SizedBox(height: 20),
         if (o['can_cancel'] == true)
           BusyButton(
             outlined: true,
             onPressed: () async {
-              if (!await confirm(context, 'Cancel this order?', 'Anything you paid is refunded to the same account.',
+              if (!await confirm(context, 'Cancel this order?', ((o['try_fee'] as num?) ?? 0) > 0 && ((o['pay_now'] as num?) ?? 0) == 0
+                      ? 'Anything you paid is refunded to the same account, except the ${rupees(o['try_fee'] as num)} try-at-door fee.'
+                      : 'Anything you paid is refunded to the same account.',
                   yes: 'Cancel order', no: 'Keep it')) {
                 return;
               }
@@ -191,6 +228,14 @@ class _OrderBody extends StatelessWidget {
               trailing: const Icon(Icons.chevron_right_rounded),
               onTap: () => showComplaint(context, orderId: o['id'] as String, orderNo: o['order_no'] as String),
             ),
+            if (const {'delivered', 'return_requested', 'completed'}.contains(status))
+              ListTile(
+                leading: Icon(Icons.receipt_long_outlined, color: c.accent),
+                title: Text('Invoice', style: context.text.titleSmall),
+                subtitle: const Text('Tax invoice for this order, to view or share'),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => InvoiceScreen(orderId: o['id'] as String))),
+              ),
             if (o['can_return'] == true)
               ListTile(
                 leading: Icon(Icons.assignment_return_outlined, color: c.accent),
@@ -237,6 +282,10 @@ class _OrderBody extends StatelessWidget {
   }
 
   static (String, String) _headline(Json o, String status, bool drone, Json delivery) => switch (status) {
+        'placed' when o['scheduled_for'] != null && ((o['pay_now'] as num?) ?? 0) == 0 => (
+            'Booked for ${dayAndTime(o['scheduled_for'])}',
+            'The store is closed now. We start packing when it opens.'
+          ),
         'placed' => ('Waiting for payment', 'Pay to confirm your order.'),
         'confirmed' => ('Order confirmed', 'Your store is starting on it.'),
         'picking' => ('Packing your order', 'Checking every piece, size and colour.'),
@@ -385,6 +434,14 @@ class _TrackMapState extends State<_TrackMap> {
   }
 }
 
+/// When this try-on ends: the minutes set in Console, from when the rider started it.
+DateTime? _trialEnds(Json o) {
+  final started = asList(o['timeline']).where((s) => s['status'] == 'trying_on').lastOrNull;
+  return started == null
+      ? null
+      : parseTime(started['at'])?.add(Duration(minutes: ((app.settings['try_at_door_wait_min'] as num?) ?? 10).toInt()));
+}
+
 class _InfoRow extends StatelessWidget {
   const _InfoRow({required this.icon, required this.title, required this.body});
   final IconData icon;
@@ -413,8 +470,9 @@ class _InfoRow extends StatelessWidget {
 }
 
 class _ItemRow extends StatelessWidget {
-  const _ItemRow({required this.item});
+  const _ItemRow({required this.item, this.onChangeSize});
   final Json item;
+  final VoidCallback? onChangeSize;
 
   @override
   Widget build(BuildContext context) {
@@ -439,6 +497,15 @@ class _ItemRow extends StatelessWidget {
             if (returned > 0)
               Text(returned == qty ? 'Returned' : '$returned returned',
                   style: context.text.bodySmall?.copyWith(color: context.colors.warn, fontWeight: FontWeight.w700)),
+            if (onChangeSize != null && i['size'] != 'Free')
+              InkWell(
+                onTap: onChangeSize,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Text('Change size',
+                      style: context.text.bodySmall?.copyWith(color: context.colors.accent, fontWeight: FontWeight.w700)),
+                ),
+              ),
           ]),
         ),
         Text(rupees((i['unit_price'] as num) * qty), style: mono(context)),
@@ -457,6 +524,8 @@ class _OrderBill extends StatelessWidget {
     final surge = (o['surge_fee'] as num?) ?? 0; // already inside delivery_fee
     final delivery = (o['delivery_fee'] as num) - surge;
     final wallet = (o['wallet_used'] as num?) ?? 0;
+    final fee = ((o['prepaid'] as num?) ?? wallet) - wallet; // the try-at-door fee, paid online before the door
+    final paid = wallet + fee;
     Widget row(String l, String v, {bool strong = false}) => Padding(
           padding: const EdgeInsets.symmetric(vertical: 2),
           child: Row(children: [
@@ -472,24 +541,26 @@ class _OrderBill extends StatelessWidget {
         row('Items', rupees(o['subtotal'] as num)),
         row('Delivery', delivery == 0 ? 'Free' : rupees(delivery)),
         if (surge > 0) row('High demand fee', rupees(surge)),
+        if (((o['try_fee'] as num?) ?? 0) > 0) row('Try at the door', rupees(o['try_fee'] as num)),
         if ((o['discount'] as num) > 0)
           row(o['exchange_of'] != null ? 'Exchange' : 'Coupon ${o['coupon_code'] ?? ''}', '−${rupees(o['discount'] as num)}'),
         if (wallet > 0) row('Vestra wallet', '−${rupees(wallet)}'),
+        if (fee > 0) row('Try-at-door fee paid online', '−${rupees(fee)}'),
         const Divider(height: 16),
         if (o['final_total'] != null && o['final_total'] != o['total']) ...[
           row('Order total', rupees(o['total'] as num)),
           row(o['payment_method'] == 'online' ? 'Kept after try-on' : 'Paid after try-on',
-              rupees(((o['final_total'] as num) - wallet).clamp(0, double.infinity)), strong: true),
+              rupees(((o['final_total'] as num) - paid).clamp(0, double.infinity)), strong: true),
         ] else
           row(
               (o['total'] as num) == 0
                   ? 'Nothing to pay'
-                  : (o['total'] as num) - wallet <= 0
+                  : (o['total'] as num) - paid <= 0
                       ? 'Paid from your wallet'
                       : o['payment_method'] == 'online'
                       ? 'Paid online'
                       : (o['payment_status'] == 'paid' ? 'Paid at the door' : 'Pay at the door'),
-              rupees((o['total'] as num) - wallet),
+              rupees((o['total'] as num) - paid),
               strong: true),
       ]),
     );
@@ -540,7 +611,9 @@ class _ReturnSheetState extends State<_ReturnSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final items = asList(widget.order['items']).where((i) => (i['qty'] as num) > (i['returned_qty'] as num)).toList();
+    final items = asList(widget.order['items'])
+        .where((i) => (i['qty'] as num) > (i['returned_qty'] as num) && i['no_returns'] != true)
+        .toList();
     final refund = items.where((i) => _picked.containsKey(i['id'])).fold<num>(0, (n, i) => n + (i['unit_price'] as num) * _picked[i['id']]!);
     return SafeArea(
       child: Padding(
@@ -603,7 +676,7 @@ class _Delivered extends StatelessWidget {
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(22),
-        gradient: LinearGradient(colors: [c.ok.withValues(alpha: 0.18), c.surface], begin: Alignment.topLeft, end: Alignment.bottomRight),
+        color: c.surface,
         border: Border.all(color: c.ok.withValues(alpha: 0.35)),
       ),
       child: Row(children: [
@@ -615,8 +688,7 @@ class _Delivered extends StatelessWidget {
           child: Container(
             width: 56,
             height: 56,
-            decoration: BoxDecoration(shape: BoxShape.circle, color: c.ok,
-                boxShadow: [BoxShadow(color: c.ok.withValues(alpha: 0.4), blurRadius: 16)]),
+            decoration: BoxDecoration(shape: BoxShape.circle, color: c.ok),
             child: const Icon(Icons.check_rounded, color: Colors.white, size: 34),
           ),
         ),
@@ -692,11 +764,13 @@ class _ExchangeSheet extends StatefulWidget {
 class _ExchangeSheetState extends State<_ExchangeSheet> {
   Json? _item;
   String? _sku;
+  String? _why;
+  static const _reasons = ['Too tight', 'Too loose', 'Too short', 'Too long'];
 
   @override
   Widget build(BuildContext context) {
     final items = asList(widget.order['items'])
-        .where((i) => i['size'] != 'Free' && (i['qty'] as num) > (i['returned_qty'] as num))
+        .where((i) => i['size'] != 'Free' && (i['qty'] as num) > (i['returned_qty'] as num) && i['no_returns'] != true)
         .toList();
     final item = _item ?? (items.length == 1 ? items.first : null);
     return SafeArea(
@@ -748,12 +822,23 @@ class _ExchangeSheetState extends State<_ExchangeSheet> {
                       ),
                   ]),
                   const SizedBox(height: 16),
+                  const SectionLabel('Why? (optional)'),
+                  const SizedBox(height: 8),
+                  Wrap(spacing: 8, runSpacing: 8, children: [
+                    for (final r in _reasons)
+                      ChoiceChip(
+                        label: Text(r),
+                        selected: _why == r,
+                        onSelected: (on) => setState(() => _why = on ? r : null),
+                      ),
+                  ]),
+                  const SizedBox(height: 16),
                   BusyButton(
                     onPressed: _sku == null
                         ? null
                         : () async {
                             final r = asJson(await api('request_exchange',
-                                {'p_order': widget.order['id'], 'p_order_item': item['id'], 'p_sku': _sku}));
+                                {'p_order': widget.order['id'], 'p_order_item': item['id'], 'p_sku': _sku, 'p_reason': _why}));
                             if (context.mounted) Navigator.pop(context, r['order_id'] as String);
                           },
                     child: const Text('Send the new size'),
@@ -765,4 +850,198 @@ class _ExchangeSheetState extends State<_ExchangeSheet> {
       ),
     );
   }
+}
+
+/// Keep all / keep a few: during try at the door the shopper marks what goes back. The rider sees it and settles.
+class _DoorChoice extends StatefulWidget {
+  const _DoorChoice({required this.order, required this.reload});
+  final Json order;
+  final Future<void> Function() reload;
+
+  @override
+  State<_DoorChoice> createState() => _DoorChoiceState();
+}
+
+class _DoorChoiceState extends State<_DoorChoice> {
+  // Starts from what was already sent, so reopening the screen shows the same choice.
+  late final Map<String, int> _back = {
+    for (final r in asList(widget.order['door_choice'])) r['order_item_id'] as String: (r['qty'] as num).toInt(),
+  };
+
+  Future<void> _send(Map<String, int> back) async {
+    await api('door_choose', {
+      'p_order': widget.order['id'],
+      'p_returned': [for (final e in back.entries) if (e.value > 0) {'order_item_id': e.key, 'qty': e.value}],
+    });
+    await widget.reload();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final items = asList(widget.order['items']);
+    final sent = widget.order['door_choice'] != null;
+    final count = _back.values.fold(0, (n, q) => n + q);
+    final keep = items.fold<num>(0, (s, i) => s + (i['unit_price'] as num) * ((i['qty'] as num) - (_back[i['id']] ?? 0)));
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text('What are you keeping?', style: context.text.titleMedium),
+          const SizedBox(height: 4),
+          Text('Tap anything you\'re sending back. Your rider checks the pieces and settles the bill.',
+              style: context.text.bodySmall?.copyWith(color: c.muted)),
+          const SizedBox(height: 10),
+          for (final i in items)
+            for (var n = 0; n < (i['qty'] as num).toInt(); n++)
+              _PieceChoice(
+                item: i,
+                back: n < (_back[i['id']] ?? 0),
+                onTap: i['no_returns'] == true ? null : () => setState(() {
+                  final id = i['id'] as String;
+                  final now = _back[id] ?? 0;
+                  _back[id] = n < now ? now - 1 : now + 1;
+                }),
+              ),
+          const SizedBox(height: 8),
+          Text(count == 0 ? 'Keeping everything · ${rupees(keep)}' : 'Keeping ${rupees(keep)} · sending back $count',
+              style: context.text.titleSmall),
+          const SizedBox(height: 12),
+          if (count == 0)
+            BusyButton(onPressed: () => _send(const {}), child: const Text('Keep everything'))
+          else
+            BusyButton(onPressed: () => _send(_back), child: Text('Send back $count, keep the rest')),
+          if (sent) ...[
+            const SizedBox(height: 8),
+            Row(children: [
+              Icon(Icons.check_circle_rounded, size: 18, color: c.ok),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text('Sent to your rider. You can still change it until they settle the bill.',
+                    style: context.text.bodySmall?.copyWith(color: c.ok)),
+              ),
+            ]),
+          ],
+        ]),
+      ),
+    );
+  }
+}
+
+class _PieceChoice extends StatelessWidget {
+  const _PieceChoice({required this.item, required this.back, required this.onTap});
+  final Json item;
+  final bool back;
+
+  /// Null for a no-returns piece, which can't be handed back.
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Material(
+        color: back ? c.warn.withValues(alpha: 0.1) : c.ok.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(14),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.all(8),
+            child: Row(children: [
+              SizedBox(
+                width: 48,
+                height: 58,
+                child: ProductSwatch(hex: item['colour_hex'] as String?, image: item['image'] as String?, radius: 10),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(item['title'] as String, maxLines: 1, overflow: TextOverflow.ellipsis, style: context.text.titleSmall),
+                  Text('${item['size'] == 'Free' ? item['colour'] : 'Size ${item['size']}'} · ${rupees(item['unit_price'] as num)}',
+                      style: context.text.bodySmall),
+                ]),
+              ),
+              AnimatedSwitcher(
+                duration: const Duration(milliseconds: 180),
+                child: onTap == null
+                    ? StatusPill('No returns', key: const ValueKey('fixed'), color: c.muted)
+                    : back
+                    ? StatusPill('Send back', key: const ValueKey('back'), color: c.warn)
+                    : StatusPill('Keep', key: const ValueKey('keep'), color: c.ok),
+              ),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Sizes of the same piece at the same price that are in stock here; picking one changes the order.
+Future<void> _changeSize(BuildContext context, Json order, Json item, Future<void> Function() reload) async {
+  final product = asJson(await attempt(context, () => api('product_detail', {'p_product': item['product_id'], 'p_store': app.storeId})));
+  if (!context.mounted || product.isEmpty) return;
+  final sizes = [
+    for (final s in asList(product['skus']))
+      if (s['colour'] == item['colour'] && s['price'] == item['unit_price'] && s['id'] != item['sku_id']) s,
+  ];
+  final picked = await showModalBottomSheet<Json>(
+    context: context,
+    showDragHandle: true,
+    builder: (context) => SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text('Change size', style: context.text.titleLarge),
+          const SizedBox(height: 4),
+          Text('${item['title']} · now ${item['size']}', style: context.text.bodyMedium?.copyWith(color: context.colors.muted)),
+          const SizedBox(height: 16),
+          if (sizes.isEmpty)
+            const Text('No other size at this price is in stock right now.')
+          else
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              for (final s in sizes)
+                ChoiceChip(
+                  label: Text(s['size'] as String),
+                  selected: false,
+                  onSelected: (s['available'] as num) > 0 ? (_) => Navigator.pop(context, s) : null,
+                ),
+            ]),
+        ]),
+      ),
+    ),
+  );
+  if (picked == null || !context.mounted) return;
+  await attempt(context, () => api('order_change_size', {'p_order': order['id'], 'p_item': item['id'], 'p_sku': picked['id']}));
+  await reload();
+}
+
+/// Another saved address in the same delivery area.
+Future<void> _changeAddress(BuildContext context, Json order, Future<void> Function() reload) async {
+  final picked = await showModalBottomSheet<Json>(
+    context: context,
+    showDragHandle: true,
+    builder: (context) => SafeArea(
+      child: ListView(shrinkWrap: true, padding: const EdgeInsets.fromLTRB(16, 0, 16, 16), children: [
+        Text('Deliver to', style: context.text.titleLarge),
+        const SizedBox(height: 4),
+        Text('Addresses nearby only, so your delivery fee and time stay the same.',
+            style: context.text.bodySmall?.copyWith(color: context.colors.muted)),
+        const SizedBox(height: 8),
+        for (final a in app.addresses)
+          ListTile(
+            leading: const Icon(Icons.location_on_outlined),
+            title: Text(a['label'] as String? ?? 'Address'),
+            subtitle: Text([a['flat'], a['society']].whereType<String>().where((x) => x.isNotEmpty).join(', ')),
+            enabled: a['serviceable'] == true,
+            onTap: () => Navigator.pop(context, a),
+          ),
+      ]),
+    ),
+  );
+  if (picked == null || !context.mounted) return;
+  await attempt(context, () => api('order_change_address', {'p_order': order['id'], 'p_address': picked['id']}));
+  await reload();
 }

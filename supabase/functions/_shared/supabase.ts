@@ -11,7 +11,7 @@ export const cors = {
 }
 
 export const json = (status: number, body: unknown) =>
-  new Response(JSON.stringify(body), { status, headers: { ...cors, 'content-type': 'application/json' } })
+  new Response(JSON.stringify(body), { status, headers: { ...cors, 'content-type': 'application/json', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' } })
 
 const call = (client: ReturnType<typeof createClient>): Rpc => async (fn, args) => {
   const { data, error } = await client.rpc(fn, args as never) // No generated DB types; the database checks arguments.

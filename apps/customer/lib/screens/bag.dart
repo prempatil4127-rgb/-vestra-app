@@ -18,7 +18,7 @@ class BagScreen extends StatefulWidget {
 
 class _BagScreenState extends State<BagScreen> {
   String _mode = 'rider';
-  bool _tryOn = true;
+  bool _tryOn = false;
   bool _useWallet = true;
   // How they paid last time; the existing rules (drone, pay-at-door limit) still override it below.
   String _payment = app.me?['last_payment'] == 'online' ? 'online' : 'pay_at_door';
@@ -71,6 +71,7 @@ class _BagScreenState extends State<BagScreen> {
         _quote = q;
         _error = null;
       });
+      app.repriceBag(asList(q['lines']));
     } catch (e) {
       if (mounted) setState(() => _error = e);
     }
@@ -84,7 +85,7 @@ class _BagScreenState extends State<BagScreen> {
     _requote();
   }
 
-  Future<void> _place() async {
+  Future<void> _place({bool whenOpen = false}) async {
     try {
       final order = asJson(await api('place_order', {
         'p_address': app.address!['id'],
@@ -95,9 +96,10 @@ class _BagScreenState extends State<BagScreen> {
         'p_coupon': app.coupon,
         'p_expected_total': _quote?['total'], // the server refuses if a surge started since this total was shown
         'p_use_wallet': _useWallet && app.walletBalance > 0,
+        'p_when_open': whenOpen,
       }));
       app.me?['last_payment'] = _payment; // preselected next time, as the server will also say
-      if (_payment == 'online' && mounted) await payOnline(context, order);
+      if ((order['pay_now'] as num? ?? 0) > 0 && mounted) await payOnline(context, order);
       app.clearBag();
       if ((order['wallet_used'] as num? ?? 0) > 0) unawaited(app.loadWallet());
       if (!mounted) return;
@@ -119,9 +121,9 @@ class _BagScreenState extends State<BagScreen> {
               appBar: AppBar(title: const Text('Your bag')),
               body: MessagePanel(
                 icon: Icons.shopping_bag_outlined,
-                title: 'Your bag is empty',
-                body: 'Add something you\'d like to try on tonight.',
-                action: 'Start shopping',
+                title: 'Nothing in your bag yet',
+                body: 'Find something for tonight. We\'ll bring it to your door.',
+                action: 'Find something',
                 onAction: () => Navigator.of(context).popUntil((r) => r.isFirst),
               ),
             );
@@ -130,19 +132,14 @@ class _BagScreenState extends State<BagScreen> {
           final surge = (q?['surge_fee'] as num?) ?? 0; // already inside delivery_fee
           final delivery = q == null ? 0 : (q['delivery_fee'] as num) - surge;
           final lines = {for (final l in asList(q?['lines'])) l['sku_id']: l};
-          final total = (q?['total'] as num?)?.toInt() ?? 0;
+          final fee = !_drone && _tryOn ? tryFee() : 0;
+          final total = ((q?['total'] as num?)?.toInt() ?? 0) + fee;
           final wallet = _useWallet && app.walletBalance > 0 ? (app.walletBalance < total ? app.walletBalance : total) : 0;
+          final feeNow = _payment == 'pay_at_door' && fee > wallet ? fee - wallet : 0;
           return Scaffold(
             appBar: AppBar(title: const Text('Your bag')),
             body: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 24), children: [
               for (final line in app.bag.values) _LineTile(line: line, quoted: lines[line.skuId]),
-              const SizedBox(height: 18),
-              Suggestions(
-                products: {for (final l in app.bag.values) l.product['id'] as String}.toList(),
-                similar: false,
-                togetherTitle: 'Complete your look',
-                edge: 0,
-              ),
               const SizedBox(height: 18),
               _Section(
                 title: 'Delivering to',
@@ -177,21 +174,42 @@ class _BagScreenState extends State<BagScreen> {
                     ),
                 ]),
               ),
+              // Two plain choices with the trade-off spelled out, instead of a switch.
               if (!_drone)
-                Card(
-                  child: SwitchListTile(
-                    value: _tryOn,
-                    onChanged: (v) => _set(() => _tryOn = v),
-                    title: Text('Try at the door', style: context.text.titleSmall),
-                    subtitle: Text(
-                      'Your rider waits up to ${app.settings['try_at_door_wait_min'] ?? 10} minutes. '
-                      'Keep what fits, hand back the rest.',
-                      style: context.text.bodySmall,
+                _Section(
+                  title: 'Try it on first?',
+                  child: Column(children: [
+                    _Option(
+                      selected: _tryOn,
+                      icon: Icons.checkroom_rounded,
+                      title: 'Try at the door · ${rupees(tryFee())}',
+                      subtitle: 'Your rider waits up to ${app.settings['try_at_door_wait_min'] ?? 10} minutes. '
+                          'Pay only for what you keep.',
+                      onTap: () async {
+                        if (!_tryOn && !await showTryAtDoorRules(context, agree: true)) return;
+                        _set(() => _tryOn = true);
+                      },
                     ),
+                    _Option(
+                      selected: !_tryOn,
+                      icon: Icons.local_shipping_outlined,
+                      title: 'Just deliver it',
+                      subtitle: 'No extra fee. Changed your mind? Most pieces can be returned within 24 hours.',
+                      onTap: () => _set(() => _tryOn = false),
+                    ),
+                  ]),
+                ),
+              if (!_drone)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    onPressed: () => showTryAtDoorRules(context),
+                    icon: const Icon(Icons.rule_rounded, size: 18),
+                    label: const Text('Try at the door rules'),
                   ),
                 ),
               const SizedBox(height: 18),
-              _Section(title: 'Coupon', child: _couponField(context)),
+              _Section(title: 'Offers & coupons', child: _couponField(context)),
               if (app.walletBalance > 0)
                 Card(
                   child: SwitchListTile(
@@ -211,7 +229,9 @@ class _BagScreenState extends State<BagScreen> {
                       selected: _payment == 'pay_at_door',
                       icon: Icons.qr_code_2_rounded,
                       title: 'Pay at the door',
-                      subtitle: _tryOn ? 'UPI or cash after you try on. Pay only for what you keep.' : 'UPI or cash when your order arrives.',
+                      subtitle: _tryOn
+                          ? 'Pay the ${rupees(tryFee())} try-at-door fee online now, the rest by UPI or cash after you try on.'
+                          : 'UPI or cash when your order arrives.',
                       enabled: q == null || (q['total'] as num) <= (q['pay_at_door_max'] as num),
                       onTap: () => _set(() => _payment = 'pay_at_door'),
                     ),
@@ -224,26 +244,41 @@ class _BagScreenState extends State<BagScreen> {
                   ),
                 ]),
               ),
-              if (q != null) _Bill(quote: q, wallet: wallet),
+              if (q != null) _Bill(quote: q, wallet: wallet, tryFee: fee),
               if (_error != null)
                 Padding(
                   padding: const EdgeInsets.only(top: 10),
                   child: Text((_error as ApiException?)?.message ?? 'Couldn\'t price your bag. Pull to retry.',
                       style: context.text.bodyMedium?.copyWith(color: context.colors.danger)),
                 ),
+              // Ideas come after the order is reviewed, never between the shopper and the total.
+              const SizedBox(height: 18),
+              Suggestions(
+                products: {for (final l in app.bag.values) l.product['id'] as String}.toList(),
+                similar: false,
+                togetherTitle: 'Complete your look',
+                edge: 0,
+              ),
             ]),
             bottomNavigationBar: SafeArea(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
                 child: BusyButton(
-                  onPressed: q == null || q['ok'] != true || q['store_open'] != true ? null : _place,
+                  // While the store is closed, rider orders can be booked for opening time.
+                  onPressed: q == null || q['ok'] != true || (q['store_open'] != true && _drone)
+                      ? null
+                      : () => _place(whenOpen: q['store_open'] != true),
                   child: Text(q == null
                       ? 'Pricing your bag…'
                       : q['ok'] != true
                           ? 'Fix the items marked above'
                           : q['store_open'] != true
-                              ? 'Store is closed right now'
-                              : 'Place order · ${rupees((q['total'] as num) - wallet)}'),
+                              ? _drone
+                                  ? 'Store is closed. Choose rider to book for later'
+                                  : 'Book for when the store opens · ${rupees(total - wallet)}'
+                              : feeNow > 0
+                                  ? 'Pay ${rupees(feeNow)} and place order'
+                                  : 'Place order · ${rupees(total - wallet)}'),
                 ),
               ),
             ),
@@ -261,7 +296,19 @@ class _BagScreenState extends State<BagScreen> {
         TextButton(onPressed: () => _set(() => app.coupon = null), child: const Text('Remove')),
       ]);
     }
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+    final failed = app.coupon != null && q?['coupon_error'] != null;
+    return ExpansionTile(
+      tilePadding: EdgeInsets.zero,
+      childrenPadding: const EdgeInsets.only(bottom: 4),
+      shape: const Border(),
+      collapsedShape: const Border(),
+      initiallyExpanded: failed,
+      leading: Icon(Icons.local_offer_outlined, color: context.colors.accent),
+      title: Text('Enter a code or pick an offer', style: context.text.titleSmall),
+      subtitle: app.coupons.isEmpty
+          ? null
+          : Text('${app.coupons.length} offer${app.coupons.length == 1 ? '' : 's'} for you', style: context.text.bodySmall),
+      children: [
       Row(children: [
         Expanded(
           child: TextField(
@@ -277,7 +324,7 @@ class _BagScreenState extends State<BagScreen> {
           child: const Text('Apply'),
         ),
       ]),
-      if (app.coupon != null && q?['coupon_error'] != null) ...[
+      if (failed) ...[
         const SizedBox(height: 6),
         Text(q!['coupon_error'] as String, style: context.text.bodySmall?.copyWith(color: context.colors.warn)),
       ],
@@ -313,6 +360,8 @@ class _LineTile extends StatelessWidget {
       'unavailable' => 'No longer available',
       _ => null,
     };
+    final now = line.price;
+    final was = line.was;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -333,7 +382,14 @@ class _LineTile extends StatelessWidget {
             Text(sku['size'] == 'Free' ? sku['colour'] as String : 'Size ${sku['size']} · ${sku['colour']}',
                 style: context.text.bodySmall),
             const SizedBox(height: 4),
-            Text(rupees(line.price * line.qty), style: mono(context, weight: FontWeight.w700)),
+            Text(rupees(now * line.qty), style: mono(context, weight: FontWeight.w700)),
+            if (was != null && was != now)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                    now < was ? 'Price dropped from ${rupees(was)} to ${rupees(now)}' : 'Price went up from ${rupees(was)} to ${rupees(now)}',
+                    style: context.text.bodySmall?.copyWith(color: now < was ? c.ok : c.warn, fontWeight: FontWeight.w700)),
+              ),
             if (warning != null)
               Padding(
                 padding: const EdgeInsets.only(top: 4),
@@ -460,8 +516,9 @@ class _Option extends StatelessWidget {
 }
 
 class _Bill extends StatelessWidget {
-  const _Bill({required this.quote, this.wallet = 0});
+  const _Bill({required this.quote, this.wallet = 0, this.tryFee = 0});
   final Json quote;
+  final num tryFee;
 
   /// Paid from the Vestra wallet.
   final num wallet;
@@ -492,11 +549,63 @@ class _Bill extends StatelessWidget {
             child: Text('Riders are busy near you right now.', style: context.text.bodySmall),
           ),
         ],
+        if (tryFee > 0) row('Try at the door', rupees(tryFee)),
         if ((q['discount'] as num) > 0) row('Coupon', '−${rupees(q['discount'] as num)}', color: context.colors.ok),
         if (wallet > 0) row('Vestra wallet', '−${rupees(wallet)}', color: context.colors.ok),
         const Divider(height: 18),
-        row('To pay', rupees((q['total'] as num) - wallet), strong: true),
+        row('To pay', rupees((q['total'] as num) + tryFee - wallet), strong: true),
       ]),
     );
   }
+}
+
+/// The try-at-door fee in paise, as set in Console > Settings.
+int tryFee() => ((app.settings['try_at_door_fee'] as num?) ?? 5000).toInt();
+
+/// The try-at-door rules. With [agree], the sheet asks the shopper to agree and returns whether they did.
+Future<bool> showTryAtDoorRules(BuildContext context, {bool agree = false}) async {
+  final fee = rupees(tryFee());
+  final wait = app.settings['try_at_door_wait_min'] ?? 10;
+  final rules = [
+    (Icons.payments_outlined, 'Try at the door costs $fee on top of delivery. It\'s paid online when you order, even if you pay the rest at the door.'),
+    (Icons.timer_outlined, 'Your rider waits up to $wait minutes while you try things on.'),
+    (Icons.checkroom_rounded, 'Try pieces on over your clothes and keep the tags on.'),
+    (Icons.assignment_return_outlined, 'Hand back what doesn\'t fit. You pay only for what you keep.'),
+    (Icons.do_not_disturb_on_outlined, 'Pieces that are worn, stained, damaged or missing tags can\'t be handed back.'),
+    (Icons.money_off_rounded, 'The $fee isn\'t refunded if you cancel or hand everything back. If we cancel, you get it back.'),
+    (Icons.swap_horiz_rounded, 'Need another size later? Ask for an exchange within 24 hours. The same price is free; a pricier size costs only the difference.'),
+  ];
+  final ok = await showModalBottomSheet<bool>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    builder: (context) => SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text('Try at the door', style: context.text.headlineSmall),
+          const SizedBox(height: 4),
+          Text('Please read these before you order.', style: context.text.bodyMedium?.copyWith(color: context.colors.muted)),
+          const SizedBox(height: 16),
+          for (final (icon, rule) in rules)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Icon(icon, size: 20, color: context.colors.accent),
+                const SizedBox(width: 12),
+                Expanded(child: Text(rule, style: context.text.bodyMedium)),
+              ]),
+            ),
+          const SizedBox(height: 8),
+          if (agree) ...[
+            FilledButton(onPressed: () => Navigator.pop(context, true), child: Text('I agree · add for $fee')),
+            const SizedBox(height: 8),
+            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Not now')),
+          ] else
+            FilledButton(onPressed: () => Navigator.pop(context), child: const Text('Got it')),
+        ]),
+      ),
+    ),
+  );
+  return ok ?? false;
 }

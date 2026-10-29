@@ -1,9 +1,14 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:vestra_core/vestra_core.dart';
 
 import '../state.dart';
 import 'bag.dart';
+import 'brand.dart';
+import 'collections.dart';
 import 'reviews.dart';
+import 'share.dart';
 import 'shop.dart';
 import 'tryon.dart';
 
@@ -50,6 +55,19 @@ class _ProductBodyState extends State<_ProductBody> {
     ].where((s) => s.$2 != null && s.$2!.isNotEmpty).toList();
     return Scaffold(
       appBar: AppBar(actions: [
+        IconButton(
+          tooltip: 'Share',
+          icon: const Icon(Icons.ios_share_rounded),
+          onPressed: () => shareProduct(context, p, price: price),
+        ),
+        ListenableBuilder(
+          listenable: app,
+          builder: (context, _) => IconButton(
+            tooltip: 'Save to collection',
+            icon: Icon(app.inACollection(p['id'] as String) ? Icons.bookmark_rounded : Icons.bookmark_border_rounded),
+            onPressed: () => showSaveToCollection(context, p['id'] as String),
+          ),
+        ),
         WishHeart(product: p['id'] as String, size: 24),
         ListenableBuilder(
           listenable: app,
@@ -70,7 +88,13 @@ class _ProductBodyState extends State<_ProductBody> {
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(p['brand'] as String, style: context.text.titleSmall?.copyWith(color: c.accent)),
+            InkWell(
+              onTap: p['brand_id'] == null
+                  ? null
+                  : () => Navigator.push(context,
+                      MaterialPageRoute(builder: (_) => BrandScreen(brandId: p['brand_id'] as String, name: p['brand'] as String))),
+              child: Text(p['brand'] as String, style: context.text.titleSmall?.copyWith(color: c.accent)),
+            ),
             const SizedBox(height: 2),
             Text(p['title'] as String, style: context.text.headlineSmall),
             if (p['rating'] case final Json r) ...[
@@ -94,10 +118,62 @@ class _ProductBodyState extends State<_ProductBody> {
               if (off > 0) ...[
                 Text('MRP ${rupees(mrp)}',
                     style: mono(context, size: 14, color: c.muted).copyWith(decoration: TextDecoration.lineThrough)),
-                StatusPill('$off% OFF', color: c.ok),
+                Text('$off% off', style: context.text.titleSmall?.copyWith(color: c.accent)),
               ],
             ]),
             Text('Inclusive of all taxes', style: context.text.bodySmall),
+            const SizedBox(height: 14),
+            SkuPicker(product: p, selection: _sel, onChanged: () => setState(() {})),
+            const SizedBox(height: 20),
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(16)),
+              child: Column(children: [
+                app.opensAt != null
+                    ? _Promise(
+                        icon: Icons.schedule_rounded,
+                        text: '${address?['store_name']} is closed now. It opens ${app.opensAt}, and delivers from then.')
+                    : p['is_express'] == true
+                    ? _Promise(icon: Icons.bolt_rounded, text: 'Express: at your door in about ${address?['eta_min']} min, from ${address?['store_name']}')
+                    : _Promise(
+                        icon: Icons.schedule_rounded,
+                        text: 'At your door in about ${address?['catalog_eta_min'] ?? address?['eta_min']} min, from ${address?['store_name']}'),
+                if (isApparel(slug))
+                  const _Promise(icon: Icons.checkroom_rounded, text: 'Try it on at the door. Pay only for what you keep.'),
+                p['no_returns'] == true
+                    ? const _Promise(icon: Icons.block_rounded, text: "No returns or exchanges on this piece. It can't be handed back at the door.")
+                    : const _Promise(icon: Icons.replay_rounded, text: 'Changed your mind? Return it within 24 hours and the money goes back the way you paid.'),
+              ]),
+            ),
+            const SizedBox(height: 12),
+            if (shown['best'] case final Json best)
+              ListenableBuilder(
+                listenable: app,
+                builder: (context, _) {
+                  final code = best['code'] as String;
+                  final applied = app.coupon == code;
+                  return InkWell(
+                    onTap: applied ? null : () => applyCoupon(context, code),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      child: Row(children: [
+                        Icon(Icons.local_offer_outlined, size: 16, color: c.ok),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text.rich(
+                            TextSpan(children: [
+                              TextSpan(text: rupees(best['price'] as num), style: const TextStyle(fontWeight: FontWeight.w800)),
+                              TextSpan(text: ' with $code'),
+                            ]),
+                            style: context.text.bodyMedium?.copyWith(color: c.ok),
+                          ),
+                        ),
+                        Text(applied ? 'Applied' : 'Apply', style: context.text.labelLarge?.copyWith(color: applied ? c.muted : c.accent)),
+                      ]),
+                    ),
+                  );
+                },
+              ),
             if (p['tryon'] == true) ...[
               const SizedBox(height: 14),
               Material(
@@ -113,17 +189,17 @@ class _ProductBodyState extends State<_ProductBody> {
                         width: 44,
                         height: 44,
                         decoration: BoxDecoration(color: c.accent, borderRadius: BorderRadius.circular(12)),
-                        child: const Icon(Icons.auto_awesome_rounded, color: Colors.white),
+                        child: const Icon(Icons.accessibility_new_rounded, color: Colors.white),
                       ),
                       const SizedBox(width: 12),
                       Expanded(
                         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                           Row(children: [
-                            Text('Try it on with AI', style: context.text.titleSmall),
+                            Text('See it on you', style: context.text.titleSmall),
                             const SizedBox(width: 8),
                             const BetaBadge(),
                           ]),
-                          Text('Take or upload a photo and see it on you.', style: context.text.bodySmall),
+                          Text('Add a photo of yourself and we\'ll show you wearing it.', style: context.text.bodySmall),
                         ]),
                       ),
                       Icon(Icons.chevron_right_rounded, color: c.accent),
@@ -151,25 +227,10 @@ class _ProductBodyState extends State<_ProductBody> {
                 ]),
               ),
             ],
-            const SizedBox(height: 14),
-            SkuPicker(product: p, selection: _sel, onChanged: () => setState(() {})),
-            const SizedBox(height: 20),
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(16)),
-              child: Column(children: [
-                p['is_express'] == true
-                    ? _Promise(icon: Icons.bolt_rounded, text: 'Express: arrives in about ${address?['eta_min']} min from ${address?['store_name']}')
-                    : _Promise(
-                        icon: Icons.schedule_rounded,
-                        text: 'Arrives in about ${address?['catalog_eta_min'] ?? address?['eta_min']} min from ${address?['store_name']}'),
-                if (isApparel(slug))
-                  const _Promise(icon: Icons.checkroom_rounded, text: 'Try it on at the door. Pay only for what you keep.'),
-                const _Promise(icon: Icons.replay_rounded, text: 'Easy returns within 24 hours, refund to your original payment'),
-              ]),
-            ),
+            const SizedBox(height: 12),
+            _Reactions(product: p['id'] as String, initial: asJson(p['reactions'] ?? const {})),
             const SizedBox(height: 22),
-            Text('Product details', style: context.text.titleLarge),
+            Text('The details', style: editorial(context, size: 26)),
             const SizedBox(height: 8),
             Container(
               decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(16)),
@@ -207,7 +268,8 @@ class _ProductBodyState extends State<_ProductBody> {
               return Row(children: [
                 Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text(rupees(price), style: mono(context, size: 18, weight: FontWeight.w800)),
-                  if (off > 0) Text('$off% off MRP', style: context.text.bodySmall?.copyWith(color: c.ok)),
+                  if (off > 0)
+                    Text('$off% off MRP', style: context.text.bodySmall?.copyWith(color: c.ok)),
                 ]),
                 const SizedBox(width: 16),
                 Expanded(
@@ -257,8 +319,10 @@ class _GalleryState extends State<_Gallery> {
     final c = context.colors;
     Widget picture(String? image) =>
         ProductSwatch(hex: widget.hex, category: p['category_slug'] as String?, image: image, radius: 0);
-    return AspectRatio(
-      aspectRatio: 0.85,
+    final screen = MediaQuery.sizeOf(context);
+    // Tall enough to sell the piece, short enough that the sizes and the add button show on the first screen.
+    return SizedBox(
+      height: math.min(screen.width / 0.85, screen.height * 0.42),
       child: Stack(children: [
         Positioned.fill(
           child: GestureDetector(
@@ -334,4 +398,59 @@ class _Zoom extends StatelessWidget {
           ),
         ),
       );
+}
+
+/// Fire, heart, like, think: one per shopper, tap again to take it off.
+class _Reactions extends StatefulWidget {
+  const _Reactions({required this.product, required this.initial});
+  final String product;
+  final Json initial;
+
+  @override
+  State<_Reactions> createState() => _ReactionsState();
+}
+
+class _ReactionsState extends State<_Reactions> {
+  late Json _r = widget.initial;
+
+  static const _kinds = [('fire', '🔥', 'Fire'), ('heart', '❤️', 'Love it'), ('like', '👍', 'Like'), ('think', '🤔', 'Not sure')];
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final counts = asJson(_r['counts'] ?? const {});
+    return Wrap(spacing: 8, runSpacing: 8, children: [
+      for (final (kind, emoji, label) in _kinds)
+        Semantics(
+          button: true,
+          selected: _r['mine'] == kind,
+          label: '$label, ${counts[kind] ?? 0}',
+          child: InkWell(
+            borderRadius: BorderRadius.circular(999),
+            onTap: () => attempt(context, () async {
+              final r = asJson(await api('react', {'p_product': widget.product, 'p_kind': kind}));
+              if (mounted) setState(() => _r = r);
+            }),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 180),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              decoration: BoxDecoration(
+                color: _r['mine'] == kind ? c.accent.withValues(alpha: 0.14) : c.surface,
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(color: _r['mine'] == kind ? c.accent : c.line),
+              ),
+              child: ExcludeSemantics(
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Text(emoji, style: const TextStyle(fontSize: 16)),
+                  if ((counts[kind] ?? 0) > 0) ...[
+                    const SizedBox(width: 6),
+                    Text('${counts[kind]}', style: mono(context, size: 13, weight: FontWeight.w700)),
+                  ],
+                ]),
+              ),
+            ),
+          ),
+        ),
+    ]);
+  }
 }

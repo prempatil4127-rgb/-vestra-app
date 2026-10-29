@@ -90,7 +90,7 @@ class _TryOnScreenState extends State<TryOnScreen> {
     final left = (info['left_today'] as num).toInt();
     final last = info['last_photo'] as String?;
     if (info['enabled'] != true) {
-      return const MessagePanel(icon: Icons.bedtime_outlined, title: 'Try-on is resting', body: 'Please try again in a little while.');
+      return const MessagePanel(icon: Icons.hourglass_empty_rounded, title: 'Try-on isn\'t available right now', body: 'Please try again in a few minutes.');
     }
     if (left == 0) {
       return const MessagePanel(icon: Icons.hourglass_empty_rounded, title: 'That\'s all for today',
@@ -312,11 +312,11 @@ class BetaBadge extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
       decoration: BoxDecoration(
-        gradient: LinearGradient(colors: [c.accent, const Color(0xFF7C3AED)]),
+        color: c.accent,
         borderRadius: BorderRadius.circular(999),
       ),
       child: Text('BETA',
-          style: context.text.labelSmall?.copyWith(color: Colors.white, fontWeight: FontWeight.w800, letterSpacing: 0.8, fontSize: 10)),
+          style: context.text.labelSmall?.copyWith(color: c.onAccent, fontWeight: FontWeight.w800, letterSpacing: 0.8, fontSize: 10)),
     );
   }
 }

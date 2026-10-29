@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:vestra_core/vestra_core.dart';
 
 import 'screens/address.dart';
-import 'screens/home.dart';
+import 'screens/tabs.dart';
 import 'screens/start.dart';
 import 'state.dart';
 
@@ -24,10 +24,93 @@ class CustomerApp extends StatelessWidget {
           theme: vestraTheme(Brightness.light),
           darkTheme: vestraTheme(Brightness.dark),
           themeMode: switch (appearance) { 'light' => ThemeMode.light, 'dark' => ThemeMode.dark, _ => ThemeMode.system },
-          builder: (context, child) => PhoneFrame(child: child!),
+          builder: (context, child) => PhoneFrame(child: _Intro(child: child!)),
           home: const Root(),
         ),
       );
+}
+
+/// The first two seconds of every launch: the wordmark builds itself letter by letter, the dot drops in and settles,
+/// and the promise fades up. The app loads underneath, so this covers the wait rather than adding one. Skipped when the
+/// phone asks for less motion.
+class _Intro extends StatefulWidget {
+  const _Intro({required this.child});
+  final Widget child;
+
+  @override
+  State<_Intro> createState() => _IntroState();
+}
+
+class _IntroState extends State<_Intro> with SingleTickerProviderStateMixin {
+  bool _done = false;
+  late final _t = AnimationController(vsync: this, duration: const Duration(milliseconds: 2200))
+    ..forward().whenComplete(() {
+      if (mounted) setState(() => _done = true);
+    });
+
+  @override
+  void dispose() {
+    _t.dispose();
+    super.dispose();
+  }
+
+  // How far along one beat of the intro is, from 0 to 1, between two points of the timeline.
+  double _beat(double from, double to, [Curve curve = Curves.easeOutCubic]) =>
+      curve.transform(((_t.value - from) / (to - from)).clamp(0.0, 1.0));
+
+  @override
+  Widget build(BuildContext context) {
+    if (_done || MediaQuery.of(context).disableAnimations) return widget.child;
+    final c = context.colors;
+    final word = context.text.headlineMedium?.copyWith(
+        fontFamily: 'Bricolage Grotesque', package: 'vestra_core', fontSize: 56, fontWeight: FontWeight.w800, letterSpacing: -1.2);
+    return Stack(children: [
+      widget.child,
+      IgnorePointer(
+        child: AnimatedBuilder(
+          animation: _t,
+          builder: (context, _) => Opacity(
+            opacity: 1 - _beat(0.84, 1, Curves.easeIn),
+            // Material, not a plain box: the intro sits above the app's pages, so its text needs a text style of its own.
+            child: Material(
+              color: c.bg,
+              child: Center(
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  Row(mainAxisSize: MainAxisSize.min, children: [
+                    for (final (i, letter) in 'vestra'.split('').indexed)
+                      Opacity(
+                        opacity: _beat(0.04 + i * 0.045, 0.24 + i * 0.045),
+                        child: Transform.translate(
+                          offset: Offset(0, 26 * (1 - _beat(0.04 + i * 0.045, 0.3 + i * 0.045))),
+                          child: Text(letter, style: word),
+                        ),
+                      ),
+                    // The dot falls from above and lands with a small bounce.
+                    Opacity(
+                      opacity: _beat(0.38, 0.42),
+                      child: Transform.translate(
+                        offset: Offset(0, -80 * (1 - _beat(0.38, 0.62, Curves.bounceOut))),
+                        child: Text('.', style: word?.copyWith(color: c.accent)),
+                      ),
+                    ),
+                  ]),
+                  const SizedBox(height: 10),
+                  Opacity(
+                    opacity: _beat(0.56, 0.76),
+                    child: Transform.translate(
+                      offset: Offset(0, 12 * (1 - _beat(0.56, 0.78))),
+                      child: Text('Dressed for tonight. At your door.',
+                          style: editorial(context, size: 22, italic: true, color: c.muted)),
+                    ),
+                  ),
+                ]),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ]);
+  }
 }
 
 /// Signed out -> login. Signed in -> load profile and addresses, then ask for whatever is missing.
@@ -60,10 +143,37 @@ class _Ready extends StatelessWidget {
         builder: (context, _, _) => ListenableBuilder(
           listenable: app,
           builder: (context, _) {
+            if (app.settings['maintenance'] == true) return const _Maintenance();
+            if (app.build > 0 && app.build < ((app.settings['min_app_build'] as num?) ?? 0)) {
+              return const Scaffold(
+                body: MessagePanel(
+                  icon: Icons.system_update_rounded,
+                  title: 'Time for a quick update',
+                  body: 'This version of Vestra can\'t place orders any more. Update it from the Play Store or App Store. It takes a minute.',
+                ),
+              );
+            }
             if ((app.me?['full_name'] as String?)?.isNotEmpty != true) return const ProfileSetup();
+            if (app.me?['shop_for'] == null) return const StyleQuiz();
             if (app.addresses.isEmpty) return const AddressPicker(first: true);
-            return const HomeScreen();
+            return const MainTabs();
           },
+        ),
+      );
+}
+
+/// Ops switched on maintenance in Console > Settings. Try again reloads the settings.
+class _Maintenance extends StatelessWidget {
+  const _Maintenance();
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        body: MessagePanel(
+          icon: Icons.construction_rounded,
+          title: 'Back soon',
+          body: app.settings['maintenance_message'] as String? ?? "We're making Vestra better. Back in a few minutes.",
+          action: 'Try again',
+          onAction: () => attempt(context, app.load),
         ),
       );
 }

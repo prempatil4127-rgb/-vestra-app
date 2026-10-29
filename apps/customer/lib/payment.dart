@@ -7,14 +7,15 @@ import 'package:vestra_core/vestra_core.dart';
 
 import 'state.dart';
 
-/// Takes an online payment for a placed order: what the wallet didn't cover. Returns true when the customer
+/// Takes an online payment for a placed order: what the wallet didn't cover, or for a pay-at-door order the
+/// try-at-door fee. Returns true when the customer
 /// finished paying (or there was nothing left to pay).
 ///
 /// The app never marks an order paid. Razorpay calls our `razorpay-webhook` Edge Function, which checks
 /// the signature and confirms the order; the tracking screen then shows "Order confirmed".
 Future<bool> payOnline(BuildContext context, Json order) => _checkout(
       context,
-      amount: (order['to_pay'] as num?) ?? (order['total'] as num) - ((order['wallet_used'] as num?) ?? 0),
+      amount: (order['pay_now'] as num?) ?? (order['total'] as num) - ((order['wallet_used'] as num?) ?? 0),
       description: 'Order ${order['order_no']}',
       body: {'order_id': order['order_id']},
       devPay: () => api('dev_pay', {'p_order': order['order_id']}),

@@ -1,12 +1,18 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:vestra_core/vestra_core.dart';
 
 /// One size/colour in the bag, with the product details needed to draw it.
 class BagLine {
   BagLine({required this.product, required this.sku, required this.qty});
   final Json product;
-  final Json sku;
+  Json sku;
   int qty;
+
+  /// The price when it was added, once the store's price has changed since (see AppState.repriceBag).
+  int? was;
 
   String get skuId => sku['id'] as String;
   int get price => (sku['price'] as num).toInt();
@@ -49,10 +55,56 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  /// Named boards of saved pieces, newest first, each with its product ids.
+  List<Json> collections = [];
+
+  Future<void> loadCollections() => _setCollections(api('my_collections'));
+  Future<void> createCollection(String name, {String? product}) =>
+      _setCollections(api('collection_create', {'p_name': name, 'p_product': product}));
+  Future<void> renameCollection(String id, String name) =>
+      _setCollections(api('collection_rename', {'p_collection': id, 'p_name': name}));
+  Future<void> deleteCollection(String id) => _setCollections(api('collection_delete', {'p_collection': id}));
+  Future<void> toggleInCollection(String id, String product) async {
+    await api('collection_toggle', {'p_collection': id, 'p_product': product});
+    await loadCollections();
+  }
+
+  bool inACollection(String product) => collections.any((c) => (c['product_ids'] as List).contains(product));
+
+  Future<void> _setCollections(Future<Object?> call) async {
+    collections = asList(await call);
+    notifyListeners();
+  }
+
+  /// This app's build number (the +N in pubspec), compared with min_app_build in settings.
+  int build = 0;
+
+  /// Alerts the shopper switched off (set_alert).
+  List<String> get mutedAlerts => [for (final k in me?['muted_alerts'] as List? ?? const []) '$k'];
+
+  Future<void> setAlert(String kind, bool on) async {
+    me = {...?me, 'muted_alerts': await api('set_alert', {'p_kind': kind, 'p_on': on})};
+    notifyListeners();
+  }
+
+  /// The style quiz: who they shop for ('women', 'men', 'all') and the vibes they like.
+  Future<void> setStyle(String shopFor, List<String> vibes) async {
+    me = asJson(await api('set_style', {'p_shop_for': shopFor, 'p_vibes': vibes}));
+    notifyListeners();
+  }
+
   Json get settings => asJson(me?['settings'] ?? const {});
   bool get isDev => settings['env'] == 'dev';
   String? get storeId => address?['store_id'] as String?;
   bool get serviceable => address?['serviceable'] == true;
+
+  /// While the store is outside its hours, when it opens: "8 AM" or "tomorrow, 8 AM". Null while it's open.
+  String? get opensAt {
+    final t = parseTime(address?['next_open_at']);
+    if (t == null || !t.isAfter(DateTime.now())) return null;
+    final time = clock(t).replaceAll(':00', '');
+    return t.day == DateTime.now().day ? time : 'tomorrow, $time';
+  }
   int get bagCount => bag.values.fold(0, (n, l) => n + l.qty);
   int get bagEstimate => bag.values.fold(0, (n, l) => n + l.price * l.qty);
   List<Json> get bagItems => [for (final l in bag.values) {'sku_id': l.skuId, 'qty': l.qty}];
@@ -68,8 +120,9 @@ class AppState extends ChangeNotifier {
 
   Future<void> load() async {
     me = await loadMe();
+    build = int.tryParse((await PackageInfo.fromPlatform()).buildNumber) ?? 0;
     appearanceMode.value = me?['appearance'] as String? ?? 'system';
-    await Future.wait([loadAddresses(), loadStorefront(), loadWishlist(), loadWallet()]);
+    await Future.wait([loadAddresses(), loadStorefront(), loadWishlist(), loadWallet(), loadCollections(), _loadBag()]);
   }
 
   /// Money in the Vestra wallet (gift cards, referral rewards, refunds), in paise.
@@ -126,6 +179,43 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// The bag saved to the account, so it follows the shopper to another phone. The phone's own bag wins.
+  Future<void> _loadBag() async {
+    if (bag.isNotEmpty) return _saveBag();
+    for (final l in asList(await api('my_bag'))) {
+      final sku = asJson(l['sku']);
+      bag[sku['id'] as String] = BagLine(product: asJson(l['product']), sku: sku, qty: (l['qty'] as num).toInt());
+    }
+    notifyListeners();
+  }
+
+  Timer? _bagSave;
+
+  // Saved a moment after the last change, so tapping + five times sends one save.
+  void _saveBag() {
+    _bagSave?.cancel();
+    _bagSave = Timer(const Duration(milliseconds: 700), () {
+      api('save_bag', {'p_items': bagItems}).catchError((_) => null); // shortcut: a failed save is retried on the next change
+    });
+  }
+
+  /// Takes today's prices from a quote, so the bag bar and totals follow; each line remembers what it was.
+  void repriceBag(List<Json> quoted) {
+    var changed = false;
+    for (final q in quoted) {
+      final line = bag[q['sku_id']];
+      final now = (q['price'] as num?)?.toInt();
+      if (line == null || now == null || now == line.price) continue;
+      line.was ??= line.price;
+      line.sku = {...line.sku, 'price': now};
+      changed = true;
+    }
+    if (changed) {
+      _saveBag();
+      notifyListeners();
+    }
+  }
+
   int qtyOf(String skuId) => bag[skuId]?.qty ?? 0;
   int productQty(String productId) => bag.values.where((l) => l.product['id'] == productId).fold(0, (n, l) => n + l.qty);
 
@@ -136,6 +226,7 @@ class AppState extends ChangeNotifier {
     } else {
       bag[sku['id'] as String] = BagLine(product: product, sku: sku, qty: 1);
     }
+    _saveBag();
     notifyListeners();
   }
 
@@ -145,22 +236,26 @@ class AppState extends ChangeNotifier {
     } else {
       bag[skuId]?.qty = qty.clamp(1, 5);
     }
+    _saveBag();
     notifyListeners();
   }
 
   void clearBag() {
     bag.clear();
     coupon = null;
+    _saveBag();
     notifyListeners();
   }
 
   void reset() {
+    _bagSave?.cancel();
     me = null;
     addresses = [];
     address = null;
     bag.clear();
     storefront = const {};
     coupon = null;
+    collections = [];
   }
 }
 

@@ -193,7 +193,9 @@ class _RiderHomeState extends State<RiderHome> {
                     child: ListTile(
                       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
                       title: Text(job['order_no'] as String, style: mono(context, size: 16, weight: FontWeight.w700)),
-                      subtitle: Text(_jobLine(job)),
+                      subtitle: Text(job['together_with'] == null
+                          ? _jobLine(job)
+                          : '${_jobLine(job)}\nSame customer and address as ${job['together_with']}: pick up both bags.'),
                       trailing: FilledButton(
                         style: FilledButton.styleFrom(minimumSize: const Size(90, 44)),
                         onPressed: () => _open(context, job['order_id'] as String, reload),
@@ -634,7 +636,7 @@ class _JobStep extends StatelessWidget {
     if (status == 'arrived' && job['try_at_door'] == true) {
       return _StepCard(
         title: 'Hand over the bag for try-on',
-        body: 'The customer has up to 10 minutes. Wait at the door.',
+        body: 'The customer has up to ${job['tryon_minutes'] ?? 10} minutes. Wait at the door.',
         action: BusyButton(onPressed: () => _call('rider_start_tryon'), child: const Text('Start try-on')),
       );
     }
@@ -682,7 +684,7 @@ class _TryOn extends StatefulWidget {
 
 class _TryOnState extends State<_TryOn> {
   final Map<String, int> _returned = {};
-  final _started = DateTime.now();
+  final _opened = DateTime.now();
   Timer? _tick;
 
   @override
@@ -700,7 +702,10 @@ class _TryOnState extends State<_TryOn> {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    final left = const Duration(minutes: 10) - DateTime.now().difference(_started);
+    // The end comes from the server, so reopening the app doesn't restart the clock.
+    final ends = parseTime(widget.job['tryon_ends_at']) ??
+        _opened.add(Duration(minutes: (widget.job['tryon_minutes'] as num? ?? 10).toInt()));
+    final left = ends.difference(DateTime.now());
     final items = asList(widget.job['items']);
     final kept = items.fold<num>(0, (s, i) => s + (i['unit_price'] as num) * ((i['qty'] as num) - (_returned[i['id']] ?? 0)));
     return _StepCard(
@@ -709,6 +714,32 @@ class _TryOnState extends State<_TryOn> {
           ? 'Time\'s up. Politely ask the customer to decide.'
           : '${left.inMinutes}:${(left.inSeconds % 60).toString().padLeft(2, '0')} left. Mark anything they hand back.',
       action: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        // The customer marked on their own phone what goes back; the rider checks the pieces, then confirms.
+        if (widget.job['door_choice'] case final List choice) ...[
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(color: c.accent.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(12)),
+            child: Row(children: [
+              Icon(Icons.phone_android_rounded, color: c.accent),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  choice.isEmpty
+                      ? 'The customer is keeping everything.'
+                      : 'The customer is sending back ${choice.fold<num>(0, (n, r) => n + (r['qty'] as num))} piece(s).',
+                  style: context.text.bodyMedium,
+                ),
+              ),
+              TextButton(
+                onPressed: () => setState(() => _returned
+                  ..clear()
+                  ..addAll({for (final r in choice) r['order_item_id'] as String: (r['qty'] as num).toInt()})),
+                child: const Text('Use it'),
+              ),
+            ]),
+          ),
+          const SizedBox(height: 8),
+        ],
         for (final i in items)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 4),
@@ -716,18 +747,22 @@ class _TryOnState extends State<_TryOn> {
               Expanded(
                 child: Text('${i['title']} · ${i['size'] == 'Free' ? i['colour'] : i['size']}', style: context.text.bodyMedium),
               ),
-              Text('Returned', style: context.text.bodySmall),
-              IconButton(
-                tooltip: 'One less returned',
-                icon: const Icon(Icons.remove_circle_outline_rounded),
-                onPressed: (_returned[i['id']] ?? 0) == 0 ? null : () => setState(() => _returned[i['id'] as String] = _returned[i['id']]! - 1),
-              ),
-              Text('${_returned[i['id']] ?? 0}', style: mono(context, weight: FontWeight.w700, color: (_returned[i['id']] ?? 0) > 0 ? c.warn : c.ink)),
-              IconButton(
-                tooltip: 'One more returned',
-                icon: const Icon(Icons.add_circle_outline_rounded),
-                onPressed: (_returned[i['id']] ?? 0) >= (i['qty'] as num) ? null : () => setState(() => _returned[i['id'] as String] = (_returned[i['id']] ?? 0) + 1),
-              ),
+              if (i['no_returns'] == true)
+                Text('No returns', style: context.text.bodySmall?.copyWith(color: c.muted))
+              else ...[
+                Text('Returned', style: context.text.bodySmall),
+                IconButton(
+                  tooltip: 'One less returned',
+                  icon: const Icon(Icons.remove_circle_outline_rounded),
+                  onPressed: (_returned[i['id']] ?? 0) == 0 ? null : () => setState(() => _returned[i['id'] as String] = _returned[i['id']]! - 1),
+                ),
+                Text('${_returned[i['id']] ?? 0}', style: mono(context, weight: FontWeight.w700, color: (_returned[i['id']] ?? 0) > 0 ? c.warn : c.ink)),
+                IconButton(
+                  tooltip: 'One more returned',
+                  icon: const Icon(Icons.add_circle_outline_rounded),
+                  onPressed: (_returned[i['id']] ?? 0) >= (i['qty'] as num) ? null : () => setState(() => _returned[i['id'] as String] = (_returned[i['id']] ?? 0) + 1),
+                ),
+              ],
             ]),
           ),
         const Divider(height: 20),

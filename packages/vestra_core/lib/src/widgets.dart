@@ -596,7 +596,8 @@ class Wordmark extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final style = context.text.headlineMedium?.copyWith(fontSize: size, fontWeight: FontWeight.w800, letterSpacing: -0.8);
+    final style = context.text.headlineMedium?.copyWith(
+        fontFamily: 'Bricolage Grotesque', package: 'vestra_core', fontSize: size, fontWeight: FontWeight.w800, letterSpacing: -0.8);
     return Text.rich(TextSpan(style: style, children: [
       const TextSpan(text: 'vestra'),
       TextSpan(text: '.', style: TextStyle(color: context.colors.accent)),

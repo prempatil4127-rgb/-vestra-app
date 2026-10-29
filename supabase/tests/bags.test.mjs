@@ -45,6 +45,7 @@ test('a bag on an open order can\'t be used again', async () => {
   await staff('floor_start', { p_order: second })
   await fails(staff('floor_pack', { p_order: second, p_scanned: [item.barcode], p_bag: 'B-101' }), 'BAG_IN_USE')
   await sql(`update orders set status = 'cancelled', picker_id = null where id = $1`, [second])
+  await sql(`update deliveries set status = 'cancelled' where order_id = $1`, [second]) // as _cancel does; it rode with the first
 })
 
 test('the rider picks up by the bag, and after delivery the bag is free', async () => {

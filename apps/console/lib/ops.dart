@@ -62,6 +62,7 @@ List<ConsolePage> opsPages({required bool admin}) => [
   ConsolePage('Payouts', Icons.account_balance_outlined, (_) => const _Payouts(), group: 'Sales & money'),
   // Running the console
   ConsolePage('Settings', Icons.tune_rounded, (_) => const _Settings(), group: 'Admin'),
+  ConsolePage('Account deletions', Icons.person_off_outlined, (_) => const _Deletions(), group: 'Admin'),
   if (admin) ConsolePage('Team', Icons.badge_outlined, (_) => const _Team(), group: 'Admin'),
 ];
 
@@ -337,7 +338,13 @@ class _OrdersState extends State<_Orders> {
                 },
                 cells: [
                   monoCell(context, o['order_no'] as String),
-                  DataCell(Text(dayAndTime(o['placed_at']))),
+                  DataCell(
+                    Text(
+                      _booked(o)
+                          ? '${dayAndTime(o['placed_at'])}\nBooked for ${dayAndTime(o['scheduled_for'])}'
+                          : dayAndTime(o['placed_at']),
+                    ),
+                  ),
                   DataCell(Text('${o['customer'] ?? ''}\n${o['phone'] ?? ''}', style: context.text.bodySmall)),
                   DataCell(Text(o['store'] as String)),
                   DataCell(Text('${humanize(o['mode'] as String)}${o['try_at_door'] == true ? ' · try-on' : ''}')),
@@ -412,6 +419,7 @@ Future<void> showOrder(BuildContext context, String id) => showDialog<void>(
                 children: [
                   StatusPill(humanize(o['delivery_mode'] as String)),
                   if (o['try_at_door'] == true) const StatusPill('Try at the door'),
+                  if (_booked(o)) StatusPill('Booked for ${dayAndTime(o['scheduled_for'])}'),
                   StatusPill('${humanize(o['payment_method'] as String)} · ${humanize(o['payment_status'] as String)}'),
                   if (d['rider_name'] != null) StatusPill('Rider: ${d['rider_name']}'),
                   if (d['otp'] != null) StatusPill('Code ${d['otp']}'),
@@ -441,6 +449,15 @@ Future<void> showOrder(BuildContext context, String id) => showDialog<void>(
                 ),
               for (final r in asList(o['refunds']))
                 Text('Refund ${rupees(r['amount'] as num)} · ${humanize(r['status'] as String)} · ${r['reason']}'),
+              if (const ['delivered', 'return_requested', 'completed'].contains(o['status']))
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    onPressed: () => _showInvoice(context, id),
+                    icon: const Icon(Icons.receipt_outlined),
+                    label: const Text('Tax invoice'),
+                  ),
+                ),
               const SizedBox(height: 16),
               const SectionLabel('Timeline'),
               // Reloads when the order moves on (e.g. after an emergency step below).
@@ -449,6 +466,23 @@ Future<void> showOrder(BuildContext context, String id) => showDialog<void>(
             ],
           );
         },
+      ),
+    ),
+  ),
+);
+
+/// Placed while the store was closed and waiting for opening time.
+bool _booked(Json o) => o['status'] == 'placed' && o['scheduled_for'] != null;
+
+/// The same invoice the shopper sees in the app.
+Future<void> _showInvoice(BuildContext context, String id) => showDialog<void>(
+  context: context,
+  builder: (context) => Dialog(
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 560, maxHeight: 760),
+      child: Live<Json>(
+        load: () async => asJson(await api('order_invoice', {'p_order': id})),
+        builder: (context, inv, _) => SingleChildScrollView(padding: const EdgeInsets.all(12), child: InvoicePaper(inv: inv)),
       ),
     ),
   ),
@@ -973,7 +1007,9 @@ class _RefundsState extends State<_Refunds> {
   Widget build(BuildContext context) => Live<List<Json>>(
     key: ValueKey(_status),
     load: () async => asList(await api('ops_refunds', {'p_status': _status})),
-    builder: (context, refunds, reload) => PageFrame(
+    builder: (context, refunds, reload) {
+      final payable = _status == 'processing' || _status == 'failed';
+      return PageFrame(
       title: 'Refunds',
       subtitle: 'Large refunds need a second person before money goes out.',
       children: [
@@ -994,7 +1030,15 @@ class _RefundsState extends State<_Refunds> {
         const SizedBox(height: 14),
         TableCard(
           empty: 'Nothing here.',
-          columns: ['Order', 'Customer', 'Reason', 'Amount', 'Requested', if (_status == 'pending_approval') ''],
+          columns: [
+            'Order',
+            'Customer',
+            'Reason',
+            'Amount',
+            'Requested',
+            if (payable) 'Pay to',
+            if (_status == 'pending_approval' || payable) '',
+          ],
           rows: [
             for (final r in refunds)
               DataRow(
@@ -1004,6 +1048,26 @@ class _RefundsState extends State<_Refunds> {
                   DataCell(Text(r['reason'] as String)),
                   monoCell(context, rupees(r['amount'] as num)),
                   DataCell(Text(dayAndTime(r['created_at']))),
+                  if (payable)
+                    r['upi'] != null
+                        ? monoCell(context, r['upi'] as String)
+                        : DataCell(Text(r['cash'] == true ? 'Waiting for the shopper to pick' : '')),
+                  // Paid in cash and sent to UPI by hand, or failed and sorted out by hand: close it with the reference.
+                  if (payable)
+                    DataCell(
+                      r['upi'] != null || _status == 'failed'
+                          ? OutlinedButton(
+                              onPressed: () async {
+                                final f = await _form(context, 'Mark ${rupees(r['amount'] as num)} paid', {'Payment reference (UTR)': ''});
+                                if (f == null || !context.mounted) return;
+                                await attempt(context,
+                                    () => api('ops_mark_refund_paid', {'p_refund': r['id'], 'p_ref': f['Payment reference (UTR)']}));
+                                await reload();
+                              },
+                              child: const Text('Mark paid'),
+                            )
+                          : const SizedBox.shrink(),
+                    ),
                   if (_status == 'pending_approval')
                     DataCell(
                       FilledButton(
@@ -1020,7 +1084,8 @@ class _RefundsState extends State<_Refunds> {
           ],
         ),
       ],
-    ),
+    );
+    },
   );
 }
 
@@ -1733,6 +1798,13 @@ const _settingHelp = {
   'drone_enabled': 'Turn drone delivery on or off everywhere',
   'drone_fee': 'Drone delivery fee in paise',
   'try_at_door_wait_min': 'Minutes a rider waits for try-on',
+  'try_at_door_fee': 'Try-at-the-door fee in paise, paid online with every try-on order (5000 = Rs 50)',
+  'maintenance': 'true shows shoppers a "Back soon" screen instead of the shop (set false to open again)',
+  'maintenance_message': 'The words on the "Back soon" screen',
+  'min_app_build': 'Shopper apps older than this build number are asked to update (0 = never)',
+  'whatsapp_support': 'WhatsApp number for shopper help, with country code (e.g. 919876543210). Empty hides the button',
+  'vestra_legal_name': "Vestra's registered company name, printed on invoices for delivery and try-at-door fees",
+  'vestra_gstin': "Vestra's GSTIN for those invoices (15 characters). Empty prints 'not given'",
   'return_window_hours': 'Hours after delivery that returns stay open',
   'pay_at_door_max': 'Largest pay-at-door order, in paise',
   'offer_seconds': 'Seconds a rider has to accept an order',
@@ -1752,6 +1824,37 @@ const _settingHelp = {
   'drone_partner': 'Drone partner code',
   'env': 'Backend environment',
 };
+
+/// Why shoppers deleted their accounts. Only the reason is kept; the account itself is gone.
+class _Deletions extends StatelessWidget {
+  const _Deletions();
+
+  @override
+  Widget build(BuildContext context) => Live<List<Json>>(
+    load: () async => asList(await api('ops_account_deletions')),
+    builder: (context, rows, reload) => PageFrame(
+      title: 'Account deletions',
+      subtitle: 'Why shoppers left, newest first. Only the reason is kept.',
+      children: [
+        if (rows.isEmpty)
+          const MessagePanel(icon: Icons.person_off_outlined, title: 'No one has deleted their account')
+        else
+          TableCard(
+            columns: const ['When', 'Reason'],
+            rows: [
+              for (final r in rows)
+                DataRow(
+                  cells: [
+                    DataCell(Text(dayAndTime(r['created_at']))),
+                    DataCell(Text(r['reason'] as String? ?? 'No reason given')),
+                  ],
+                ),
+            ],
+          ),
+      ],
+    ),
+  );
+}
 
 class _Settings extends StatelessWidget {
   const _Settings();

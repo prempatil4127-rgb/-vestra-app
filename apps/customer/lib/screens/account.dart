@@ -1,13 +1,14 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:vestra_core/vestra_core.dart';
 
 import '../state.dart';
 import 'address.dart';
+import 'poll.dart';
 import 'order.dart';
 import 'orders.dart';
 import 'product.dart';
 import 'wallet.dart';
-import 'wishlist.dart';
 
 class AccountScreen extends StatelessWidget {
   const AccountScreen({super.key});
@@ -33,13 +34,14 @@ class AccountScreen extends StatelessWidget {
                     detail: app.walletBalance > 0 ? rupees(app.walletBalance) : null,
                     page: const WalletScreen(),
                   ),
-                  _Link(icon: Icons.people_alt_outlined, label: 'Invite friends', page: const ReferScreen()),
-                  _Link(icon: Icons.favorite_border_rounded, label: 'Wishlist', page: const WishlistScreen()),
                   _Link(icon: Icons.receipt_long_outlined, label: 'Your orders', page: const OrdersScreen()),
+                  _Link(icon: Icons.people_alt_outlined, label: 'Invite friends', page: const ReferScreen()),
+                  _Link(icon: Icons.how_to_vote_outlined, label: "Vote on a friend's picks", onTap: () => openPollByCode(context)),
                   _Link(icon: Icons.report_problem_outlined, label: 'Complaints & help', page: const HelpScreen()),
                   _Link(icon: Icons.currency_rupee_rounded, label: 'Refunds', page: const RefundsScreen()),
                   _Link(icon: Icons.location_on_outlined, label: 'Saved addresses', onTap: () => showAddressSheet(context)),
                   _Link(icon: Icons.notifications_none_rounded, label: 'Notifications', page: const NotificationsScreen()),
+                  _Link(icon: Icons.tune_rounded, label: 'Notification settings', page: const AlertSettingsScreen()),
                   _Link(
                     icon: Icons.no_photography_outlined,
                     label: 'Delete my try-on photos',
@@ -77,6 +79,12 @@ class AccountScreen extends StatelessWidget {
                   if (context.mounted) Navigator.of(context).popUntil((r) => r.isFirst);
                 },
                 child: const Text('Sign out'),
+              ),
+              const SizedBox(height: 8),
+              TextButton(
+                style: TextButton.styleFrom(foregroundColor: context.colors.danger),
+                onPressed: () => _deleteAccount(context),
+                child: const Text('Delete my account'),
               ),
             ]),
           );
@@ -119,7 +127,7 @@ class NotificationsScreen extends StatelessWidget {
             return list;
           },
           builder: (context, items, _) => items.isEmpty
-              ? const MessagePanel(icon: Icons.notifications_none_rounded, title: 'Nothing new')
+              ? const MessagePanel(icon: Icons.notifications_none_rounded, title: 'You\'re all caught up', body: 'Order updates, price drops and replies from us show up here.')
               : ListView.separated(
                   itemCount: items.length,
                   separatorBuilder: (_, _) => const Divider(),
@@ -150,7 +158,17 @@ class HelpScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Complaints & help')),
+        appBar: AppBar(title: const Text('Complaints & help'), actions: [
+          // Shown once ops set whatsapp_support (a number with country code) in Console > Settings.
+          if ('${app.settings['whatsapp_support'] ?? ''}'.replaceAll(RegExp(r'\D'), '') case final String number
+              when number.length >= 10)
+            TextButton.icon(
+              icon: const Icon(Icons.chat_outlined),
+              label: const Text('WhatsApp'),
+              onPressed: () => launchUrl(Uri.parse('https://wa.me/$number?text=${Uri.encodeComponent('Hi Vestra, I need help.')}'),
+                  mode: LaunchMode.externalApplication),
+            ),
+        ]),
         floatingActionButton: FloatingActionButton.extended(
           icon: const Icon(Icons.report_problem_outlined),
           label: const Text('Raise a complaint'),
@@ -470,11 +488,11 @@ class RefundsScreen extends StatelessWidget {
         appBar: AppBar(title: const Text('Refunds')),
         body: Live<List<Json>>(
           load: () async => asList(await api('my_refunds')),
-          builder: (context, refunds, _) => refunds.isEmpty
+          builder: (context, refunds, reload) => refunds.isEmpty
               ? const MessagePanel(
                   icon: Icons.currency_rupee_rounded,
-                  title: 'No refunds',
-                  body: 'Refunds for returns, cancellations and complaints show up here.',
+                  title: 'No refunds to show',
+                  body: 'When you return or cancel something, you can follow the money back here.',
                 )
               : ListView.separated(
                   padding: const EdgeInsets.symmetric(vertical: 8),
@@ -484,6 +502,8 @@ class RefundsScreen extends StatelessWidget {
                     final r = refunds[i];
                     final c = context.colors;
                     final (label, color, note) = switch (r['status']) {
+                      _ when r['needs_choice'] == true => ('Pick how', c.warn, 'You paid in cash, so pick where it goes'),
+                      'processing' when r['upi'] != null => ('On its way', c.accent, 'We\'re sending it to ${r['upi']}'),
                       'processed' => ('Sent', c.ok, r['to_wallet'] == true ? 'Back in your Vestra wallet' : 'Back in your account'),
                       'pending_approval' => ('Being checked', c.warn, 'Usually done within a few hours'),
                       'failed' => ('Failed', c.danger, 'We\'ll retry or contact you'),
@@ -497,7 +517,14 @@ class RefundsScreen extends StatelessWidget {
                       title: Text('${rupees(r['amount'] as num)} · ${r['order_no']}', style: context.text.titleSmall),
                       subtitle: Text('${r['reason']}\n$note · ${dayAndTime(r['created_at'])}'),
                       isThreeLine: true,
-                      trailing: StatusPill(label, color: color),
+                      trailing: r['needs_choice'] == true
+                          ? FilledButton(
+                              onPressed: () async {
+                                if (await _pickRefund(context, r) == true) await reload();
+                              },
+                              child: const Text('Pick'),
+                            )
+                          : StatusPill(label, color: color),
                       onTap: () =>
                           Navigator.push(context, MaterialPageRoute(builder: (_) => OrderScreen(id: r['order_id'] as String))),
                     );
@@ -505,4 +532,115 @@ class RefundsScreen extends StatelessWidget {
                 ),
         ),
       );
+}
+
+/// A cash refund can't go back to cash: the shopper picks the Vestra wallet (instant) or a UPI ID we pay to.
+Future<bool?> _pickRefund(BuildContext context, Json r) {
+  final upi = TextEditingController();
+  Future<void> pick(BuildContext sheet, String? to) async {
+    final ok = await attempt(sheet, () => api('choose_refund', {'p_refund': r['id'], 'p_upi': to}));
+    if (ok != null && sheet.mounted) Navigator.pop(sheet, true);
+  }
+
+  return showModalBottomSheet<bool>(
+    context: context,
+    isScrollControlled: true,
+    builder: (sheet) => Padding(
+      padding: EdgeInsets.fromLTRB(16, 8, 16, 16 + MediaQuery.viewInsetsOf(sheet).bottom),
+      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text('Where should ${rupees(r['amount'] as num)} go?', style: sheet.text.titleLarge),
+        const SizedBox(height: 4),
+        Text('You paid in cash, so we can\'t send it back the same way.', style: sheet.text.bodySmall),
+        const SizedBox(height: 16),
+        FilledButton(onPressed: () => pick(sheet, null), child: const Text('Vestra wallet, right now')),
+        const SizedBox(height: 20),
+        TextField(
+          controller: upi,
+          keyboardType: TextInputType.emailAddress,
+          autocorrect: false,
+          decoration: const InputDecoration(labelText: 'Or your UPI ID', hintText: 'name@bank'),
+        ),
+        const SizedBox(height: 8),
+        OutlinedButton(onPressed: () => pick(sheet, upi.text), child: const Text('Send to this UPI ID')),
+        const SizedBox(height: 4),
+        Text('We pay UPI refunds by hand, usually within a working day.', style: sheet.text.bodySmall),
+      ]),
+    ),
+  ).whenComplete(upi.dispose);
+}
+
+/// Which alerts the shopper gets. Order, payment and refund messages always go out.
+class AlertSettingsScreen extends StatelessWidget {
+  const AlertSettingsScreen({super.key});
+
+  static const _alerts = [
+    ('price_drop', Icons.trending_down_rounded, 'Price drops', 'When something in your wishlist gets cheaper.'),
+    ('back_in_stock', Icons.inventory_2_outlined, 'Back in stock', 'When a size you asked for is back.'),
+    ('tryon_ready', Icons.auto_awesome_outlined, 'AI try-on ready', 'When your try-on picture is done.'),
+    ('referral_reward', Icons.card_giftcard_rounded, 'Rewards', 'When you earn wallet money for inviting a friend.'),
+  ];
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: const Text('Notification settings')),
+        body: ListenableBuilder(
+          listenable: app,
+          builder: (context, _) => ListView(padding: const EdgeInsets.all(16), children: [
+            Card(
+              child: Column(children: [
+                SwitchListTile(
+                  value: true,
+                  onChanged: null,
+                  secondary: const Icon(Icons.local_shipping_outlined),
+                  title: Text('Orders and payments', style: context.text.titleSmall),
+                  subtitle: const Text('Always on, so you know where your order and money are.'),
+                ),
+                for (final (kind, icon, title, body) in _alerts)
+                  SwitchListTile(
+                    value: !app.mutedAlerts.contains(kind),
+                    onChanged: (on) => attempt(context, () => app.setAlert(kind, on)),
+                    secondary: Icon(icon),
+                    title: Text(title, style: context.text.titleSmall),
+                    subtitle: Text(body),
+                  ),
+              ]),
+            ),
+          ]),
+        ),
+      );
+}
+
+/// Removes the account and personal data. Past orders stay for the records, without the shopper's name.
+Future<void> _deleteAccount(BuildContext context) async {
+  // Why they're leaving, kept without who it was. Skipping is fine.
+  final reason = await showModalBottomSheet<(String?,)>(
+    context: context,
+    showDragHandle: true,
+    builder: (context) => SafeArea(
+      child: ListView(shrinkWrap: true, padding: const EdgeInsets.fromLTRB(16, 0, 16, 16), children: [
+        Text('Why are you leaving?', style: context.text.titleLarge),
+        const SizedBox(height: 4),
+        Text('It helps us get better. You can skip this.', style: context.text.bodySmall?.copyWith(color: context.colors.muted)),
+        const SizedBox(height: 8),
+        for (final r in const ['I don\'t use it enough', 'Too few brands or sizes', 'Delivery was slow', 'Prices are too high',
+            'I have another account', 'Something else'])
+          ListTile(title: Text(r), trailing: const Icon(Icons.chevron_right_rounded), onTap: () => Navigator.pop(context, (r,))),
+        TextButton(onPressed: () => Navigator.pop(context, (null,)), child: const Text('Skip')),
+      ]),
+    ),
+  );
+  if (reason == null || !context.mounted) return;
+  final wallet = app.walletBalance > 0 ? ' The ${rupees(app.walletBalance)} in your Vestra wallet will be lost.' : '';
+  if (!await confirm(context, 'Delete your account?',
+      'Your name, addresses, wishlist, collections, saved bag and try-on photos are deleted. Past orders are kept '
+      'for our records, without your name.$wallet This can\'t be undone.',
+      yes: 'Delete account', no: 'Keep it')) {
+    return;
+  }
+  if (!context.mounted) return;
+  final photos = await attempt(context, () => api('delete_my_account', {'p_reason': reason.$1}));
+  if (photos == null) return;
+  await removePrivate('tryon', [for (final p in photos as List) '$p']);
+  await signOut();
+  if (context.mounted) Navigator.of(context).popUntil((r) => r.isFirst);
 }

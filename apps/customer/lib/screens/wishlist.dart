@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:vestra_core/vestra_core.dart';
 
 import '../state.dart';
+import 'collections.dart';
 import 'effects.dart';
 import 'shop.dart';
 
@@ -11,7 +12,14 @@ class WishlistScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Wishlist')),
+        appBar: AppBar(title: const Text('Saved'), actions: [
+          TextButton.icon(
+            icon: const Icon(Icons.collections_bookmark_outlined),
+            label: const Text('Collections'),
+            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CollectionsScreen())),
+          ),
+          const SizedBox(width: 6),
+        ]),
         body: ListenableBuilder(
           listenable: app,
           builder: (context, _) => app.wished.isEmpty

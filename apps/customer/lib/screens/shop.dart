@@ -13,9 +13,10 @@ import 'product.dart';
 
 const productGridDelegate = SliverGridDelegateWithMaxCrossAxisExtent(
   maxCrossAxisExtent: 220,
-  mainAxisSpacing: 12,
+  mainAxisSpacing: 16,
   crossAxisSpacing: 12,
-  childAspectRatio: 0.56,
+  // A 4:5 photo with the details and the add button under it.
+  childAspectRatio: 0.47,
 );
 
 IconData sectionIcon(String? slug) => switch (slug) {
@@ -77,22 +78,18 @@ class ProductCard extends StatelessWidget {
     final price = p['price'] as num;
     final mrp = p['mrp'] as num?;
     final off = mrp == null ? 0 : percentOff(price, mrp);
-    final radius = BorderRadius.circular(18);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: radius,
-        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.06), blurRadius: 16, offset: const Offset(0, 6))],
-      ),
-      child: Material(
-        color: c.surface,
-        shape: RoundedRectangleBorder(borderRadius: radius, side: BorderSide(color: c.line.withValues(alpha: 0.7))),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
+    final radius = BorderRadius.circular(14);
+    return Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+          borderRadius: radius,
           onTap: () => openProduct(context, p['id'] as String),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             // The photo takes whatever height the grid gives; the text block below is fixed.
             Expanded(
-              child: Stack(fit: StackFit.expand, children: [
+              child: ClipRRect(
+                borderRadius: radius,
+                child: Stack(fit: StackFit.expand, children: [
                 Hero(
                   tag: 'product-${p['id']}',
                   child: ProductSwatch(
@@ -103,35 +100,36 @@ class ProductCard extends StatelessWidget {
                     color: c.surface.withValues(alpha: 0.6),
                     child: Center(child: StatusPill('Sold out', color: c.ink)),
                   )
-                else ...[
-                  if (off > 0)
-                    Positioned(left: 0, top: 10, child: _Ribbon('$off% OFF', color: sectionHue(context, null)))
-                  else if (p['is_new'] == true)
-                    Positioned(left: 0, top: 10, child: _Ribbon('NEW', color: c.ink)),
-                  Positioned(right: 8, bottom: 8, child: _AddButton(product: p)),
-                ],
+                else if (p['is_new'] == true)
+                  Positioned(left: 0, top: 10, child: _Ribbon('New in', color: c.ink)),
                 Positioned(right: 4, top: 4, child: WishHeart(product: p['id'] as String)),
               ]),
+              ),
             ),
             SizedBox(
-              height: p['best'] == null ? 112 : 128,
+              height: 152,
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
+                padding: const EdgeInsets.fromLTRB(2, 8, 2, 4),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   if (app.address != null)
                     // Only Express items come in the quick time; the rest take the store's catalogue time.
                     Builder(builder: (context) {
-                      final express = p['is_express'] == true;
+                      final opens = app.opensAt;
+                      final express = p['is_express'] == true && opens == null;
                       final tone = express ? c.ok : c.muted;
-                      return Container(
-                        padding: const EdgeInsets.fromLTRB(3, 1, 6, 1),
-                        decoration: BoxDecoration(color: tone.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(6)),
-                        child: Row(mainAxisSize: MainAxisSize.min, children: [
-                          Icon(express ? Icons.bolt_rounded : Icons.schedule_rounded, size: 13, color: tone),
-                          Text('${app.address![express ? 'eta_min' : 'catalog_eta_min'] ?? app.address!['eta_min']} MINS',
-                              style: context.text.labelSmall?.copyWith(color: tone, fontSize: 10, letterSpacing: 0.4)),
-                        ]),
-                      );
+                      return Row(mainAxisSize: MainAxisSize.min, children: [
+                        Icon(express ? Icons.bolt_rounded : Icons.schedule_rounded, size: 13, color: tone),
+                        const SizedBox(width: 2),
+                        Flexible(
+                          child: Text(
+                              opens != null
+                                  ? 'Opens $opens'
+                                  : 'In ${app.address![express ? 'eta_min' : 'catalog_eta_min'] ?? app.address!['eta_min']} min',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: context.text.labelSmall?.copyWith(color: tone, fontSize: 11, letterSpacing: 0)),
+                        ),
+                      ]);
                     }),
                   const SizedBox(height: 2),
                   Text(p['title'] as String,
@@ -140,26 +138,18 @@ class ProductCard extends StatelessWidget {
                   const Spacer(),
                   Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 6, children: [
                     Text(rupees(price), style: mono(context, size: 14, weight: FontWeight.w700)),
-                    if (off > 0)
+                    if (off > 0) ...[
                       Text(rupees(mrp), style: mono(context, size: 12, color: c.muted).copyWith(decoration: TextDecoration.lineThrough)),
+                      Text('$off% off', style: context.text.labelSmall?.copyWith(color: c.accent, letterSpacing: 0)),
+                    ],
                   ]),
-                  // The price the shopper really pays with the best coupon they can use on this item.
-                  if (p['best'] case final Json best)
-                    Text.rich(
-                      TextSpan(children: [
-                        TextSpan(text: 'Best ${rupees(best['price'] as num)}', style: const TextStyle(fontWeight: FontWeight.w800)),
-                        TextSpan(text: ' · ${best['code']}', style: const TextStyle(fontSize: 10)),
-                      ]),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: context.text.labelSmall?.copyWith(color: c.ok),
-                    ),
+                  const SizedBox(height: 8),
+                  _AddButton(product: p),
                 ]),
               ),
             ),
           ]),
         ),
-      ),
     );
   }
 }
@@ -258,31 +248,34 @@ class _AddButtonState extends State<_AddButton> {
     return ListenableBuilder(
       listenable: app,
       builder: (context, _) {
-        final inBag = app.productQty(widget.product['id'] as String);
-        return Badge(
-          isLabelVisible: inBag > 0,
-          backgroundColor: c.ink,
-          label: Text('$inBag'),
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(10),
-              boxShadow: [BoxShadow(color: c.accent.withValues(alpha: 0.25), blurRadius: 10, offset: const Offset(0, 4))],
-            ),
-            child: Material(
-              color: c.surface,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10), side: BorderSide(color: c.accent, width: 1.5)),
-              child: InkWell(
-                borderRadius: BorderRadius.circular(10),
-                onTap: _busy ? null : _tap,
-                child: SizedBox(
-                  width: 62,
-                  height: 32,
-                  child: Center(
-                    child: _busy
-                        ? SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: c.accent))
-                        : Text('ADD', style: context.text.labelLarge?.copyWith(color: c.accent, fontWeight: FontWeight.w800)),
-                  ),
-                ),
+        final p = widget.product;
+        final inBag = app.productQty(p['id'] as String);
+        final inStock = p['in_stock'] == true;
+        final label = !inStock
+            ? 'Sold out'
+            : inBag > 0
+                ? '$inBag in bag · Add more'
+                : isApparel(p['category'] as String?)
+                    ? 'Choose size'
+                    : 'Add';
+        return Material(
+          color: inBag > 0 ? c.tint : Colors.transparent,
+          shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(10), side: BorderSide(color: inStock ? c.accent : c.line, width: 1.2)),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(10),
+            onTap: _busy || !inStock ? null : _tap,
+            child: SizedBox(
+              width: double.infinity,
+              height: 36,
+              child: Center(
+                child: _busy
+                    ? SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: c.accent))
+                    : Text(label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: context.text.labelLarge
+                            ?.copyWith(color: !inStock ? c.muted : inBag > 0 ? c.ink : c.accent, fontSize: 13.5)),
               ),
             ),
           ),
@@ -391,7 +384,8 @@ class SkuSelection {
     final inBag = app.qtyOf(sku['id'] as String);
     if (available == 0) return (oneSize ? 'This one is sold out' : 'This size is sold out', null);
     if (inBag >= available || inBag >= 5) return ('All available pieces are in your bag', null);
-    return (inBag > 0 ? 'Add another · $inBag in bag' : 'Add to bag', sku);
+    // The size goes on the button, so the shopper sees what they're adding as they add it.
+    return (inBag > 0 ? 'Add another · $inBag in bag' : oneSize ? 'Add to bag' : 'Add to bag · ${sku['size']}', sku);
   }
 }
 
@@ -516,16 +510,16 @@ class _SizeChip extends StatelessWidget {
         height: 48,
         padding: const EdgeInsets.symmetric(horizontal: 16),
         decoration: BoxDecoration(
-          color: selected ? c.ink : c.surface,
+          color: selected ? c.accent : c.surface,
           borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: selected ? c.ink : c.line, width: 1.5),
+          border: Border.all(color: selected ? c.accent : c.line, width: 1.5),
         ),
         child: Center(
           widthFactor: 1,
           child: Text(
             sku['size'] as String,
             style: context.text.titleSmall?.copyWith(
-              color: selected ? c.bg : (out ? c.muted : c.ink),
+              color: selected ? c.onAccent : (out ? c.muted : c.ink),
               decoration: out ? TextDecoration.lineThrough : null,
             ),
           ),
@@ -635,7 +629,7 @@ class _Rail extends StatelessWidget {
   }
 }
 
-/// Blinkit-style category page: the section's categories down the left, products on the right.
+/// A section's page: its categories and sub-categories as rows of chips, filters, then the products full width.
 class CategoryScreen extends StatefulWidget {
   const CategoryScreen({super.key, required this.section, this.initial, this.sub});
   final Json section;
@@ -650,11 +644,11 @@ class CategoryScreen extends StatefulWidget {
 class _CategoryScreenState extends State<CategoryScreen> {
   late String _slug = widget.initial ?? widget.section['slug'] as String;
   late String? _sub = widget.sub;
+  var _filter = const ListFilter();
 
   @override
   Widget build(BuildContext context) {
     final s = widget.section;
-    final c = context.colors;
     final entries = [
       {...s, 'name': 'All'},
       ...asList(s['children']),
@@ -672,95 +666,63 @@ class _CategoryScreenState extends State<CategoryScreen> {
         ],
       ),
       bottomNavigationBar: const BagBar(),
-      body: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        SizedBox(
-          width: 86,
-          child: ListView(children: [
-            for (final e in entries)
-              _RailItem(
-                category: e,
-                selected: e['slug'] == _slug,
-                onTap: () => setState(() {
-                  _slug = e['slug'] as String;
-                  _sub = null;
-                }),
-              ),
-          ]),
+      body: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        _ChipRow(
+          chips: [for (final e in entries) (e['slug'] as String, e['name'] as String)],
+          selected: _slug,
+          onSelected: (slug) => setState(() {
+            _slug = slug!;
+            _sub = null;
+          }),
         ),
-        VerticalDivider(width: 1, color: c.line),
+        // Sub-categories of the picked category, e.g. Maxi / Midi / Mini under Dresses.
+        if (subs.isNotEmpty)
+          _ChipRow(
+            chips: [(null, 'All'), for (final g in subs) (g['slug'] as String, g['name'] as String)],
+            selected: _sub,
+            onSelected: (slug) => setState(() => _sub = slug),
+          ),
+        FilterBar(filter: _filter, onChanged: (f) => setState(() => _filter = f)),
         Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            // Sub-categories of the picked category, e.g. Maxi / Midi / Mini under Dresses.
-            if (subs.isNotEmpty)
-              SizedBox(
-                height: 52,
-                child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.fromLTRB(10, 10, 10, 4), children: [
-                  for (final g in [null, ...subs])
-                    Padding(
-                      padding: const EdgeInsets.only(right: 6),
-                      child: ChoiceChip(
-                        label: Text(g == null ? 'All' : g['name'] as String),
-                        selected: _sub == g?['slug'],
-                        onSelected: (_) => setState(() => _sub = g?['slug'] as String?),
-                      ),
-                    ),
-                ]),
-              ),
-            Expanded(
-              child: Live<List<Json>>(
-                key: ValueKey(_sub ?? _slug),
-                load: () async =>
-                    asList(await api('browse', {'p_store': app.storeId, 'p_category': _sub ?? _slug, 'p_limit': 60})),
-                placeholder: const SkeletonGrid(padding: EdgeInsets.fromLTRB(10, 10, 10, 24)),
-                builder: (context, products, _) => products.isEmpty
-                    ? const MessagePanel(
-                        icon: Icons.checkroom_rounded, title: 'Nothing here yet', body: 'New pieces arrive every week.')
-                    : GridView.builder(
-                        padding: const EdgeInsets.fromLTRB(10, 10, 10, 24),
-                        gridDelegate: productGridDelegate,
-                        itemCount: products.length,
-                        itemBuilder: (context, i) => ProductCard(product: products[i]),
-                      ),
-              ),
-            ),
-          ]),
+          child: Live<List<Json>>(
+            key: ValueKey('${_sub ?? _slug}|${_filter.key}'),
+            load: () async =>
+                asList(await api('browse', {'p_store': app.storeId, 'p_category': _sub ?? _slug, 'p_limit': 60, ..._filter.args})),
+            placeholder: const SkeletonGrid(padding: EdgeInsets.fromLTRB(16, 10, 16, 24)),
+            builder: (context, products, _) => products.isEmpty
+                ? const MessagePanel(
+                    icon: Icons.checkroom_rounded, title: 'Nothing here yet', body: 'We\'re still stocking this shelf. New pieces arrive every week.')
+                : GridView.builder(
+                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 24),
+                    gridDelegate: productGridDelegate,
+                    itemCount: products.length,
+                    itemBuilder: (context, i) => ProductCard(product: products[i]),
+                  ),
+          ),
         ),
       ]),
     );
   }
 }
 
-class _RailItem extends StatelessWidget {
-  const _RailItem({required this.category, required this.selected, required this.onTap});
-  final Json category;
-  final bool selected;
-  final VoidCallback onTap;
+/// A sideways row of choice chips; the picked one is filled.
+class _ChipRow extends StatelessWidget {
+  const _ChipRow({required this.chips, required this.selected, required this.onSelected});
+  final List<(String?, String)> chips;
+  final String? selected;
+  final ValueChanged<String?> onSelected;
 
   @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    return InkWell(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.fromLTRB(6, 10, 6, 10),
-        decoration: BoxDecoration(
-          color: selected ? c.tint : null,
-          border: Border(right: BorderSide(color: selected ? c.accent : Colors.transparent, width: 3)),
-        ),
-        child: Column(children: [
-          CategoryThumb(category: category, size: 52),
-          const SizedBox(height: 6),
-          Text(
-            category['name'] as String,
-            textAlign: TextAlign.center,
-            maxLines: 2,
-            style: context.text.labelMedium?.copyWith(
-                fontWeight: selected ? FontWeight.w800 : FontWeight.w500, color: selected ? c.ink : c.muted, height: 1.15),
-          ),
+  Widget build(BuildContext context) => SizedBox(
+        height: 52,
+        child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.fromLTRB(16, 8, 16, 4), children: [
+          for (final (slug, name) in chips)
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: ChoiceChip(label: Text(name), selected: slug == selected, onSelected: (_) => onSelected(slug)),
+            ),
         ]),
-      ),
-    );
-  }
+      );
 }
 
 /// A category's picture in a rounded tile (falls back to the section icon).
@@ -857,38 +819,191 @@ class BagBar extends StatelessWidget {
           return SafeArea(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-              child: DecoratedBox(
-                decoration: BoxDecoration(
+              // A quiet soft-rose strip; the one strong colour is the button that takes you to the bag.
+              child: Material(
+                color: c.tint,
+                borderRadius: BorderRadius.circular(18),
+                child: InkWell(
                   borderRadius: BorderRadius.circular(18),
-                  gradient: LinearGradient(colors: [c.ok, Color.lerp(c.ok, Colors.black, 0.22)!]),
-                  boxShadow: [BoxShadow(color: c.ok.withValues(alpha: 0.4), blurRadius: 18, offset: const Offset(0, 8))],
-                ),
-                child: Material(
-                  type: MaterialType.transparency,
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(18),
-                    onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BagScreen())),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                      child: Row(children: [
-                        const Icon(Icons.shopping_bag_rounded, color: Colors.white),
-                        const SizedBox(width: 10),
-                        // min: as the bottom bar, the column would otherwise stretch to the whole screen.
-                        Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          Text('${app.bagCount} item${app.bagCount == 1 ? '' : 's'}',
-                              style: context.text.labelMedium?.copyWith(color: Colors.white)),
-                          Text(rupees(app.bagEstimate), style: mono(context, weight: FontWeight.w700, color: Colors.white)),
+                  onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BagScreen())),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
+                    child: Row(children: [
+                      Icon(Icons.shopping_bag_outlined, color: c.ink),
+                      const SizedBox(width: 10),
+                      Text('${app.bagCount} item${app.bagCount == 1 ? '' : 's'} · ', style: context.text.titleSmall),
+                      Text(rupees(app.bagEstimate), style: mono(context, weight: FontWeight.w700)),
+                      const Spacer(),
+                      Container(
+                        padding: const EdgeInsets.fromLTRB(14, 8, 10, 8),
+                        decoration: BoxDecoration(color: c.accent, borderRadius: BorderRadius.circular(99)),
+                        child: Row(mainAxisSize: MainAxisSize.min, children: [
+                          Text('View bag', style: context.text.titleSmall?.copyWith(color: c.onAccent)),
+                          const SizedBox(width: 2),
+                          Icon(Icons.arrow_forward_rounded, size: 16, color: c.onAccent),
                         ]),
-                        const Spacer(),
-                        Text('View bag', style: context.text.titleSmall?.copyWith(color: Colors.white)),
-                        const Icon(Icons.chevron_right_rounded, color: Colors.white),
-                      ]),
-                    ),
+                      ),
+                    ]),
                   ),
                 ),
               ),
             ),
           );
         },
+      );
+}
+
+/// Sort and filters for a product list, sent to browse().
+class ListFilter {
+  const ListFilter({this.sort, this.price, this.sizes = const {}, this.brands = const {}});
+  final String? sort;
+
+  /// One of [prices]' keys.
+  final String? price;
+  final Set<String> sizes;
+  final Set<String> brands;
+
+  static const sorts = {null: 'Best match', 'price_low': 'Price: low to high', 'price_high': 'Price: high to low',
+      'new': 'Newest first', 'discount': 'Biggest discount'};
+  static const prices = {'u500': ('Under ₹500', null, 50000), '500': ('₹500 – ₹1,000', 50000, 100000),
+      '1000': ('₹1,000 – ₹2,000', 100000, 200000), '2000': ('Above ₹2,000', 200000, null)};
+  static const sizeOptions = ['XS', 'S', 'M', 'L', 'XL', 'XXL', 'Free'];
+
+  int get count => (price == null ? 0 : 1) + sizes.length + brands.length;
+  Json get args => {
+        'p_sort': sort,
+        'p_min_price': prices[price]?.$2,
+        'p_max_price': prices[price]?.$3,
+        if (sizes.isNotEmpty) 'p_sizes': [...sizes],
+        if (brands.isNotEmpty) 'p_brands': [...brands],
+      };
+
+  /// Changes when anything changes, to key the list so it reloads.
+  String get key => '$sort|$price|${sizes.join(',')}|${brands.join(',')}';
+}
+
+/// "Sort" and "Filters" chips over a product list.
+class FilterBar extends StatelessWidget {
+  const FilterBar({super.key, required this.filter, required this.onChanged});
+  final ListFilter filter;
+  final ValueChanged<ListFilter> onChanged;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+        height: 48,
+        child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.fromLTRB(10, 8, 10, 0), children: [
+          ActionChip(
+            avatar: const Icon(Icons.swap_vert_rounded, size: 18),
+            label: Text(ListFilter.sorts[filter.sort]!),
+            onPressed: () {
+              FocusScope.of(context).unfocus(); // or the search box takes the keyboard back when the sheet closes
+              _pickSort(context);
+            },
+          ),
+          const SizedBox(width: 8),
+          ActionChip(
+            avatar: const Icon(Icons.tune_rounded, size: 18),
+            label: Text(filter.count == 0 ? 'Filters' : 'Filters · ${filter.count}'),
+            onPressed: () async {
+              FocusScope.of(context).unfocus();
+              final next = await showModalBottomSheet<ListFilter>(
+                context: context,
+                isScrollControlled: true,
+                showDragHandle: true,
+                builder: (_) => _FilterSheet(initial: filter),
+              );
+              if (next != null) onChanged(next);
+            },
+          ),
+          if (filter.count > 0) ...[
+            const SizedBox(width: 8),
+            ActionChip(
+              label: const Text('Clear'),
+              onPressed: () => onChanged(ListFilter(sort: filter.sort)),
+            ),
+          ],
+        ]),
+      );
+
+  Future<void> _pickSort(BuildContext context) async {
+    final picked = await showModalBottomSheet<(String?,)>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: RadioGroup<String?>(
+          groupValue: filter.sort,
+          onChanged: (v) => Navigator.pop(context, (v,)),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            for (final e in ListFilter.sorts.entries) RadioListTile<String?>(value: e.key, title: Text(e.value)),
+          ]),
+        ),
+      ),
+    );
+    if (picked != null) {
+      onChanged(ListFilter(sort: picked.$1, price: filter.price, sizes: filter.sizes, brands: filter.brands));
+    }
+  }
+}
+
+class _FilterSheet extends StatefulWidget {
+  const _FilterSheet({required this.initial});
+  final ListFilter initial;
+
+  @override
+  State<_FilterSheet> createState() => _FilterSheetState();
+}
+
+class _FilterSheetState extends State<_FilterSheet> {
+  late String? _price = widget.initial.price;
+  late final _sizes = {...widget.initial.sizes};
+  late final _brands = {...widget.initial.brands};
+
+  @override
+  Widget build(BuildContext context) => SafeArea(
+        child: ListView(shrinkWrap: true, padding: const EdgeInsets.fromLTRB(20, 0, 20, 16), children: [
+          Text('Filters', style: context.text.titleLarge),
+          const SizedBox(height: 16),
+          const SectionLabel('Price'),
+          const SizedBox(height: 8),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            for (final e in ListFilter.prices.entries)
+              ChoiceChip(
+                label: Text(e.value.$1),
+                selected: _price == e.key,
+                onSelected: (on) => setState(() => _price = on ? e.key : null),
+              ),
+          ]),
+          const SizedBox(height: 18),
+          const SectionLabel('Size'),
+          const SizedBox(height: 8),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            for (final s in ListFilter.sizeOptions)
+              ChoiceChip(
+                label: Text(s),
+                selected: _sizes.contains(s),
+                onSelected: (on) => setState(() => on ? _sizes.add(s) : _sizes.remove(s)),
+              ),
+          ]),
+          const SizedBox(height: 18),
+          const SectionLabel('Brand'),
+          const SizedBox(height: 8),
+          FutureBuilder(
+            future: api('shop_brands', {'p_store': app.storeId}).then(asList),
+            builder: (context, snap) => Wrap(spacing: 8, runSpacing: 8, children: [
+              for (final b in snap.data ?? const <Json>[])
+                ChoiceChip(
+                  label: Text(b['name'] as String),
+                  selected: _brands.contains(b['id']),
+                  onSelected: (on) => setState(() => on ? _brands.add(b['id'] as String) : _brands.remove(b['id'])),
+                ),
+            ]),
+          ),
+          const SizedBox(height: 24),
+          FilledButton(
+            onPressed: () => Navigator.pop(
+                context, ListFilter(sort: widget.initial.sort, price: _price, sizes: _sizes, brands: _brands)),
+            child: const Text('Show results'),
+          ),
+        ]),
       );
 }

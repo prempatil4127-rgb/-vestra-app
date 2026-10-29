@@ -6,6 +6,7 @@ export 'package:supabase_flutter/supabase_flutter.dart' show Supabase, AuthState
 export 'src/api.dart';
 export 'src/format.dart';
 export 'src/glow.dart';
+export 'src/invoice_paper.dart';
 export 'src/login.dart';
 export 'src/shell.dart';
 export 'src/store_controls.dart';
