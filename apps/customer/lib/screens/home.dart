@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/services.dart';
 import 'package:vestra_core/vestra_core.dart';
 
@@ -37,6 +38,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Json? _picked; // the occasion card picked, from Console
   String? get _occasion => _picked?['tag'] as String?;
   int _version = 0;
+  bool _barHidden = false; // the bag bar folds away while scrolling down the page, back on the way up
 
   Json? get _current => app.sections.where((s) => s['slug'] == _section).firstOrNull;
 
@@ -78,8 +80,25 @@ class _HomeScreenState extends State<HomeScreen> {
           final occasions = _occasionsYoursFirst();
           return Scaffold(
             backgroundColor: Color.alphaBlend(hue.withValues(alpha: 0.07), c.bg),
-            bottomNavigationBar: const BagBar(),
-            body: RefreshIndicator(
+            bottomNavigationBar: ClipRect(
+              child: AnimatedAlign(
+                alignment: Alignment.topCenter,
+                heightFactor: _barHidden ? 0 : 1,
+                duration: const Duration(milliseconds: 220),
+                curve: Curves.easeOutCubic,
+                child: const BagBar(),
+              ),
+            ),
+            body: NotificationListener<UserScrollNotification>(
+              // Only the page itself: sideways rows (occasions, brands) scroll without moving the bar.
+              onNotification: (n) {
+                if (n.depth == 0 && n.metrics.axis == Axis.vertical && n.direction != ScrollDirection.idle) {
+                  final hide = n.direction == ScrollDirection.reverse;
+                  if (hide != _barHidden) setState(() => _barHidden = hide);
+                }
+                return false;
+              },
+              child: RefreshIndicator(
               onRefresh: _refresh,
               edgeOffset: MediaQuery.paddingOf(context).top + _barH,
               // Switching sections fades the header from one colour to the next.
@@ -98,7 +117,11 @@ class _HomeScreenState extends State<HomeScreen> {
                       backgroundColor: p.bottom,
                       surfaceTintColor: Colors.transparent,
                       systemOverlayStyle: SystemUiOverlayStyle.light,
-                      flexibleSpace: _HeroBackdrop(palette: p, child: _Header(drone: _section == null, palette: p)),
+                      flexibleSpace: _HeroBackdrop(
+                        palette: p,
+                        image: offers.firstOrNull?['image'] as String?,
+                        child: _Header(drone: _section == null, palette: p),
+                      ),
                       bottom: PreferredSize(
                         preferredSize: const Size.fromHeight(_barH),
                         child: Column(children: [
@@ -222,6 +245,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 },
               ),
             ),
+            ),
           );
         },
       );
@@ -230,9 +254,12 @@ class _HomeScreenState extends State<HomeScreen> {
 /// The header's backdrop. It fills the whole app bar, so the glow carries on behind the pinned search and tabs; the
 /// header itself fades as it scrolls away.
 class _HeroBackdrop extends StatelessWidget {
-  const _HeroBackdrop({required this.palette, required this.child});
+  const _HeroBackdrop({required this.palette, required this.child, this.image});
   final GlowPalette palette;
   final Widget child;
+
+  /// The first banner's photo for this section, shown full-bleed while the header is open. Without one, the glow.
+  final String? image;
 
   @override
   Widget build(BuildContext context) {
@@ -241,7 +268,26 @@ class _HeroBackdrop extends StatelessWidget {
       palette: palette,
       child: LayoutBuilder(builder: (context, box) {
         final room = math.max(0.0, box.maxHeight - top - _barH);
+        final open = (room / _headerH).clamp(0.0, 1.0);
         return Stack(fit: StackFit.expand, children: [
+          // The photo fades into the section's colour as the header closes, so the pinned search bar stays one colour.
+          if (image != null)
+            Opacity(
+              opacity: open,
+              child: Stack(fit: StackFit.expand, children: [
+                ProductSwatch(hex: null, image: image, radius: 0),
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      stops: const [0, 0.45, 1],
+                      colors: [Colors.black.withValues(alpha: 0.55), Colors.black.withValues(alpha: 0.25), palette.bottom],
+                    ),
+                  ),
+                ),
+              ]),
+            ),
           Positioned(
             top: top,
             left: 0,
@@ -252,7 +298,7 @@ class _HeroBackdrop extends StatelessWidget {
                 alignment: Alignment.bottomCenter,
                 minHeight: _headerH,
                 maxHeight: _headerH,
-                child: Opacity(opacity: Curves.easeIn.transform((room / _headerH).clamp(0.0, 1.0)), child: child),
+                child: Opacity(opacity: Curves.easeIn.transform(open), child: child),
               ),
             ),
           ),
