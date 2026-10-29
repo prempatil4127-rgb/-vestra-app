@@ -19,7 +19,7 @@ not a production penetration test. Claude's checkout and the running demo were n
   10 payment requests, 5 door QR requests and 5 deposit QR requests per minute. Excess attempts return HTTP 429.
 - Flutter private files are cached per account and cleared on sign-out and authentication changes.
 - Try-on downloads accept object paths or public URLs in this project's own storage bucket. External garment
-  URLs must be uploaded to product-images first. Redirects are disabled; download size is bounded at 8 MiB and
+  URLs must be uploaded to product-images first, unless their https host is listed in `TRYON_IMAGE_HOSTS` (e.g. `images.unsplash.com` for the demo catalog). Redirects are disabled; download size is bounded at 8 MiB and
   decoded image dimensions at 25 million pixels. Private requests never accept an absolute URL.
 
 ## Repeatable checks

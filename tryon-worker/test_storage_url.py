@@ -24,6 +24,17 @@ class StorageURLTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             storage_url(self.base, 'tryon', self.base + '/storage/v1/object/tryon/u/a')
 
+    def test_listed_photo_host(self):
+        hosts = ('images.unsplash.com',)
+        url = 'https://images.unsplash.com/photo-1?w=800&h=1000'
+        self.assertEqual(storage_url(self.base, 'product-images', url, True, hosts), url)
+        for bad in ['http://images.unsplash.com/a', 'https://images.unsplash.com:8443/a', 'https://x@images.unsplash.com/a',
+                    'https://images.unsplash.com.evil.test/a', 'https://evil.test/a']:
+            with self.subTest(url=bad), self.assertRaises(ValueError):
+                storage_url(self.base, 'product-images', bad, True, hosts)
+        with self.assertRaises(ValueError):  # never for private files, which carry the service key
+            storage_url(self.base, 'tryon', url, False, hosts)
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -13,6 +13,8 @@ Environment:
   FASHN_WEIGHTS_DIR          folder with model.safetensors and dwpose/ (scripts/download_weights.py)
   WORKER_NAME                shown on claimed jobs (default: the machine name)
   TRYON_STEPS                diffusion steps, 20 fast / 30 balanced / 50 best (default 30)
+  TRYON_IMAGE_HOSTS          extra https hosts product photos may come from, comma-separated
+                             (e.g. images.unsplash.com for the demo catalog; default: our storage only)
 """
 
 import io
@@ -54,6 +56,7 @@ KEY = os.environ["SUPABASE_SERVICE_ROLE_KEY"]
 WEIGHTS = os.environ.get("FASHN_WEIGHTS_DIR", "./weights")
 NAME = os.environ.get("WORKER_NAME", socket.gethostname())
 STEPS = int(os.environ.get("TRYON_STEPS", "30"))
+IMAGE_HOSTS = tuple(h.strip() for h in os.environ.get("TRYON_IMAGE_HOSTS", "").split(",") if h.strip())
 HEADERS = {"apikey": KEY, "Authorization": f"Bearer {KEY}"}
 
 
@@ -64,7 +67,7 @@ def rpc(fn: str, args: dict | None = None):
 
 
 def download(bucket: str, path: str, public: bool = False) -> Image.Image:
-    url = storage_url(URL, bucket, path, public)
+    url = storage_url(URL, bucket, path, public, IMAGE_HOSTS)
     # Redirects could escape the trusted storage endpoint. Bound bytes before decoding images.
     with requests.get(url, headers=None if public else HEADERS, timeout=60,
                       allow_redirects=False, stream=True) as r:
