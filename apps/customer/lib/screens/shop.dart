@@ -107,7 +107,8 @@ class ProductCard extends StatelessWidget {
               ),
             ),
             SizedBox(
-              height: 152,
+              // The words grow with the phone's text size and the photo gives up the room; the button stays 36 high.
+              height: MediaQuery.textScalerOf(context).scale(108) + 44,
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(2, 8, 2, 4),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -138,13 +139,22 @@ class ProductCard extends StatelessWidget {
                       maxLines: 2, overflow: TextOverflow.ellipsis, style: context.text.titleSmall?.copyWith(height: 1.2)),
                   Text(p['brand'] as String, maxLines: 1, overflow: TextOverflow.ellipsis, style: context.text.bodySmall),
                   const Spacer(),
-                  Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 6, children: [
-                    Text(rupees(price), style: mono(context, size: 14, weight: FontWeight.w700)),
-                    if (off > 0) ...[
-                      Text(rupees(mrp), style: mono(context, size: 12, color: c.muted).copyWith(decoration: TextDecoration.lineThrough)),
-                      Text('$off% off', style: context.text.labelSmall?.copyWith(color: c.accent, letterSpacing: 0)),
-                    ],
-                  ]),
+                  // One line whatever the text size, so the card's height holds; the discount is what gives way.
+                  Text.rich(
+                    TextSpan(children: [
+                      TextSpan(text: rupees(price), style: mono(context, size: 14, weight: FontWeight.w700)),
+                      if (off > 0) ...[
+                        const TextSpan(text: '  '),
+                        TextSpan(
+                            text: rupees(mrp),
+                            style: mono(context, size: 12, color: c.muted).copyWith(decoration: TextDecoration.lineThrough)),
+                        const TextSpan(text: '  '),
+                        TextSpan(text: '$off% off', style: context.text.labelSmall?.copyWith(color: c.accent, letterSpacing: 0)),
+                      ],
+                    ]),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                   const SizedBox(height: 8),
                   _AddButton(product: p),
                 ]),

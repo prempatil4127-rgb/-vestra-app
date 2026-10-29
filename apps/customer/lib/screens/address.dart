@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:vestra_core/vestra_core.dart';
 
 import '../state.dart';
@@ -282,14 +283,18 @@ class _ServiceBanner extends StatelessWidget {
 
 bool _askedForLocation = false;
 
-/// Once per app launch: if the phone's location is off, or Vestra may not use it, explain why it helps and offer to
-/// turn it on, or to pick a saved address instead.
+/// Once per app launch, until they choose to pick places themselves: if the phone's location is off, or Vestra may not
+/// use it, explain why it helps and offer to turn it on, or to pick a saved address instead.
 Future<void> checkLocationAccess(BuildContext context) async {
   if (kIsWeb || _askedForLocation) return; // shortcut: browsers ask for location themselves when the map needs it
   _askedForLocation = true;
+  const manualKey = 'location_manual';
   final bool serviceOn;
   final LocationPermission permission;
+  final SharedPreferences prefs;
   try {
+    prefs = await SharedPreferences.getInstance();
+    if (prefs.getBool(manualKey) == true) return; // they chose to pick places on the map; don't ask on every launch
     serviceOn = await Geolocator.isLocationServiceEnabled();
     permission = await Geolocator.checkPermission();
   } catch (_) {
@@ -299,7 +304,14 @@ Future<void> checkLocationAccess(BuildContext context) async {
   if ((serviceOn && allowed) || !context.mounted) return;
   await showDialog<void>(
     context: context,
-    builder: (_) => _LocationDialog(serviceOn: serviceOn, permission: permission, onManual: () => showAddressSheet(context)),
+    builder: (_) => _LocationDialog(
+      serviceOn: serviceOn,
+      permission: permission,
+      onManual: () {
+        prefs.setBool(manualKey, true);
+        showAddressSheet(context);
+      },
+    ),
   );
 }
 
