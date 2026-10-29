@@ -62,6 +62,7 @@ List<ConsolePage> opsPages({required bool admin}) => [
   ConsolePage('Payouts', Icons.account_balance_outlined, (_) => const _Payouts(), group: 'Sales & money'),
   // Running the console
   ConsolePage('Settings', Icons.tune_rounded, (_) => const _Settings(), group: 'Admin'),
+  ConsolePage('Account deletions', Icons.person_off_outlined, (_) => const _Deletions(), group: 'Admin'),
   if (admin) ConsolePage('Team', Icons.badge_outlined, (_) => const _Team(), group: 'Admin'),
 ];
 
@@ -337,7 +338,13 @@ class _OrdersState extends State<_Orders> {
                 },
                 cells: [
                   monoCell(context, o['order_no'] as String),
-                  DataCell(Text(dayAndTime(o['placed_at']))),
+                  DataCell(
+                    Text(
+                      _booked(o)
+                          ? '${dayAndTime(o['placed_at'])}\nBooked for ${dayAndTime(o['scheduled_for'])}'
+                          : dayAndTime(o['placed_at']),
+                    ),
+                  ),
                   DataCell(Text('${o['customer'] ?? ''}\n${o['phone'] ?? ''}', style: context.text.bodySmall)),
                   DataCell(Text(o['store'] as String)),
                   DataCell(Text('${humanize(o['mode'] as String)}${o['try_at_door'] == true ? ' · try-on' : ''}')),
@@ -412,6 +419,7 @@ Future<void> showOrder(BuildContext context, String id) => showDialog<void>(
                 children: [
                   StatusPill(humanize(o['delivery_mode'] as String)),
                   if (o['try_at_door'] == true) const StatusPill('Try at the door'),
+                  if (_booked(o)) StatusPill('Booked for ${dayAndTime(o['scheduled_for'])}'),
                   StatusPill('${humanize(o['payment_method'] as String)} · ${humanize(o['payment_status'] as String)}'),
                   if (d['rider_name'] != null) StatusPill('Rider: ${d['rider_name']}'),
                   if (d['otp'] != null) StatusPill('Code ${d['otp']}'),
@@ -441,6 +449,15 @@ Future<void> showOrder(BuildContext context, String id) => showDialog<void>(
                 ),
               for (final r in asList(o['refunds']))
                 Text('Refund ${rupees(r['amount'] as num)} · ${humanize(r['status'] as String)} · ${r['reason']}'),
+              if (const ['delivered', 'return_requested', 'completed'].contains(o['status']))
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    onPressed: () => _showInvoice(context, id),
+                    icon: const Icon(Icons.receipt_outlined),
+                    label: const Text('Tax invoice'),
+                  ),
+                ),
               const SizedBox(height: 16),
               const SectionLabel('Timeline'),
               // Reloads when the order moves on (e.g. after an emergency step below).
@@ -449,6 +466,23 @@ Future<void> showOrder(BuildContext context, String id) => showDialog<void>(
             ],
           );
         },
+      ),
+    ),
+  ),
+);
+
+/// Placed while the store was closed and waiting for opening time.
+bool _booked(Json o) => o['status'] == 'placed' && o['scheduled_for'] != null;
+
+/// The same invoice the shopper sees in the app.
+Future<void> _showInvoice(BuildContext context, String id) => showDialog<void>(
+  context: context,
+  builder: (context) => Dialog(
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 560, maxHeight: 760),
+      child: Live<Json>(
+        load: () async => asJson(await api('order_invoice', {'p_order': id})),
+        builder: (context, inv, _) => SingleChildScrollView(padding: const EdgeInsets.all(12), child: InvoicePaper(inv: inv)),
       ),
     ),
   ),
@@ -1759,6 +1793,37 @@ const _settingHelp = {
   'drone_partner': 'Drone partner code',
   'env': 'Backend environment',
 };
+
+/// Why shoppers deleted their accounts. Only the reason is kept; the account itself is gone.
+class _Deletions extends StatelessWidget {
+  const _Deletions();
+
+  @override
+  Widget build(BuildContext context) => Live<List<Json>>(
+    load: () async => asList(await api('ops_account_deletions')),
+    builder: (context, rows, reload) => PageFrame(
+      title: 'Account deletions',
+      subtitle: 'Why shoppers left, newest first. Only the reason is kept.',
+      children: [
+        if (rows.isEmpty)
+          const MessagePanel(icon: Icons.person_off_outlined, title: 'No one has deleted their account')
+        else
+          TableCard(
+            columns: const ['When', 'Reason'],
+            rows: [
+              for (final r in rows)
+                DataRow(
+                  cells: [
+                    DataCell(Text(dayAndTime(r['created_at']))),
+                    DataCell(Text(r['reason'] as String? ?? 'No reason given')),
+                  ],
+                ),
+            ],
+          ),
+      ],
+    ),
+  );
+}
 
 class _Settings extends StatelessWidget {
   const _Settings();
