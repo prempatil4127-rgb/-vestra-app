@@ -79,12 +79,12 @@ TextStyle editorial(BuildContext context, {double size = 26, bool italic = false
 
 ThemeData vestraTheme(Brightness brightness) {
   final c = brightness == Brightness.dark ? VestraColors.dark : VestraColors.light;
-  final body = ThemeData(brightness: brightness, fontFamily: 'Figtree', fontFamilyFallback: devanagari, package: 'vestra_core')
+  final body = ThemeData(brightness: brightness, fontFamily: 'Plus Jakarta Sans', fontFamilyFallback: devanagari, package: 'vestra_core')
       .textTheme
       .apply(bodyColor: c.ink, displayColor: c.ink);
   TextStyle display(double size, [FontWeight w = FontWeight.w800]) =>
-      TextStyle(fontFamily: 'Bricolage Grotesque', package: 'vestra_core', fontFamilyFallback: devanagari, fontSize: size, fontWeight: w, color: c.ink,
-          height: 1.1, letterSpacing: -0.3);
+      TextStyle(fontFamily: 'Plus Jakarta Sans', package: 'vestra_core', fontFamilyFallback: devanagari, fontSize: size, fontWeight: w, color: c.ink,
+          height: 1.1, letterSpacing: -0.5);
   final text = body.copyWith(
     displaySmall: display(32),
     headlineMedium: display(26),

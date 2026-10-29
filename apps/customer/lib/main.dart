@@ -62,7 +62,8 @@ class _IntroState extends State<_Intro> with SingleTickerProviderStateMixin {
   Widget build(BuildContext context) {
     if (_done || MediaQuery.of(context).disableAnimations) return widget.child;
     final c = context.colors;
-    final word = context.text.headlineMedium?.copyWith(fontSize: 56, fontWeight: FontWeight.w800, letterSpacing: -1.2);
+    final word = context.text.headlineMedium?.copyWith(
+        fontFamily: 'Bricolage Grotesque', package: 'vestra_core', fontSize: 56, fontWeight: FontWeight.w800, letterSpacing: -1.2);
     return Stack(children: [
       widget.child,
       IgnorePointer(
