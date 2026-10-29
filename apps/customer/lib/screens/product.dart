@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:vestra_core/vestra_core.dart';
 
@@ -94,7 +96,7 @@ class _ProductBodyState extends State<_ProductBody> {
               child: Text(p['brand'] as String, style: context.text.titleSmall?.copyWith(color: c.accent)),
             ),
             const SizedBox(height: 2),
-            Text(p['title'] as String, style: editorial(context, size: 30)),
+            Text(p['title'] as String, style: context.text.headlineSmall),
             if (p['rating'] case final Json r) ...[
               const SizedBox(height: 6),
               Row(children: [
@@ -120,6 +122,30 @@ class _ProductBodyState extends State<_ProductBody> {
               ],
             ]),
             Text('Inclusive of all taxes', style: context.text.bodySmall),
+            const SizedBox(height: 14),
+            SkuPicker(product: p, selection: _sel, onChanged: () => setState(() {})),
+            const SizedBox(height: 20),
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(16)),
+              child: Column(children: [
+                app.opensAt != null
+                    ? _Promise(
+                        icon: Icons.schedule_rounded,
+                        text: '${address?['store_name']} is closed now. It opens ${app.opensAt}, and delivers from then.')
+                    : p['is_express'] == true
+                    ? _Promise(icon: Icons.bolt_rounded, text: 'Express: at your door in about ${address?['eta_min']} min, from ${address?['store_name']}')
+                    : _Promise(
+                        icon: Icons.schedule_rounded,
+                        text: 'At your door in about ${address?['catalog_eta_min'] ?? address?['eta_min']} min, from ${address?['store_name']}'),
+                if (isApparel(slug))
+                  const _Promise(icon: Icons.checkroom_rounded, text: 'Try it on at the door. Pay only for what you keep.'),
+                p['no_returns'] == true
+                    ? const _Promise(icon: Icons.block_rounded, text: "No returns or exchanges on this piece. It can't be handed back at the door.")
+                    : const _Promise(icon: Icons.replay_rounded, text: 'Changed your mind? Return it within 24 hours and the money goes back the way you paid.'),
+              ]),
+            ),
+            const SizedBox(height: 12),
             if (shown['best'] case final Json best)
               ListenableBuilder(
                 listenable: app,
@@ -148,8 +174,6 @@ class _ProductBodyState extends State<_ProductBody> {
                   );
                 },
               ),
-            const SizedBox(height: 12),
-            _Reactions(product: p['id'] as String, initial: asJson(p['reactions'] ?? const {})),
             if (p['tryon'] == true) ...[
               const SizedBox(height: 14),
               Material(
@@ -203,29 +227,8 @@ class _ProductBodyState extends State<_ProductBody> {
                 ]),
               ),
             ],
-            const SizedBox(height: 14),
-            SkuPicker(product: p, selection: _sel, onChanged: () => setState(() {})),
-            const SizedBox(height: 20),
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(16)),
-              child: Column(children: [
-                app.opensAt != null
-                    ? _Promise(
-                        icon: Icons.schedule_rounded,
-                        text: '${address?['store_name']} is closed now. It opens ${app.opensAt}, and delivers from then.')
-                    : p['is_express'] == true
-                    ? _Promise(icon: Icons.bolt_rounded, text: 'Express: at your door in about ${address?['eta_min']} min, from ${address?['store_name']}')
-                    : _Promise(
-                        icon: Icons.schedule_rounded,
-                        text: 'At your door in about ${address?['catalog_eta_min'] ?? address?['eta_min']} min, from ${address?['store_name']}'),
-                if (isApparel(slug))
-                  const _Promise(icon: Icons.checkroom_rounded, text: 'Try it on at the door. Pay only for what you keep.'),
-                p['no_returns'] == true
-                    ? const _Promise(icon: Icons.block_rounded, text: "No returns or exchanges on this piece. It can't be handed back at the door.")
-                    : const _Promise(icon: Icons.replay_rounded, text: 'Changed your mind? Return it within 24 hours and the money goes back the way you paid.'),
-              ]),
-            ),
+            const SizedBox(height: 12),
+            _Reactions(product: p['id'] as String, initial: asJson(p['reactions'] ?? const {})),
             const SizedBox(height: 22),
             Text('The details', style: editorial(context, size: 26)),
             const SizedBox(height: 8),
@@ -265,9 +268,7 @@ class _ProductBodyState extends State<_ProductBody> {
               return Row(children: [
                 Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text(rupees(price), style: mono(context, size: 18, weight: FontWeight.w800)),
-                  if (shown['best'] case final Json best)
-                    Text('${rupees(best['price'] as num)} with ${best['code']}', style: context.text.bodySmall?.copyWith(color: c.ok))
-                  else if (off > 0)
+                  if (off > 0)
                     Text('$off% off MRP', style: context.text.bodySmall?.copyWith(color: c.ok)),
                 ]),
                 const SizedBox(width: 16),
@@ -318,8 +319,10 @@ class _GalleryState extends State<_Gallery> {
     final c = context.colors;
     Widget picture(String? image) =>
         ProductSwatch(hex: widget.hex, category: p['category_slug'] as String?, image: image, radius: 0);
-    return AspectRatio(
-      aspectRatio: 0.85,
+    final screen = MediaQuery.sizeOf(context);
+    // Tall enough to sell the piece, short enough that the sizes and the add button show on the first screen.
+    return SizedBox(
+      height: math.min(screen.width / 0.85, screen.height * 0.42),
       child: Stack(children: [
         Positioned.fill(
           child: GestureDetector(

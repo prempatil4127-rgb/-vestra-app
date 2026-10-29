@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:vestra_core/vestra_core.dart';
 
 import 'screens/address.dart';
-import 'screens/home.dart';
+import 'screens/tabs.dart';
 import 'screens/start.dart';
 import 'state.dart';
 
@@ -156,7 +156,7 @@ class _Ready extends StatelessWidget {
             if ((app.me?['full_name'] as String?)?.isNotEmpty != true) return const ProfileSetup();
             if (app.me?['shop_for'] == null) return const StyleQuiz();
             if (app.addresses.isEmpty) return const AddressPicker(first: true);
-            return const HomeScreen();
+            return const MainTabs();
           },
         ),
       );

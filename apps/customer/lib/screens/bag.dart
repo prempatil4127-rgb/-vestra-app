@@ -141,13 +141,6 @@ class _BagScreenState extends State<BagScreen> {
             body: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 24), children: [
               for (final line in app.bag.values) _LineTile(line: line, quoted: lines[line.skuId]),
               const SizedBox(height: 18),
-              Suggestions(
-                products: {for (final l in app.bag.values) l.product['id'] as String}.toList(),
-                similar: false,
-                togetherTitle: 'Complete your look',
-                edge: 0,
-              ),
-              const SizedBox(height: 18),
               _Section(
                 title: 'Delivering to',
                 trailing: TextButton(onPressed: () => showAddressSheet(context), child: const Text('Change')),
@@ -216,7 +209,7 @@ class _BagScreenState extends State<BagScreen> {
                   ),
                 ),
               const SizedBox(height: 18),
-              _Section(title: 'Coupon', child: _couponField(context)),
+              _Section(title: 'Offers & coupons', child: _couponField(context)),
               if (app.walletBalance > 0)
                 Card(
                   child: SwitchListTile(
@@ -258,6 +251,14 @@ class _BagScreenState extends State<BagScreen> {
                   child: Text((_error as ApiException?)?.message ?? 'Couldn\'t price your bag. Pull to retry.',
                       style: context.text.bodyMedium?.copyWith(color: context.colors.danger)),
                 ),
+              // Ideas come after the order is reviewed, never between the shopper and the total.
+              const SizedBox(height: 18),
+              Suggestions(
+                products: {for (final l in app.bag.values) l.product['id'] as String}.toList(),
+                similar: false,
+                togetherTitle: 'Complete your look',
+                edge: 0,
+              ),
             ]),
             bottomNavigationBar: SafeArea(
               child: Padding(
@@ -295,7 +296,19 @@ class _BagScreenState extends State<BagScreen> {
         TextButton(onPressed: () => _set(() => app.coupon = null), child: const Text('Remove')),
       ]);
     }
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+    final failed = app.coupon != null && q?['coupon_error'] != null;
+    return ExpansionTile(
+      tilePadding: EdgeInsets.zero,
+      childrenPadding: const EdgeInsets.only(bottom: 4),
+      shape: const Border(),
+      collapsedShape: const Border(),
+      initiallyExpanded: failed,
+      leading: Icon(Icons.local_offer_outlined, color: context.colors.accent),
+      title: Text('Enter a code or pick an offer', style: context.text.titleSmall),
+      subtitle: app.coupons.isEmpty
+          ? null
+          : Text('${app.coupons.length} offer${app.coupons.length == 1 ? '' : 's'} for you', style: context.text.bodySmall),
+      children: [
       Row(children: [
         Expanded(
           child: TextField(
@@ -311,7 +324,7 @@ class _BagScreenState extends State<BagScreen> {
           child: const Text('Apply'),
         ),
       ]),
-      if (app.coupon != null && q?['coupon_error'] != null) ...[
+      if (failed) ...[
         const SizedBox(height: 6),
         Text(q!['coupon_error'] as String, style: context.text.bodySmall?.copyWith(color: context.colors.warn)),
       ],
