@@ -24,6 +24,8 @@ test('a poll from a collection: friends vote, change or take back votes, the own
   const poll = await tia('poll_create', { p_collection: col.id })
   assert.match(poll.code, /^[A-HJ-NP-Z2-9]{6}$/)
   assert.deepEqual([poll.title, poll.mine, poll.open, poll.items.length], ['Diwali party', true, true, 2])
+  const twice = await Promise.all([1, 2].map(() => tia('poll_create', { p_collection: col.id })))
+  assert.deepEqual(twice.map((p) => p.code), [poll.code, poll.code], 'asking again gives back the open poll')
 
   const seen = await uma('poll_view', { p_code: ` ${poll.code.toLowerCase()} ` })
   assert.deepEqual([seen.owner, seen.mine], ['Tia', false])
@@ -39,6 +41,8 @@ test('a poll from a collection: friends vote, change or take back votes, the own
   const mine = await tia('poll_view', { p_code: poll.code })
   assert.deepEqual([mine.voters, tally(mine)['Satin Slip Dress']], [1, [1, 0]], 'uma took hers back; vee still counts')
   assert.deepEqual((await tia('my_polls', {})).map((p) => p.code), [poll.code])
+  await tia('collection_toggle', { p_collection: col.id, p_product: top.id })
+  assert.notEqual((await tia('poll_create', { p_collection: col.id })).code, poll.code, 'new pieces, new poll')
 })
 
 test('no voting on your own poll, on pieces outside it, after it closes, or with a wrong code', async () => {
