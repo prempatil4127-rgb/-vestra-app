@@ -326,15 +326,17 @@ class _Header extends StatelessWidget {
             borderRadius: BorderRadius.circular(12),
             onTap: () => showAddressSheet(context),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
-              Text('VESTRA IN', style: context.text.labelSmall?.copyWith(color: white.withValues(alpha: 0.8), letterSpacing: 1.6)),
+              Text(app.opensAt == null ? 'VESTRA IN' : 'STORE CLOSED', style: context.text.labelSmall?.copyWith(color: white.withValues(alpha: 0.8), letterSpacing: 1.6)),
               Row(children: [
-                if (app.serviceable)
+                if (app.serviceable && app.opensAt == null)
                   const Icon(Icons.bolt_rounded, size: 28, color: Color(0xFFFFD25A), shadows: [
                     Shadow(color: Color(0xFFFFB84A), blurRadius: 16),
                   ]),
                 Flexible(
                   child: Text(
-                    app.serviceable ? '${a?['eta_min']} minutes' : 'Not delivering here',
+                    !app.serviceable
+                        ? 'Not delivering here'
+                        : app.opensAt == null ? '${a?['eta_min']} minutes' : 'Opens ${app.opensAt}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: context.text.headlineMedium

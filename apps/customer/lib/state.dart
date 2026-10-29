@@ -97,6 +97,14 @@ class AppState extends ChangeNotifier {
   bool get isDev => settings['env'] == 'dev';
   String? get storeId => address?['store_id'] as String?;
   bool get serviceable => address?['serviceable'] == true;
+
+  /// While the store is outside its hours, when it opens: "8 AM" or "tomorrow, 8 AM". Null while it's open.
+  String? get opensAt {
+    final t = parseTime(address?['next_open_at']);
+    if (t == null || !t.isAfter(DateTime.now())) return null;
+    final time = clock(t).replaceAll(':00', '');
+    return t.day == DateTime.now().day ? time : 'tomorrow, $time';
+  }
   int get bagCount => bag.values.fold(0, (n, l) => n + l.qty);
   int get bagEstimate => bag.values.fold(0, (n, l) => n + l.price * l.qty);
   List<Json> get bagItems => [for (final l in bag.values) {'sku_id': l.skuId, 'qty': l.qty}];

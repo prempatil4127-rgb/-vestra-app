@@ -210,7 +210,11 @@ class _ProductBodyState extends State<_ProductBody> {
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(16)),
               child: Column(children: [
-                p['is_express'] == true
+                app.opensAt != null
+                    ? _Promise(
+                        icon: Icons.schedule_rounded,
+                        text: '${address?['store_name']} is closed now. It opens ${app.opensAt}, and delivers from then.')
+                    : p['is_express'] == true
                     ? _Promise(icon: Icons.bolt_rounded, text: 'Express: at your door in about ${address?['eta_min']} min, from ${address?['store_name']}')
                     : _Promise(
                         icon: Icons.schedule_rounded,

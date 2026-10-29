@@ -115,13 +115,21 @@ class ProductCard extends StatelessWidget {
                   if (app.address != null)
                     // Only Express items come in the quick time; the rest take the store's catalogue time.
                     Builder(builder: (context) {
-                      final express = p['is_express'] == true;
+                      final opens = app.opensAt;
+                      final express = p['is_express'] == true && opens == null;
                       final tone = express ? c.ok : c.muted;
                       return Row(mainAxisSize: MainAxisSize.min, children: [
                         Icon(express ? Icons.bolt_rounded : Icons.schedule_rounded, size: 13, color: tone),
                         const SizedBox(width: 2),
-                        Text('In ${app.address![express ? 'eta_min' : 'catalog_eta_min'] ?? app.address!['eta_min']} min',
-                            style: context.text.labelSmall?.copyWith(color: tone, fontSize: 11, letterSpacing: 0)),
+                        Flexible(
+                          child: Text(
+                              opens != null
+                                  ? 'Opens $opens'
+                                  : 'In ${app.address![express ? 'eta_min' : 'catalog_eta_min'] ?? app.address!['eta_min']} min',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: context.text.labelSmall?.copyWith(color: tone, fontSize: 11, letterSpacing: 0)),
+                        ),
                       ]);
                     }),
                   const SizedBox(height: 2),
