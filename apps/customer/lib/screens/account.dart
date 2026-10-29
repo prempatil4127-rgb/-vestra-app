@@ -4,14 +4,11 @@ import 'package:vestra_core/vestra_core.dart';
 
 import '../state.dart';
 import 'address.dart';
-import 'brands.dart';
-import 'collections.dart';
 import 'poll.dart';
 import 'order.dart';
 import 'orders.dart';
 import 'product.dart';
 import 'wallet.dart';
-import 'wishlist.dart';
 
 class AccountScreen extends StatelessWidget {
   const AccountScreen({super.key});
@@ -37,12 +34,9 @@ class AccountScreen extends StatelessWidget {
                     detail: app.walletBalance > 0 ? rupees(app.walletBalance) : null,
                     page: const WalletScreen(),
                   ),
-                  _Link(icon: Icons.people_alt_outlined, label: 'Invite friends', page: const ReferScreen()),
-                  _Link(icon: Icons.favorite_border_rounded, label: 'Wishlist', page: const WishlistScreen()),
-                  _Link(icon: Icons.collections_bookmark_outlined, label: 'Collections', page: const CollectionsScreen()),
-                  _Link(icon: Icons.how_to_vote_outlined, label: "Vote on a friend's picks", onTap: () => openPollByCode(context)),
-                  _Link(icon: Icons.storefront_outlined, label: 'All brands', page: const BrandsScreen()),
                   _Link(icon: Icons.receipt_long_outlined, label: 'Your orders', page: const OrdersScreen()),
+                  _Link(icon: Icons.people_alt_outlined, label: 'Invite friends', page: const ReferScreen()),
+                  _Link(icon: Icons.how_to_vote_outlined, label: "Vote on a friend's picks", onTap: () => openPollByCode(context)),
                   _Link(icon: Icons.report_problem_outlined, label: 'Complaints & help', page: const HelpScreen()),
                   _Link(icon: Icons.currency_rupee_rounded, label: 'Refunds', page: const RefundsScreen()),
                   _Link(icon: Icons.location_on_outlined, label: 'Saved addresses', onTap: () => showAddressSheet(context)),

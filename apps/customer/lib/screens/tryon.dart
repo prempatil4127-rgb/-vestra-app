@@ -312,11 +312,11 @@ class BetaBadge extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
       decoration: BoxDecoration(
-        gradient: LinearGradient(colors: [c.accent, const Color(0xFF7C3AED)]),
+        color: c.accent,
         borderRadius: BorderRadius.circular(999),
       ),
       child: Text('BETA',
-          style: context.text.labelSmall?.copyWith(color: Colors.white, fontWeight: FontWeight.w800, letterSpacing: 0.8, fontSize: 10)),
+          style: context.text.labelSmall?.copyWith(color: c.onAccent, fontWeight: FontWeight.w800, letterSpacing: 0.8, fontSize: 10)),
     );
   }
 }

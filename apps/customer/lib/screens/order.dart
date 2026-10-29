@@ -676,7 +676,7 @@ class _Delivered extends StatelessWidget {
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(22),
-        gradient: LinearGradient(colors: [c.ok.withValues(alpha: 0.18), c.surface], begin: Alignment.topLeft, end: Alignment.bottomRight),
+        color: c.surface,
         border: Border.all(color: c.ok.withValues(alpha: 0.35)),
       ),
       child: Row(children: [
@@ -688,8 +688,7 @@ class _Delivered extends StatelessWidget {
           child: Container(
             width: 56,
             height: 56,
-            decoration: BoxDecoration(shape: BoxShape.circle, color: c.ok,
-                boxShadow: [BoxShadow(color: c.ok.withValues(alpha: 0.4), blurRadius: 16)]),
+            decoration: BoxDecoration(shape: BoxShape.circle, color: c.ok),
             child: const Icon(Icons.check_rounded, color: Colors.white, size: 34),
           ),
         ),

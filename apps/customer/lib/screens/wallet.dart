@@ -109,20 +109,20 @@ class _BalanceCard extends StatelessWidget {
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(24),
-        gradient: LinearGradient(colors: [c.accent, const Color(0xFF7C2BBF)], begin: Alignment.topLeft, end: Alignment.bottomRight),
-        boxShadow: [BoxShadow(color: c.accent.withValues(alpha: 0.35), blurRadius: 24, offset: const Offset(0, 10))],
+        // A plain plum card in both themes: the page colour reads on it at well over 4.5:1.
+        color: c.ink,
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('Balance', style: context.text.titleSmall?.copyWith(color: Colors.white70)),
+        Text('Balance', style: context.text.titleSmall?.copyWith(color: c.bg.withValues(alpha: 0.8))),
         const SizedBox(height: 4),
         TweenAnimationBuilder<double>(
           tween: Tween(begin: 0, end: balance.toDouble()),
           duration: const Duration(milliseconds: 700),
           curve: Curves.easeOutCubic,
-          builder: (context, v, _) => Text(rupees(v.round()), style: mono(context, size: 34, weight: FontWeight.w800, color: Colors.white)),
+          builder: (context, v, _) => Text(rupees(v.round()), style: mono(context, size: 34, weight: FontWeight.w800, color: c.bg)),
         ),
         const SizedBox(height: 6),
-        Text('Used first at checkout. Never expires.', style: context.text.bodySmall?.copyWith(color: Colors.white70)),
+        Text('Used first at checkout. Never expires.', style: context.text.bodySmall?.copyWith(color: c.bg.withValues(alpha: 0.8))),
       ]),
     );
   }
