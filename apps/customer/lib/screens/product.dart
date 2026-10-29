@@ -94,7 +94,7 @@ class _ProductBodyState extends State<_ProductBody> {
               child: Text(p['brand'] as String, style: context.text.titleSmall?.copyWith(color: c.accent)),
             ),
             const SizedBox(height: 2),
-            Text(p['title'] as String, style: context.text.headlineSmall),
+            Text(p['title'] as String, style: editorial(context, size: 30)),
             if (p['rating'] case final Json r) ...[
               const SizedBox(height: 6),
               Row(children: [
@@ -116,10 +116,38 @@ class _ProductBodyState extends State<_ProductBody> {
               if (off > 0) ...[
                 Text('MRP ${rupees(mrp)}',
                     style: mono(context, size: 14, color: c.muted).copyWith(decoration: TextDecoration.lineThrough)),
-                StatusPill('$off% OFF', color: c.ok),
+                Text('$off% off', style: context.text.titleSmall?.copyWith(color: c.accent)),
               ],
             ]),
             Text('Inclusive of all taxes', style: context.text.bodySmall),
+            if (shown['best'] case final Json best)
+              ListenableBuilder(
+                listenable: app,
+                builder: (context, _) {
+                  final code = best['code'] as String;
+                  final applied = app.coupon == code;
+                  return InkWell(
+                    onTap: applied ? null : () => applyCoupon(context, code),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      child: Row(children: [
+                        Icon(Icons.local_offer_outlined, size: 16, color: c.ok),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text.rich(
+                            TextSpan(children: [
+                              TextSpan(text: rupees(best['price'] as num), style: const TextStyle(fontWeight: FontWeight.w800)),
+                              TextSpan(text: ' with $code'),
+                            ]),
+                            style: context.text.bodyMedium?.copyWith(color: c.ok),
+                          ),
+                        ),
+                        Text(applied ? 'Applied' : 'Apply', style: context.text.labelLarge?.copyWith(color: applied ? c.muted : c.accent)),
+                      ]),
+                    ),
+                  );
+                },
+              ),
             const SizedBox(height: 12),
             _Reactions(product: p['id'] as String, initial: asJson(p['reactions'] ?? const {})),
             if (p['tryon'] == true) ...[
@@ -137,17 +165,17 @@ class _ProductBodyState extends State<_ProductBody> {
                         width: 44,
                         height: 44,
                         decoration: BoxDecoration(color: c.accent, borderRadius: BorderRadius.circular(12)),
-                        child: const Icon(Icons.auto_awesome_rounded, color: Colors.white),
+                        child: const Icon(Icons.accessibility_new_rounded, color: Colors.white),
                       ),
                       const SizedBox(width: 12),
                       Expanded(
                         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                           Row(children: [
-                            Text('Try it on with AI', style: context.text.titleSmall),
+                            Text('See it on you', style: context.text.titleSmall),
                             const SizedBox(width: 8),
                             const BetaBadge(),
                           ]),
-                          Text('Take or upload a photo and see it on you.', style: context.text.bodySmall),
+                          Text('Add a photo of yourself and we\'ll show you wearing it.', style: context.text.bodySmall),
                         ]),
                       ),
                       Icon(Icons.chevron_right_rounded, color: c.accent),
@@ -183,19 +211,19 @@ class _ProductBodyState extends State<_ProductBody> {
               decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(16)),
               child: Column(children: [
                 p['is_express'] == true
-                    ? _Promise(icon: Icons.bolt_rounded, text: 'Express: arrives in about ${address?['eta_min']} min from ${address?['store_name']}')
+                    ? _Promise(icon: Icons.bolt_rounded, text: 'Express: at your door in about ${address?['eta_min']} min, from ${address?['store_name']}')
                     : _Promise(
                         icon: Icons.schedule_rounded,
-                        text: 'Arrives in about ${address?['catalog_eta_min'] ?? address?['eta_min']} min from ${address?['store_name']}'),
+                        text: 'At your door in about ${address?['catalog_eta_min'] ?? address?['eta_min']} min, from ${address?['store_name']}'),
                 if (isApparel(slug))
                   const _Promise(icon: Icons.checkroom_rounded, text: 'Try it on at the door. Pay only for what you keep.'),
                 p['no_returns'] == true
                     ? const _Promise(icon: Icons.block_rounded, text: "No returns or exchanges on this piece. It can't be handed back at the door.")
-                    : const _Promise(icon: Icons.replay_rounded, text: 'Easy returns within 24 hours, refund to your original payment'),
+                    : const _Promise(icon: Icons.replay_rounded, text: 'Changed your mind? Return it within 24 hours and the money goes back the way you paid.'),
               ]),
             ),
             const SizedBox(height: 22),
-            Text('Product details', style: context.text.titleLarge),
+            Text('The details', style: editorial(context, size: 26)),
             const SizedBox(height: 8),
             Container(
               decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(16)),
@@ -233,7 +261,10 @@ class _ProductBodyState extends State<_ProductBody> {
               return Row(children: [
                 Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text(rupees(price), style: mono(context, size: 18, weight: FontWeight.w800)),
-                  if (off > 0) Text('$off% off MRP', style: context.text.bodySmall?.copyWith(color: c.ok)),
+                  if (shown['best'] case final Json best)
+                    Text('${rupees(best['price'] as num)} with ${best['code']}', style: context.text.bodySmall?.copyWith(color: c.ok))
+                  else if (off > 0)
+                    Text('$off% off MRP', style: context.text.bodySmall?.copyWith(color: c.ok)),
                 ]),
                 const SizedBox(width: 16),
                 Expanded(
