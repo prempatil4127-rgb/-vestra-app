@@ -103,3 +103,29 @@ test('views count each phone once, even with two accounts on it', async () => {
   await shopper('creator_look_opened', { p_look: look.id, p_device: 'bad id!' }) // ignored: keeps the good one
   assert.equal((await one('creator_feed')).find((l) => l.title === 'Kabir fit').views, 2)
 })
+
+test('a product page gets the creator posts that feature it and a look to complete', async () => {
+  const dress = pieces[0]
+  const r = await shopper('product_looks', { p_product: dress })
+  assert.ok(r.creators.length >= 1)
+  assert.ok(r.creators.every((l) => l.product_ids.includes(dress)))
+  assert.ok(r.look.product_ids.includes(dress))
+  const [{ id: other }] = await sql(`select id from products where title = 'Liquid Eyeliner'`)
+  const [{ id: lonely }] = await sql(`select p.id from products p where p.status = 'live'
+    and not exists (select 1 from looks l where p.id = any (l.product_ids)) limit 1`)
+  assert.deepEqual(await shopper('product_looks', { p_product: lonely }), { creators: [], look: null })
+  assert.ok((await shopper('product_looks', { p_product: other })).creators.length >= 1)
+})
+
+test('product cards carry their rating: average and count, or nothing when unreviewed', async () => {
+  const [{ store }] = await sql(`select id as store from stores where code = 'PNQ-BAN-01'`)
+  const card = async () => (await shopper('browse', { p_store: store, p_ids: [pieces[0]], p_limit: 1 }))[0]
+  assert.equal((await card()).rating, null)
+  // Two reviews straight into the table; skipping the order rows they normally hang off.
+  const [{ uid }] = await sql(`select id as uid from profiles limit 1`)
+  await sql('set session_replication_role = replica')
+  await sql(`insert into reviews (order_item_id, product_id, user_id, rating) values
+    (gen_random_uuid(), $1, $2, 5), (gen_random_uuid(), $1, $2, 4)`, [pieces[0], uid])
+  await sql('set session_replication_role = origin')
+  assert.deepEqual((await card()).rating, { avg: 4.5, count: 2 })
+})

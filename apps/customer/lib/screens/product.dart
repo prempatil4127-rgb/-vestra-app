@@ -7,6 +7,10 @@ import '../state.dart';
 import 'bag.dart';
 import 'brand.dart';
 import 'collections.dart';
+import 'complete_look.dart';
+import 'creator.dart';
+import 'creator_hub.dart';
+import 'creator_video.dart';
 import 'reviews.dart';
 import 'share.dart';
 import 'shop.dart';
@@ -34,6 +38,10 @@ class _ProductBody extends StatefulWidget {
 
 class _ProductBodyState extends State<_ProductBody> {
   late final _sel = SkuSelection(widget.product);
+  // Creators' posts with this piece, and a look to complete; empty when that can't load.
+  late final Future<Json> _looks = api('product_looks', {'p_product': widget.product['id']})
+      .then(asJson)
+      .catchError((_) => <String, dynamic>{});
 
   @override
   Widget build(BuildContext context) {
@@ -84,7 +92,10 @@ class _ProductBodyState extends State<_ProductBody> {
         const SizedBox(width: 6),
       ]),
       body: ListView(padding: const EdgeInsets.only(bottom: 24), children: [
-        _Gallery(product: p, hex: shown['colour_hex'] as String?),
+        Stack(children: [
+          _Gallery(product: p, hex: shown['colour_hex'] as String?),
+          Positioned(right: 14, bottom: 26, child: _CreatorBubble(looks: _looks)),
+        ]),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -257,6 +268,14 @@ class _ProductBodyState extends State<_ProductBody> {
             const SizedBox(height: 24),
           ]),
         ),
+        FutureBuilder(
+          future: _looks,
+          builder: (context, s) => switch (s.data?['look']) {
+            final Json look => CompleteTheLook(look: look, current: p['id'] as String),
+            _ => const SizedBox.shrink(),
+          },
+        ),
+        _CreatorPosts(looks: _looks),
         ProductReviews(product: p['id'] as String),
         Suggestions(products: [p['id'] as String]),
       ]),
@@ -501,4 +520,83 @@ class _Origin extends StatelessWidget {
       ),
     );
   }
+}
+
+/// A round bubble on the photo when a creator's video features this piece; a tap plays it.
+class _CreatorBubble extends StatelessWidget {
+  const _CreatorBubble({required this.looks});
+  final Future<Json> looks;
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder(
+        future: looks,
+        builder: (context, s) {
+          final posts = asList(s.data?['creators']);
+          final video = posts.where((l) => l['video'] is String).firstOrNull;
+          if (video == null) return const SizedBox.shrink();
+          final c = context.colors;
+          return Semantics(
+            button: true,
+            label: 'Watch @${asJson(video['creator'])['handle']} style this',
+            excludeSemantics: true,
+            child: GestureDetector(
+              onTap: () => openCreatorLook(context, posts, video),
+              child: Container(
+                width: 58,
+                height: 58,
+                padding: const EdgeInsets.all(2.5),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: LinearGradient(colors: [c.accent, const Color(0xFFF59E0B)]),
+                  boxShadow: const [BoxShadow(color: Color(0x33000000), blurRadius: 8, offset: Offset(0, 2))],
+                ),
+                child: ClipOval(
+                  child: Stack(fit: StackFit.expand, children: [
+                    lookPhoto(video),
+                    const ColoredBox(color: Color(0x33000000)),
+                    const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 26),
+                  ]),
+                ),
+              ),
+            ),
+          );
+        },
+      );
+}
+
+/// "Styled by creators": creators' posts that feature this piece.
+class _CreatorPosts extends StatelessWidget {
+  const _CreatorPosts({required this.looks});
+  final Future<Json> looks;
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder(
+        future: looks,
+        builder: (context, s) {
+          final posts = asList(s.data?['creators']);
+          if (posts.isEmpty) return const SizedBox.shrink();
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 24),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                child: Text('Styled by creators', style: editorial(context, size: 26)),
+              ),
+              SizedBox(
+                height: 248,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  itemCount: posts.length,
+                  separatorBuilder: (_, _) => const SizedBox(width: 10),
+                  itemBuilder: (context, i) => SizedBox(
+                    width: 154,
+                    child: CreatorTile(look: posts[i], onTap: () => openCreatorLook(context, posts, posts[i])),
+                  ),
+                ),
+              ),
+            ]),
+          );
+        },
+      );
 }

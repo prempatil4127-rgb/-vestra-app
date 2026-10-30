@@ -5,6 +5,7 @@ import 'package:vestra_core/vestra_core.dart';
 import 'package:video_player/video_player.dart';
 
 import '../state.dart';
+import 'complete_look.dart';
 import 'creator.dart';
 import 'effects.dart';
 import 'shop.dart';
@@ -46,7 +47,17 @@ class LookScreen extends StatelessWidget {
                   Text(line, style: editorial(context, size: 24)),
                   const SizedBox(height: 6),
                 ],
-                Text('${pieces.length} piece${pieces.length == 1 ? '' : 's'} in this look', style: context.text.bodySmall),
+                Row(children: [
+                  Expanded(
+                    child: Text('${pieces.length} piece${pieces.length == 1 ? '' : 's'} in this look', style: context.text.bodySmall),
+                  ),
+                  if (pieces.any((p) => p['in_stock'] == true))
+                    FilledButton.tonalIcon(
+                      onPressed: () => showBuyLookSheet(context, [for (final p in pieces) if (p['in_stock'] == true) p['id'] as String]),
+                      icon: const Icon(Icons.shopping_bag_outlined, size: 18),
+                      label: const Text('Buy the look'),
+                    ),
+                ]),
               ]),
             ),
           ),

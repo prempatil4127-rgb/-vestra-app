@@ -103,6 +103,7 @@ class ProductCard extends StatelessWidget {
                 else if (p['is_new'] == true)
                   Positioned(left: 0, top: 10, child: _Ribbon('New in', color: c.ink)),
                 Positioned(right: 4, top: 4, child: WishHeart(product: p['id'] as String)),
+                if (p['rating'] case final Json r when inStock) Positioned(left: 8, bottom: 8, child: RatingPill(r)),
               ]),
               ),
             ),
@@ -407,14 +408,17 @@ String _optionWord(Json product) => switch ((product['category_slug'] as String)
       _ => 'Colour',
     };
 
+/// Puts a size of a product (from product_detail) in the bag, quietly.
+void putInBag(Json p, Json sku) => app.add({
+      'id': p['id'],
+      'title': p['title'],
+      'brand': p['brand'],
+      'category': p['category_slug'],
+      'image': (p['images'] as List).firstOrNull,
+    }, sku);
+
 void addToBag(BuildContext context, Json p, Json sku) {
-  app.add({
-    'id': p['id'],
-    'title': p['title'],
-    'brand': p['brand'],
-    'category': p['category_slug'],
-    'image': (p['images'] as List).firstOrNull,
-  }, sku);
+  putInBag(p, sku);
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
     ..showSnackBar(SnackBar(
@@ -1083,4 +1087,31 @@ class _FilterSheetState extends State<_FilterSheet> {
           ),
         ]),
       );
+}
+
+/// "4.5 ★ | 578" on a product photo: the average rating and how many rated it.
+class RatingPill extends StatelessWidget {
+  const RatingPill(this.rating, {super.key});
+  final Json rating; // avg, count
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final count = rating['count'] as num;
+    return Semantics(
+      label: 'Rated ${rating['avg']} out of 5 by $count',
+      excludeSemantics: true,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+        decoration: BoxDecoration(color: c.surface.withValues(alpha: 0.92), borderRadius: BorderRadius.circular(6)),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Text('${rating['avg']}', style: mono(context, size: 11.5, weight: FontWeight.w800)),
+          Icon(Icons.star_rounded, size: 13, color: c.ok),
+          Container(width: 1, height: 10, margin: const EdgeInsets.symmetric(horizontal: 5), color: c.line),
+          Text(count >= 1000 ? '${(count / 1000).toStringAsFixed(1)}k' : '$count',
+              style: context.text.labelSmall?.copyWith(color: c.muted, letterSpacing: 0)),
+        ]),
+      ),
+    );
+  }
 }
