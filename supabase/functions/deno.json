@@ -1,5 +1,6 @@
 {
   "nodeModulesDir": "none",
+  "imports": { "@anthropic-ai/sdk": "npm:@anthropic-ai/sdk@0.135.0" },
   "lint": { "rules": { "exclude": ["no-import-prefix"] } },
   "fmt": { "lineWidth": 120, "singleQuote": true, "semiColons": false }
 }

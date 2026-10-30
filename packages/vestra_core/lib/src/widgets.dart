@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
@@ -677,6 +678,13 @@ const bloodGroups = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
 /// Takes or picks a photo, shrinks it, and uploads it privately into [bucket]. Returns its path, or null if
 /// the person cancels. [camera] true or false skips the "camera or gallery" sheet.
 Future<String?> pickPrivatePhoto(BuildContext context, String bucket, {bool selfie = false, bool? camera}) async {
+  final photo = await pickPhoto(context, selfie: selfie, camera: camera);
+  return photo == null ? null : uploadPrivate(bucket, photo.$1, photo.$2);
+}
+
+/// Takes or picks a photo and shrinks it, keeping it on the phone. Returns its bytes and extension (jpeg, png or
+/// webp), or null if the person cancels.
+Future<(Uint8List, String)?> pickPhoto(BuildContext context, {bool selfie = false, bool? camera, double size = 1600}) async {
   final source = camera != null ? (camera ? ImageSource.camera : ImageSource.gallery) : await showModalBottomSheet<ImageSource>(
     context: context,
     showDragHandle: true,
@@ -698,15 +706,15 @@ Future<String?> pickPrivatePhoto(BuildContext context, String bucket, {bool self
   if (source == null) return null;
   final file = await ImagePicker().pickImage(
     source: source,
-    maxWidth: 1600,
-    maxHeight: 1600,
+    maxWidth: size,
+    maxHeight: size,
     imageQuality: 80,
     preferredCameraDevice: selfie ? CameraDevice.front : CameraDevice.rear,
   );
   if (file == null) return null;
   final name = file.name.toLowerCase();
   final ext = name.endsWith('.png') ? 'png' : (name.endsWith('.webp') ? 'webp' : 'jpeg');
-  return uploadPrivate(bucket, await file.readAsBytes(), ext);
+  return (await file.readAsBytes(), ext);
 }
 
 /// Picks a short MP4 video from the gallery and uploads it into the signed-in person's folder of [bucket]. Returns

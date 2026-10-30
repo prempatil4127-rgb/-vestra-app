@@ -1,4 +1,5 @@
 import 'creator_hub.dart';
+import 'stylist.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -158,6 +159,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                     if (fashion && asList(app.storefront['looks']).isNotEmpty)
                       SliverToBoxAdapter(child: _LooksRow(looks: asList(app.storefront['looks']))),
+                    if (_section == null) SliverToBoxAdapter(child: RecentlyViewed(key: ValueKey(_version))),
                     // Every section's categories live in Explore; a section tab shows its own here.
                     if (_current != null) SliverToBoxAdapter(child: _CategoryGrid(section: _current)),
                     SliverToBoxAdapter(
@@ -1076,7 +1078,11 @@ class _SearchScreenState extends State<SearchScreen> {
                 hintText: 'Search Vestra',
                 prefixIcon: const Icon(Icons.search_rounded),
                 suffixIcon: _query.text.isEmpty
-                    ? null
+                    ? IconButton(
+                        tooltip: 'Search by photo',
+                        icon: const Icon(Icons.photo_camera_outlined),
+                        onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const StylistScreen(photo: true))),
+                      )
                     : IconButton(icon: const Icon(Icons.close_rounded), onPressed: () => _use('')),
               ),
             ),
@@ -1084,6 +1090,9 @@ class _SearchScreenState extends State<SearchScreen> {
         ),
         body: _query.text.trim().isEmpty
             ? ListView(padding: const EdgeInsets.all(16), children: [
+                const _AskVestraCard(),
+                const SizedBox(height: 20),
+                const RecentlyViewed(edge: 0),
                 if (_recent.isNotEmpty) ...[
                   Row(children: [
                     const SectionLabel('Recent'),
@@ -1155,6 +1164,46 @@ class _SearchScreenState extends State<SearchScreen> {
                 },
               ),
       );
+}
+
+/// The way into Ask Vestra, the stylist, at the top of search: words or a photo.
+class _AskVestraCard extends StatelessWidget {
+  const _AskVestraCard();
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    void open({bool photo = false}) => Navigator.push(context, MaterialPageRoute(builder: (_) => StylistScreen(photo: photo)));
+    return Material(
+      borderRadius: BorderRadius.circular(18),
+      clipBehavior: Clip.antiAlias,
+      child: Ink(
+        decoration: BoxDecoration(gradient: LinearGradient(colors: [c.ink, Color.lerp(c.ink, c.accent, 0.55)!])),
+        child: InkWell(
+          onTap: open,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
+            child: Row(children: [
+              Icon(Icons.auto_awesome_rounded, color: c.surface, size: 28),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('Ask Vestra', style: context.text.titleMedium?.copyWith(color: c.surface, fontWeight: FontWeight.w800)),
+                  Text('Your stylist. "Something for a haldi under 2000"',
+                      style: context.text.bodySmall?.copyWith(color: c.surface.withValues(alpha: 0.8))),
+                ]),
+              ),
+              IconButton.filledTonal(
+                tooltip: 'Search by photo',
+                onPressed: () => open(photo: true),
+                icon: const Icon(Icons.photo_camera_outlined),
+              ),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// The way into swipe to discover, under the vibes on the All tab.

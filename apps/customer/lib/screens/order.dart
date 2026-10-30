@@ -542,6 +542,8 @@ class _OrderBill extends StatelessWidget {
         row('Delivery', delivery == 0 ? 'Free' : rupees(delivery)),
         if (surge > 0) row('High demand fee', rupees(surge)),
         if (((o['try_fee'] as num?) ?? 0) > 0) row('Try at the door', rupees(o['try_fee'] as num)),
+        if (((o['gift_fee'] as num?) ?? 0) > 0)
+          row(o['gift_note'] is String ? 'Gift wrap · "${o['gift_note']}"' : 'Gift wrap', rupees(o['gift_fee'] as num)),
         if ((o['discount'] as num) > 0)
           row(o['exchange_of'] != null ? 'Exchange' : 'Coupon ${o['coupon_code'] ?? ''}', '−${rupees(o['discount'] as num)}'),
         if (wallet > 0) row('Vestra wallet', '−${rupees(wallet)}'),

@@ -11,6 +11,7 @@ import { createHmac, randomBytes } from 'node:crypto'
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { dirname, extname, join, normalize, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { askStylist, browseArgs, parseAsk } from '../functions/_shared/stylist.ts'
 import { createDb, rpc, RpcError } from './pglite.mjs'
 
 const API_PORT = 54321
@@ -23,6 +24,8 @@ const dataDir = join(here, '.data')
 const demo = process.argv.includes('--demo')
 if (demo || process.argv.includes('--reset')) await rm(dataDir, { recursive: true, force: true })
 const db = await createDb({ dataDir })
+// Ask Vestra uses Claude when a key is set, like the real function; otherwise its word reader.
+const claude = process.env.ANTHROPIC_API_KEY ? new (await import('@anthropic-ai/sdk')).default() : null
 await db.exec(`create table if not exists auth.refresh_tokens (token text primary key, user_id uuid not null,
                created_at timestamptz not null default now())`)
 
@@ -148,6 +151,16 @@ async function api(req, res) {
       if (!claims) return send(401, { message: 'Please sign in again.' })
       const n = await rpc(db, { role: 'service_role' }, 'call_numbers', { p_order: body.order_id, p_caller: claims.sub })
       return send(200, { message: `Test backend: no real call. Live, Exotel rings you, then connects you to the number ending ${n.to.slice(-4)}.` })
+    }
+    if (url.pathname === '/functions/v1/stylist') {
+      const claims = verify(req.headers.authorization?.replace(/^Bearer /i, ''))
+      if (!claims) return send(401, { message: 'Please sign in again.' })
+      const as = (fn, args) => rpc(db, { role: 'authenticated', sub: claims.sub }, fn, args)
+      await as('claim_provider_action', { p_action: 'stylist' })
+      let ask
+      try { ask = parseAsk(body) } catch { return send(400, { message: 'Ask in a few words, or send one photo.' }) }
+      const search = (f) => as('browse', browseArgs(typeof body.store_id === 'string' ? body.store_id : null, f))
+      return send(200, await askStylist(ask, { vocab: await as('stylist_vocab', {}), search, client: claude }))
     }
     const m = url.pathname.match(/^\/rest\/v1\/rpc\/([A-Za-z0-9_]+)$/)
     if (m) {

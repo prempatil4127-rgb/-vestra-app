@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:vestra_core/vestra_core.dart';
 
 import '../state.dart';
@@ -1114,4 +1115,32 @@ class RatingPill extends StatelessWidget {
       ),
     );
   }
+}
+
+const _viewedKey = 'recently_viewed';
+
+/// Remembers a product the shopper opened, newest first, on this phone (the last 12).
+Future<void> rememberViewed(String id) async {
+  final prefs = await SharedPreferences.getInstance();
+  final next = [id, ...(prefs.getStringList(_viewedKey) ?? const []).where((x) => x != id)].take(12).toList();
+  await prefs.setStringList(_viewedKey, next);
+}
+
+/// "Continue browsing": the pieces the shopper opened last that are still on sale. Hidden when there are none.
+class RecentlyViewed extends StatelessWidget {
+  const RecentlyViewed({super.key, this.edge = 16});
+  final double edge;
+
+  @override
+  Widget build(BuildContext context) => Live<List<Json>>(
+        load: () async {
+          final ids = (await SharedPreferences.getInstance()).getStringList(_viewedKey) ?? const [];
+          if (ids.isEmpty) return const <Json>[];
+          final cards = asList(await api('browse', {'p_store': app.storeId, 'p_ids': ids, 'p_limit': ids.length}));
+          return cards..sort((a, b) => ids.indexOf(a['id'] as String).compareTo(ids.indexOf(b['id'] as String)));
+        },
+        wrap: (_) => const SizedBox.shrink(),
+        builder: (context, products, _) =>
+            products.isEmpty ? const SizedBox.shrink() : _Rail(title: 'Continue browsing', products: products, edge: edge),
+      );
 }

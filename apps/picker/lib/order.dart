@@ -436,6 +436,25 @@ class _PickingViewState extends State<PickingView> {
                     : '${widget.order['order_no']} · $picked of $total pieces',
                 style: context.text.bodySmall?.copyWith(color: late ? c.danger : c.muted),
               ),
+              if (widget.order['gift'] == true)
+                Container(
+                  margin: const EdgeInsets.only(top: 8),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(color: c.tint, borderRadius: BorderRadius.circular(14)),
+                  child: Row(
+                    children: [
+                      Icon(Icons.card_giftcard_rounded, color: c.accent),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          'Gift: wrap it and add the note card.'
+                          '${widget.order['gift_note'] is String ? ' Write: "${widget.order['gift_note']}"' : ' No note.'}',
+                          style: context.text.titleSmall,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
             ],
           ),
         ),

@@ -150,6 +150,19 @@ Future<Json> loadMe() async {
   return me;
 }
 
+/// Asks Vestra's stylist (the stylist Edge Function): a message, earlier turns and maybe a photo in; a reply, style
+/// ideas made of pieces in stock, and follow-up chips out.
+Future<Json> askStylist(Json body) async {
+  try {
+    return asJson((await _db.functions.invoke('stylist', body: body)).data);
+  } on FunctionException catch (e) {
+    final d = e.details;
+    throw ApiException('STYLIST', d is Map && d['message'] is String ? d['message'] as String : 'The stylist is busy. Try again.');
+  } catch (_) {
+    throw ApiException('NETWORK', 'Can\'t reach Vestra. Check your internet and try again.');
+  }
+}
+
 /// Asks Exotel to ring this person, then connect them to the other side of the order (customer <-> rider).
 /// Neither sees the other's real number. Returns the message to show.
 Future<String> connectCall(String orderId) async {

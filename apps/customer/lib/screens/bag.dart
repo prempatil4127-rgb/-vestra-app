@@ -20,6 +20,8 @@ class _BagScreenState extends State<BagScreen> {
   String _mode = 'rider';
   bool _tryOn = false;
   bool _useWallet = true;
+  bool _gift = false;
+  final _giftNote = TextEditingController();
   // How they paid last time; the existing rules (drone, pay-at-door limit) still override it below.
   String _payment = app.me?['last_payment'] == 'online' ? 'online' : 'pay_at_door';
   final _couponText = TextEditingController();
@@ -41,6 +43,7 @@ class _BagScreenState extends State<BagScreen> {
     app.removeListener(_requote);
     _debounce?.cancel();
     _couponText.dispose();
+    _giftNote.dispose();
     super.dispose();
   }
 
@@ -97,6 +100,8 @@ class _BagScreenState extends State<BagScreen> {
         'p_expected_total': _quote?['total'], // the server refuses if a surge started since this total was shown
         'p_use_wallet': _useWallet && app.walletBalance > 0,
         'p_when_open': whenOpen,
+        'p_gift': _gift,
+        'p_gift_note': _gift ? _giftNote.text.trim() : null,
       }));
       app.me?['last_payment'] = _payment; // preselected next time, as the server will also say
       if ((order['pay_now'] as num? ?? 0) > 0 && mounted) await payOnline(context, order);
@@ -133,7 +138,8 @@ class _BagScreenState extends State<BagScreen> {
           final delivery = q == null ? 0 : (q['delivery_fee'] as num) - surge;
           final lines = {for (final l in asList(q?['lines'])) l['sku_id']: l};
           final fee = !_drone && _tryOn ? tryFee() : 0;
-          final total = ((q?['total'] as num?)?.toInt() ?? 0) + fee;
+          final gift = _gift ? giftFee() : 0;
+          final total = ((q?['total'] as num?)?.toInt() ?? 0) + fee + gift;
           final wallet = _useWallet && app.walletBalance > 0 ? (app.walletBalance < total ? app.walletBalance : total) : 0;
           final feeNow = _payment == 'pay_at_door' && fee > wallet ? fee - wallet : 0;
           return Scaffold(
@@ -209,6 +215,30 @@ class _BagScreenState extends State<BagScreen> {
                   ),
                 ),
               const SizedBox(height: 18),
+              _Section(
+                title: 'Sending it as a gift?',
+                child: Card(
+                  child: Column(children: [
+                    SwitchListTile(
+                      value: _gift,
+                      onChanged: (v) => setState(() => _gift = v),
+                      secondary: Icon(Icons.card_giftcard_rounded, color: context.colors.accent),
+                      title: Text('This is a gift · ${rupees(giftFee())}', style: context.text.titleSmall),
+                      subtitle: Text('We wrap it and add your note.', style: context.text.bodySmall),
+                    ),
+                    if (_gift)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                        child: TextField(
+                          controller: _giftNote,
+                          maxLength: 200,
+                          maxLines: 2,
+                          decoration: const InputDecoration(labelText: 'Note for the card (optional)', hintText: 'Happy birthday, Meera!'),
+                        ),
+                      ),
+                  ]),
+                ),
+              ),
               _Section(title: 'Offers & coupons', child: _couponField(context)),
               if (app.walletBalance > 0)
                 Card(
@@ -244,7 +274,7 @@ class _BagScreenState extends State<BagScreen> {
                   ),
                 ]),
               ),
-              if (q != null) _Bill(quote: q, wallet: wallet, tryFee: fee),
+              if (q != null) _Bill(quote: q, wallet: wallet, tryFee: fee, gift: gift),
               if (_error != null)
                 Padding(
                   padding: const EdgeInsets.only(top: 10),
@@ -519,9 +549,10 @@ class _Option extends StatelessWidget {
 }
 
 class _Bill extends StatelessWidget {
-  const _Bill({required this.quote, this.wallet = 0, this.tryFee = 0});
+  const _Bill({required this.quote, this.wallet = 0, this.tryFee = 0, this.gift = 0});
   final Json quote;
   final num tryFee;
+  final num gift;
 
   /// Paid from the Vestra wallet.
   final num wallet;
@@ -553,14 +584,18 @@ class _Bill extends StatelessWidget {
           ),
         ],
         if (tryFee > 0) row('Try at the door', rupees(tryFee)),
+        if (gift > 0) row('Gift wrap', rupees(gift)),
         if ((q['discount'] as num) > 0) row('Coupon', '−${rupees(q['discount'] as num)}', color: context.colors.ok),
         if (wallet > 0) row('Vestra wallet', '−${rupees(wallet)}', color: context.colors.ok),
         const Divider(height: 18),
-        row('To pay', rupees((q['total'] as num) + tryFee - wallet), strong: true),
+        row('To pay', rupees((q['total'] as num) + tryFee + gift - wallet), strong: true),
       ]),
     );
   }
 }
+
+/// The gift wrap fee in paise, as set in Console > Settings.
+int giftFee() => ((app.settings['gift_wrap_fee'] as num?) ?? 4900).toInt();
 
 /// The try-at-door fee in paise, as set in Console > Settings.
 int tryFee() => ((app.settings['try_at_door_fee'] as num?) ?? 5000).toInt();

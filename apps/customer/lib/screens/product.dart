@@ -39,6 +39,12 @@ class _ProductBody extends StatefulWidget {
 class _ProductBodyState extends State<_ProductBody> {
   late final _sel = SkuSelection(widget.product);
   // Creators' posts with this piece, and a look to complete; empty when that can't load.
+  @override
+  void initState() {
+    super.initState();
+    rememberViewed(widget.product['id'] as String);
+  }
+
   late final Future<Json> _looks = api('product_looks', {'p_product': widget.product['id']})
       .then(asJson)
       .catchError((_) => <String, dynamic>{});

@@ -39,12 +39,12 @@ export async function readText(req: Request, limit = 16384): Promise<string> {
   return new TextDecoder().decode(bytes)
 }
 
-export async function readJson(req: Request): Promise<Record<string, unknown>> {
+export async function readJson(req: Request, limit?: number): Promise<Record<string, unknown>> {
   if (req.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/json') {
     throw new RequestError('JSON required.', 415)
   }
   let value: unknown
-  try { value = JSON.parse(await readText(req)) } catch (e) {
+  try { value = JSON.parse(await readText(req, limit)) } catch (e) {
     if (e instanceof RequestError) throw e
     throw new RequestError('Invalid JSON.', 400)
   }

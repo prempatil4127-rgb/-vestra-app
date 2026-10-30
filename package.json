@@ -9,6 +9,7 @@
     "demo": "node supabase/local/server.mjs --demo"
   },
   "devDependencies": {
+    "@anthropic-ai/sdk": "0.135.0",
     "@electric-sql/pglite": "0.5.8",
     "@electric-sql/pglite-postgis": "0.2.8"
   }
