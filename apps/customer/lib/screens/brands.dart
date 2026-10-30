@@ -41,7 +41,13 @@ class _BrandsScreenState extends State<BrandsScreen> {
                       child: Text(_letter(b), style: context.text.titleMedium?.copyWith(color: context.colors.accent)),
                     ),
                     title: Text(b['name'] as String, style: context.text.titleSmall),
-                    subtitle: Text('${b['pieces']} piece${b['pieces'] == 1 ? '' : 's'}'),
+                    subtitle: Text.rich(TextSpan(children: [
+                      TextSpan(text: '${b['pieces']} piece${b['pieces'] == 1 ? '' : 's'}'),
+                      if ((b['off'] as num? ?? 0) >= 10)
+                        TextSpan(
+                            text: ' · Up to ${b['off']}% off',
+                            style: TextStyle(color: context.colors.accent, fontWeight: FontWeight.w700)),
+                    ])),
                     trailing: const Icon(Icons.chevron_right_rounded),
                     onTap: () => Navigator.push(context,
                         MaterialPageRoute(builder: (_) => BrandScreen(brandId: b['id'] as String, name: b['name'] as String))),
