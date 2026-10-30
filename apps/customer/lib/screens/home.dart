@@ -13,6 +13,7 @@ import 'brand.dart';
 import 'discover.dart';
 import 'brands.dart';
 import 'effects.dart';
+import 'look.dart';
 import 'shop.dart';
 import 'trends.dart';
 
@@ -136,6 +137,8 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                       ]),
                     ),
+                  if (fashion && asList(app.storefront['looks']).isNotEmpty)
+                    SliverToBoxAdapter(child: _LooksRow(looks: asList(app.storefront['looks']))),
                   // Every section's categories live in Explore; a section tab shows its own here.
                   if (_current != null) SliverToBoxAdapter(child: _CategoryGrid(section: _current)),
                   SliverToBoxAdapter(
@@ -832,6 +835,68 @@ class _OccasionCard extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Shop the look: styled photos, each opening the pieces in it.
+class _LooksRow extends StatelessWidget {
+  const _LooksRow({required this.looks});
+  final List<Json> looks;
+
+  @override
+  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const _Heading('Shop the look'),
+        SizedBox(
+          height: 236,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+            itemCount: looks.length,
+            separatorBuilder: (_, _) => const SizedBox(width: 10),
+            itemBuilder: (context, i) {
+              final l = looks[i];
+              final n = (l['product_ids'] as List).length;
+              return Semantics(
+                button: true,
+                label: '${l['title']}. $n pieces',
+                excludeSemantics: true,
+                child: GestureDetector(
+                  onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => LookScreen(look: l))),
+                  child: SizedBox(
+                    width: 168,
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(16),
+                      child: Stack(fit: StackFit.expand, children: [
+                        ProductSwatch(hex: null, image: l['image'] as String?, radius: 0),
+                        // Darkens the bottom so the white words read on any photo.
+                        const DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              stops: [0.45, 1],
+                              colors: [Color(0x00000000), Color(0xB8000000)],
+                            ),
+                          ),
+                        ),
+                        Positioned(
+                          left: 12,
+                          right: 12,
+                          bottom: 12,
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Text(l['title'] as String, maxLines: 2, style: editorial(context, size: 24, color: Colors.white)),
+                            const SizedBox(height: 2),
+                            Text('$n pieces', style: context.text.bodySmall?.copyWith(color: Colors.white.withValues(alpha: 0.88))),
+                          ]),
+                        ),
+                      ]),
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ]);
 }
 
 /// One brand's strip: its name, a sideways row of its pieces, and "See all".

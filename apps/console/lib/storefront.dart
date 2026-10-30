@@ -22,15 +22,16 @@ class OffersPage extends StatelessWidget {
   const OffersPage({super.key});
 
   @override
-  Widget build(BuildContext context) => Live<(List<Json>, List<Json>, List<Json>, List<Json>)>(
+  Widget build(BuildContext context) => Live<(List<Json>, List<Json>, List<Json>, List<Json>, List<Json>)>(
     load: () async => (
       asList(await api('ops_offers')),
       asList(await api('ops_coupons')),
       asList(await api('categories_tree')),
       asList(await api('ops_occasions')),
+      asList(await api('ops_looks')),
     ),
     builder: (context, d, reload) {
-      final (offers, coupons, tree, occasions) = d;
+      final (offers, coupons, tree, occasions, looks) = d;
       Future<void> editOffer([Json? o]) async {
         final saved = await showDialog<bool>(
           context: context,
@@ -41,6 +42,10 @@ class OffersPage extends StatelessWidget {
 
       Future<void> editOccasion([Json? o]) async {
         if (await showDialog<bool>(context: context, builder: (_) => _OccasionDialog(occasion: o)) == true) await reload();
+      }
+
+      Future<void> editLook([Json? l]) async {
+        if (await showDialog<bool>(context: context, builder: (_) => _LookDialog(look: l)) == true) await reload();
       }
 
       Future<void> editCoupon([Json? cp]) async {
@@ -135,6 +140,45 @@ class OffersPage extends StatelessWidget {
                       ),
                     ),
                     DataCell(TextButton(onPressed: () => editOccasion(o), child: const Text('Edit'))),
+                  ],
+                ),
+            ],
+          ),
+          const SizedBox(height: 28),
+          Row(
+            children: [
+              const Expanded(child: SectionLabel('Shop the look')),
+              TextButton.icon(onPressed: editLook, icon: const Icon(Icons.add_rounded), label: const Text('New look')),
+            ],
+          ),
+          Text(
+            'A styled photo with the pieces in it, on the home screen. A look shows while at least two of its pieces are '
+            'live. Without a photo, it uses the first piece\'s.',
+            style: context.text.bodySmall,
+          ),
+          const SizedBox(height: 10),
+          TableCard(
+            empty: 'No looks yet. Home shows none until you add one.',
+            columns: const ['Look', 'Pieces', 'Position', 'Shows', ''],
+            rows: [
+              for (final l in looks)
+                DataRow(
+                  cells: [
+                    DataCell(Text(l['title'] as String)),
+                    DataCell(
+                      SizedBox(
+                        width: 320,
+                        child: Text([for (final p in asList(l['products'])) p['title']].join(', '), overflow: TextOverflow.ellipsis),
+                      ),
+                    ),
+                    monoCell(context, '${l['sort']}'),
+                    DataCell(
+                      Switch(
+                        value: l['is_active'] == true,
+                        onChanged: (on) => save('ops_save_look', {...l, 'is_active': on}),
+                      ),
+                    ),
+                    DataCell(TextButton(onPressed: () => editLook(l), child: const Text('Edit'))),
                   ],
                 ),
             ],
@@ -556,6 +600,135 @@ class _OccasionDialogState extends State<_OccasionDialog> {
         style: FilledButton.styleFrom(minimumSize: const Size(90, 44)),
         onPressed: () async {
           final ok = await attempt(context, () => api('ops_save_occasion', {'p': _value}));
+          if (ok != null && context.mounted) Navigator.pop(context, true);
+        },
+        child: const Text('Save'),
+      ),
+    ],
+  );
+}
+
+class _LookDialog extends StatefulWidget {
+  const _LookDialog({this.look});
+  final Json? look;
+
+  @override
+  State<_LookDialog> createState() => _LookDialogState();
+}
+
+class _LookDialogState extends State<_LookDialog> {
+  late final Json l = widget.look ?? {};
+  late final _title = TextEditingController(text: l['title'] as String?);
+  late final _line = TextEditingController(text: l['line'] as String?);
+  late final _sort = TextEditingController(text: '${l['sort'] ?? 0}');
+  final _find = TextEditingController();
+  late String? _image = l['image'] as String?;
+  late bool _active = l['is_active'] as bool? ?? true;
+  late final List<Json> _pieces = [for (final p in asList(l['products'])) p];
+  List<Json> _found = const [];
+
+  @override
+  void dispose() {
+    for (final c in [_title, _line, _sort, _find]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _search(String q) async {
+    final found = q.trim().length < 2 ? const <Json>[] : asList(await api('search_suggest', {'p_query': q.trim()}));
+    if (mounted) setState(() => _found = [for (final s in found) if (s['kind'] == 'product') s]);
+  }
+
+  Json get _value => {
+    'id': l['id'],
+    'title': _title.text.trim(),
+    'line': _line.text.trim(),
+    'image': _image,
+    'product_ids': [for (final p in _pieces) p['id']],
+    'sort': int.tryParse(_sort.text) ?? 0,
+    'is_active': _active,
+  };
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(widget.look == null ? 'New look' : 'Edit look'),
+    content: SizedBox(
+      width: 560,
+      child: SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TextField(controller: _title, maxLength: 40, decoration: const InputDecoration(labelText: 'Name, e.g. Party, done')),
+            TextField(
+              controller: _line,
+              maxLength: 80,
+              decoration: const InputDecoration(labelText: 'Short line under it, e.g. Sequins, a jacket for later.'),
+            ),
+            const SizedBox(height: 6),
+            ImageField(value: _image, onChanged: (v) => setState(() => _image = v), hint: 'Tall styled photo, about 800 × 1000 (optional)'),
+            const SizedBox(height: 14),
+            const SectionLabel('Pieces, in order (2 to 8)'),
+            const SizedBox(height: 6),
+            for (final (i, p) in _pieces.indexed)
+              ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                leading: Text('${i + 1}'),
+                title: Text(p['title'] as String? ?? p['label'] as String),
+                trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                  IconButton(
+                    tooltip: 'Move up',
+                    onPressed: i == 0 ? null : () => setState(() => _pieces.insert(i - 1, _pieces.removeAt(i))),
+                    icon: const Icon(Icons.arrow_upward_rounded, size: 18),
+                  ),
+                  IconButton(
+                    tooltip: 'Remove',
+                    onPressed: () => setState(() => _pieces.removeAt(i)),
+                    icon: const Icon(Icons.close_rounded, size: 18),
+                  ),
+                ]),
+              ),
+            if (_pieces.length < 8) ...[
+              TextField(
+                controller: _find,
+                onChanged: _search,
+                decoration: const InputDecoration(labelText: 'Add a piece: type its name', prefixIcon: Icon(Icons.search_rounded)),
+              ),
+              for (final s in _found.where((s) => !_pieces.any((p) => p['id'] == s['ref'])))
+                ListTile(
+                  dense: true,
+                  leading: const Icon(Icons.add_rounded),
+                  title: Text(s['label'] as String),
+                  onTap: () => setState(() {
+                    _pieces.add({'id': s['ref'], 'title': s['label']});
+                    _find.clear();
+                    _found = const [];
+                  }),
+                ),
+            ],
+            const SizedBox(height: 12),
+            TextField(
+              controller: _sort,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: 'Position (lower shows first)'),
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              value: _active,
+              onChanged: (v) => setState(() => _active = v),
+              title: const Text('Show on the home screen'),
+            ),
+          ],
+        ),
+      ),
+    ),
+    actions: [
+      TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+      FilledButton(
+        style: FilledButton.styleFrom(minimumSize: const Size(90, 44)),
+        onPressed: () async {
+          final ok = await attempt(context, () => api('ops_save_look', {'p': _value}));
           if (ok != null && context.mounted) Navigator.pop(context, true);
         },
         child: const Text('Save'),
