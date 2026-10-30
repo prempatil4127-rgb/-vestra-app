@@ -62,11 +62,11 @@ const PLAN_SCHEMA = {
             additionalProperties: false,
             required: ['query', 'category', 'colours', 'occasions', 'max_price'],
             properties: {
-              query: { type: ['string', 'null'] },
-              category: { type: ['string', 'null'] },
+              query: { anyOf: [{ type: 'string' }, { type: 'null' }] },
+              category: { anyOf: [{ type: 'string' }, { type: 'null' }] },
               colours: { type: 'array', items: { type: 'string' } },
               occasions: { type: 'array', items: { type: 'string' } },
-              max_price: { type: ['integer', 'null'] },
+              max_price: { anyOf: [{ type: 'integer' }, { type: 'null' }] },
             },
           },
         },
@@ -111,7 +111,8 @@ export async function claudePlan(client: Anthropic, ask: Ask, vocab: Vocab): Pro
     messages: [...history, { role: 'user', content }],
   } as Anthropic.Beta.MessageCreateParamsNonStreaming)
   if (res.stop_reason === 'refusal') return null
-  const text = res.content.find((b) => b.type === 'text')
+  // The last text block: with a fallback, a declining model's partial text can come before the answer.
+  const text = res.content.findLast((b) => b.type === 'text')
   if (!text || text.type !== 'text') return null
   try {
     return JSON.parse(text.text) as Plan

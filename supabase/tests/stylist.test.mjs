@@ -80,3 +80,15 @@ test('everyday words map to occasions: office is work, a wedding is festive', ()
   assert.deepEqual(readWords('something for a wedding', vocab).ideas[0].filters.occasions, ['festive'])
   assert.equal(readWords('linen under 900', vocab).ideas[0].filters.query, 'linen')
 })
+
+test('after a fallback, the answer is the last text, not the declining model\'s partial one', async () => {
+  const plan = { reply: 'Fallback answer.', follow_ups: [], ideas: [
+    { title: 'Satin', line: 'x', filters: { query: 'satin', category: null, colours: [], occasions: [], max_price: null } }] }
+  const client = { beta: { messages: { create: async () => ({ stop_reason: 'end_turn', content: [
+    { type: 'text', text: '{"reply": "half' },
+    { type: 'fallback', from: { model: 'claude-opus-5-5' }, to: { model: 'claude-opus-5' } },
+    { type: 'text', text: JSON.stringify(plan) },
+  ] }) } } }
+  const a = await askStylist({ message: 'satin' }, { vocab, search, client })
+  assert.deepEqual([a.ai, a.reply], [true, 'Fallback answer.'])
+})

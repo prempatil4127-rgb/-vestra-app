@@ -112,6 +112,7 @@ class _NewOrderViewState extends State<NewOrderView> with SingleTickerProviderSt
               StatusPill('${o['pieces']} piece${o['pieces'] == 1 ? '' : 's'}', color: c.ink),
               StatusPill('${items.length} item${items.length == 1 ? '' : 's'}', color: c.ink),
               if (first?['bin_code'] != null) StatusPill('Starts at ${first!['bin_code']}', color: c.accent),
+              if (o['gift'] == true) StatusPill('Gift: wrap it', color: c.accent),
             ],
           ),
           const SizedBox(height: 16),

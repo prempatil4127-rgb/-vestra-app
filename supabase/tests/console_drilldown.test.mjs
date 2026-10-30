@@ -30,8 +30,12 @@ test('setup: one delivered late, one cancelled, one waiting for a rider, one fro
   await act(delivered, 'packed')
   await act(delivered, 'assign', { rider_id: samId })
   await act(delivered, 'dispatch')
-  await sql(`update orders set eta_at = now() - interval '5 minutes', placed_at = now() - interval '40 minutes' where id = $1`, [delivered])
+  await sql(`update orders set eta_at = now() - interval '5 minutes' where id = $1`, [delivered])
   await act(delivered, 'delivered', { paid: 'upi' })
+  // 40 minutes from placed to delivered, by moving the delivery later rather than the order earlier: an order placed
+  // 40 minutes ago is yesterday's between midnight and 00:40 in Pune, and "today" would miss it.
+  await sql(`update deliveries set done_at = done_at + interval '40 minutes' where order_id = $1`, [delivered])
+  await sql(`update orders set delivered_at = delivered_at + interval '40 minutes' where id = $1`, [delivered])
   cancelled = await place()
   await act(cancelled, 'cancel')
   waiting = await place()
