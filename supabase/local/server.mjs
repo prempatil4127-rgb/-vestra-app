@@ -197,6 +197,9 @@ async function storage(req, res, cors, send, [, isPublic, bucket, key], raw) {
   if ((isPrivate || bucket === 'reviews' || bucket === 'creators') && !own) return send(403, { message: 'Upload into your own folder.' })
   const data = filePart(raw, req.headers['content-type'])
   if (!data) return send(400, { message: 'No file' })
+  // The creators bucket's limits in production (migrations 121 and 123): photos or MP4, up to 25 MB.
+  if (bucket === 'creators' && !/\.(jpe?g|png|webp|mp4)$/i.test(key)) return send(415, { message: 'Use a photo or an MP4 video.' })
+  if (bucket === 'creators' && data.length > 25 << 20) return send(413, { message: 'That file is too big. Use one under 25 MB.' })
   await mkdir(dirname(file), { recursive: true })
   await writeFile(file, data)
   return send(200, { Key: `${bucket}/${key}` })

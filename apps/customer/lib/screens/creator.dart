@@ -393,6 +393,7 @@ class CreatorFeedRow extends StatelessWidget {
                                 lookPhoto(l),
                                 if (l['video'] != null)
                                   const Positioned(top: 10, right: 10, child: Icon(Icons.play_circle_fill_rounded, color: Colors.white)),
+                                Positioned(top: 10, left: 10, child: _Views(l['views'] as num? ?? 0)),
                                 const DecoratedBox(
                                   decoration: BoxDecoration(
                                     gradient: LinearGradient(
@@ -553,6 +554,8 @@ class _Profile extends StatelessWidget {
                           const Icon(Icons.favorite_rounded, color: Colors.white, size: 14),
                           const SizedBox(width: 3),
                           Text('${l['likes']}', style: context.text.labelSmall?.copyWith(color: Colors.white)),
+                          const SizedBox(width: 8),
+                          _Views(l['views'] as num? ?? 0),
                         ]),
                       ),
                     ]),
@@ -564,4 +567,21 @@ class _Profile extends StatelessWidget {
         ),
     ]);
   }
+}
+
+/// How many shoppers opened a post, on a photo.
+class _Views extends StatelessWidget {
+  const _Views(this.n);
+  final num n;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        label: '$n views',
+        excludeSemantics: true,
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          const Icon(Icons.visibility_outlined, color: Colors.white, size: 14),
+          const SizedBox(width: 3),
+          Text('$n', style: context.text.labelSmall?.copyWith(color: Colors.white)),
+        ]),
+      );
 }

@@ -115,7 +115,11 @@ Future<String> _upload(String bucket, String folder, Uint8List bytes, String ext
     await _db.storage.from(bucket).uploadBinary(path, bytes, fileOptions: FileOptions(contentType: ext == 'mp4' ? 'video/mp4' : 'image/$ext'));
     return path;
   } on StorageException catch (e) {
-    throw ApiException('UPLOAD', e.statusCode == '413' ? 'That photo is too big. Use one under 5 MB.' : e.message);
+    throw ApiException('UPLOAD', switch (e.statusCode) {
+      '413' when ext == 'mp4' => 'That video is too big. Use one under 25 MB.',
+      '413' => 'That photo is too big. Use one under 5 MB.',
+      _ => e.message,
+    });
   } catch (_) {
     throw ApiException('NETWORK', 'Can\'t reach Vestra. Check your internet and try again.');
   }

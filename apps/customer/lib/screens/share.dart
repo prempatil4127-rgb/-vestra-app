@@ -34,6 +34,23 @@ Future<void> shareCollection(BuildContext context, String name, List<Json> produ
       ),
     );
 
+/// Shares a creator's look as one card with up to four of its pieces.
+Future<void> shareLook(BuildContext context, Json look, List<Json> pieces) {
+  final handle = asJson(look['creator'])['handle'];
+  return _shareCard(
+    context,
+    name: 'vestra-look-${look['id']}.png',
+    text: '"${look['title']}" by @$handle on Vestra: ${pieces.take(4).map((p) => p['title']).join(', ')}. '
+        'Delivered in minutes in Pune, and you can try it at the door.',
+    card: _Card(
+      images: [for (final p in pieces.take(4)) _firstImage(p)],
+      kicker: 'Styled by @$handle',
+      title: look['title'] as String,
+      line: '${pieces.length} piece${pieces.length == 1 ? '' : 's'}',
+    ),
+  );
+}
+
 // browse() cards carry 'image'; product_detail() carries 'images', a list of paths.
 String? _firstImage(Json p) => p['image'] as String? ?? (p['images'] as List?)?.firstOrNull as String?;
 
