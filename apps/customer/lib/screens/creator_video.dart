@@ -10,9 +10,9 @@ import 'shop.dart';
 
 /// Opens a creator's post: video posts in the full-screen player (swipe up for the next video), photo posts on the
 /// look page.
-void openCreatorLook(BuildContext context, List<Json> looks, Json look) {
+Future<void> openCreatorLook(BuildContext context, List<Json> looks, Json look) async {
   final videos = [for (final l in looks) if (l['video'] is String) l];
-  Navigator.push(
+  await Navigator.push(
     context,
     MaterialPageRoute(
       builder: (_) => look['video'] is String
@@ -80,11 +80,12 @@ class _VideoPageState extends State<_VideoPage> {
   int _lit = 0;
   late bool _liked = widget.look['liked'] == true;
   late num _likes = (widget.look['likes'] as num?) ?? 0;
+  late bool _saved = widget.look['saved'] == true;
 
   @override
   void initState() {
     super.initState();
-    api('creator_look_opened', {'p_look': widget.look['id']}).catchError((_) => null); // starts the creator's 7 days
+    lookOpened(widget.look);
     _video.addListener(_tick);
     widget.sound.addListener(_applySound);
     _video.setLooping(true);
@@ -149,6 +150,16 @@ class _VideoPageState extends State<_VideoPage> {
       _liked = asJson(r)['liked'] == true;
       _likes = asJson(r)['likes'] as num;
     });
+  }
+
+  Future<void> _save() async {
+    final r = await attempt(context, () => api('save_look', {'p_look': widget.look['id'], 'p_save': !_saved}));
+    if (r == null || !mounted) return;
+    setState(() => _saved = asJson(r)['saved'] == true);
+    widget.look['saved'] = _saved; // the hub's tile shows it without a reload
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(_saved ? 'Saved. Find it in Creators, Saved.' : 'Removed from Saved.')));
   }
 
   @override
@@ -254,6 +265,7 @@ class _VideoPageState extends State<_VideoPage> {
                       rail(_liked ? Icons.favorite_rounded : Icons.favorite_border_rounded, _liked ? 'Unlike' : 'Like', '$_likes', _like,
                           color: _liked ? context.colors.accent : white),
                       rail(Icons.share_outlined, 'Share', null, () => attempt(context, () => shareLook(context, look, pieces))),
+                      rail(_saved ? Icons.bookmark_rounded : Icons.bookmark_border_rounded, _saved ? 'Remove from Saved' : 'Save', null, _save),
                       rail(Icons.shopping_bag_outlined, 'All ${_ids.length} pieces', '${_ids.length}',
                           () => Navigator.push(context, MaterialPageRoute(builder: (_) => LookScreen(look: look)))),
                     ]),

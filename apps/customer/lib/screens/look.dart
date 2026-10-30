@@ -24,7 +24,7 @@ class LookScreen extends StatelessWidget {
       body: Live<List<Json>>(
         load: () async {
           if (look['creator'] != null) {
-            api('creator_look_opened', {'p_look': look['id']}).catchError((_) => null); // starts the creator's 7 days
+            lookOpened(look);
           }
           final cards = asList(await api('browse', {'p_store': app.storeId, 'p_ids': ids, 'p_limit': ids.length}));
           return cards..sort((a, b) => ids.indexOf(a['id'] as String).compareTo(ids.indexOf(b['id'] as String)));

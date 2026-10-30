@@ -71,3 +71,35 @@ test('a post counts each shopper who opened it once; the player suggests creator
   assert.deepEqual(await shopper('creators_to_follow'), [], 'already follows riya')
   assert.deepEqual(await riya('creators_to_follow'), [], 'never suggests yourself')
 })
+
+test('the hub\'s tabs: following shows followed creators only, saved shows saved posts only', async () => {
+  const kabirId = (await sql(`select user_id from creators where handle = 'kabir.reels'`))[0].user_id
+  await as(kabirId)('creator_save_look', { p: { title: 'Kabir fit', product_ids: pieces } })
+  const viewer = as(await user('919811100505'))
+  assert.deepEqual(await viewer('creator_tab', { p_tab: 'following' }), [])
+  await viewer('creator_follow', { p_creator: kabirId, p_follow: true })
+  assert.deepEqual((await viewer('creator_tab', { p_tab: 'following' })).map((l) => l.title), ['Kabir fit'])
+  const all = await viewer('creator_tab', { p_tab: 'for_you' })
+  assert.equal(all[0].title, 'Kabir fit', 'followed first')
+  assert.ok(all.length >= 3)
+  const ready = all.find((l) => l.title === 'Get ready')
+  assert.equal(ready.saved, false)
+  assert.deepEqual(await viewer('save_look', { p_look: ready.id, p_save: true }), { saved: true })
+  const saved = await viewer('creator_tab', { p_tab: 'saved' })
+  assert.deepEqual([saved.map((l) => l.title), saved[0].saved], [['Get ready'], true])
+  await viewer('save_look', { p_look: ready.id, p_save: false })
+  assert.deepEqual(await viewer('creator_tab', { p_tab: 'saved' }), [])
+  await fails(viewer('save_look', { p_look: '00000000-0000-0000-0000-000000000000', p_save: true }), 'NOT_FOUND')
+})
+
+test('views count each phone once, even with two accounts on it', async () => {
+  const look = (await shopper('creator_feed')).find((l) => l.title === 'Kabir fit')
+  const one = as(await user('919811100506'))
+  const two = as(await user('919811100507'))
+  await one('creator_look_opened', { p_look: look.id, p_device: 'phone-aaaa-1111' })
+  await two('creator_look_opened', { p_look: look.id, p_device: 'phone-aaaa-1111' })
+  assert.equal((await one('creator_feed')).find((l) => l.title === 'Kabir fit').views, 1)
+  await shopper('creator_look_opened', { p_look: look.id, p_device: 'phone-bbbb-2222' })
+  await shopper('creator_look_opened', { p_look: look.id, p_device: 'bad id!' }) // ignored: keeps the good one
+  assert.equal((await one('creator_feed')).find((l) => l.title === 'Kabir fit').views, 2)
+})

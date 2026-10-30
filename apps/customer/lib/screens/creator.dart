@@ -1,8 +1,27 @@
+import 'dart:math';
+
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:vestra_core/vestra_core.dart';
 
 import '../state.dart';
 import 'creator_video.dart';
+
+/// Records that the shopper opened a creator's post: it starts the creator's 7 days for commission, and counts a view
+/// once per phone (a random id kept on the phone, so two accounts on one phone count once).
+void lookOpened(Json look) => _phoneId()
+    .then((phone) => api('creator_look_opened', {'p_look': look['id'], 'p_device': phone}))
+    .catchError((_) => null);
+
+Future<String> _phoneId() async {
+  final prefs = await SharedPreferences.getInstance();
+  final kept = prefs.getString('phone_id');
+  if (kept != null) return kept;
+  final r = Random.secure();
+  final id = [for (var i = 0; i < 16; i++) r.nextInt(256).toRadixString(16).padLeft(2, '0')].join();
+  await prefs.setString('phone_id', id);
+  return id;
+}
 
 /// A creator's post photo, from the public creators bucket.
 String creatorPhotoUrl(String path) => '$supabaseUrl/storage/v1/object/public/creators/$path';

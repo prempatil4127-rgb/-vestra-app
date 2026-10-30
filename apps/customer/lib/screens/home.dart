@@ -1,3 +1,4 @@
+import 'creator_hub.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -32,8 +33,12 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
+/// The top row's Creators tab: not a shop section, so Home shows the creators hub instead of products.
+const _creatorsTab = '@creators';
+
 class _HomeScreenState extends State<HomeScreen> {
   String? _section; // null = All
+  bool _pillCompact = false; // the floating Creators pill folds while the page scrolls down
   Json? _picked; // the occasion card picked, from Console
   String? get _occasion => _picked?['tag'] as String?;
   int _version = 0;
@@ -76,116 +81,129 @@ class _HomeScreenState extends State<HomeScreen> {
           final fashion = _section == null || _section == 'women' || _section == 'men';
           final occasions = _occasionsYoursFirst();
           return Scaffold(
-            body: RefreshIndicator(
-              onRefresh: _refresh,
-              edgeOffset: MediaQuery.paddingOf(context).top + _barH,
-              child: CustomScrollView(slivers: [
-                SliverAppBar(
-                  pinned: true,
-                  automaticallyImplyLeading: false,
-                  toolbarHeight: 0,
-                  expandedHeight: _headerH + _barH,
-                  backgroundColor: c.bg,
-                  surfaceTintColor: Colors.transparent,
-                  flexibleSpace: _HeaderSpace(child: _Header(drone: _section == null)),
-                  bottom: PreferredSize(
-                    preferredSize: const Size.fromHeight(_barH),
-                    child: Column(children: [
-                      _SearchField(onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SearchScreen()))),
-                      _SectionTabs(
-                        selected: _section,
-                        onSelected: (s) => setState(() {
-                          _section = s;
-                          _picked = null;
-                        }),
-                      ),
-                    ]),
-                  ),
-                ),
-                if (!app.serviceable)
-                  SliverFillRemaining(
-                    hasScrollBody: false,
-                    child: MessagePanel(
-                      icon: Icons.location_off_rounded,
-                      title: 'We\'re not in this area yet',
-                      body: 'Vestra delivers in Baner, Balewadi, Hinjewadi and Wakad for now. Pick another address.',
-                      action: 'Change address',
-                      onAction: () => showAddressSheet(context),
-                    ),
-                  )
-                else ...[
-                  const SliverToBoxAdapter(child: _SurgeBanner()),
-                  const SliverToBoxAdapter(child: _ActiveOrder()),
-                  // One edit leads the page; the rest of the offers wait in the carousel behind it.
-                  if (offers.isNotEmpty)
-                    SliverToBoxAdapter(child: _OfferCarousel(key: ValueKey(_section), offers: offers, onTap: _openOffer)),
-                  if (fashion && occasions.isNotEmpty)
-                    SliverToBoxAdapter(
-                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        const _Heading('What are you dressing for?'),
-                        SizedBox(
-                          height: 168,
-                          child: ListView.separated(
-                            scrollDirection: Axis.horizontal,
-                            padding: const EdgeInsets.fromLTRB(14, 0, 14, 4),
-                            itemCount: occasions.length,
-                            separatorBuilder: (_, _) => const SizedBox(width: 6),
-                            itemBuilder: (context, i) => _OccasionCard(
-                              occasion: occasions[i],
-                              selected: _picked?['id'] == occasions[i]['id'],
-                              onTap: () => setState(() => _picked = _picked?['id'] == occasions[i]['id'] ? null : occasions[i]),
-                            ),
-                          ),
+            floatingActionButton: _section == _creatorsTab ? null : CreatorsPill(key: ValueKey(_version), compact: _pillCompact),
+            body: NotificationListener<ScrollUpdateNotification>(
+              onNotification: (n) {
+                final d = n.scrollDelta ?? 0;
+                if (n.depth == 0 && n.metrics.axis == Axis.vertical && d.abs() > 4) {
+                  final compact = d > 0 && n.metrics.pixels > 0;
+                  if (compact != _pillCompact) setState(() => _pillCompact = compact);
+                }
+                return false;
+              },
+              child: RefreshIndicator(
+                onRefresh: _refresh,
+                edgeOffset: MediaQuery.paddingOf(context).top + _barH,
+                child: CustomScrollView(slivers: [
+                  SliverAppBar(
+                    pinned: true,
+                    automaticallyImplyLeading: false,
+                    toolbarHeight: 0,
+                    expandedHeight: _headerH + _barH,
+                    backgroundColor: c.bg,
+                    surfaceTintColor: Colors.transparent,
+                    flexibleSpace: _HeaderSpace(child: _Header(drone: _section == null)),
+                    bottom: PreferredSize(
+                      preferredSize: const Size.fromHeight(_barH),
+                      child: Column(children: [
+                        _SearchField(onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SearchScreen()))),
+                        _SectionTabs(
+                          selected: _section,
+                          onSelected: (s) => setState(() {
+                            _section = s;
+                            _picked = null;
+                          }),
                         ),
                       ]),
                     ),
-                  if (fashion && asList(app.storefront['looks']).isNotEmpty)
-                    SliverToBoxAdapter(child: _LooksRow(looks: asList(app.storefront['looks']))),
-                  // Every section's categories live in Explore; a section tab shows its own here.
-                  if (_current != null) SliverToBoxAdapter(child: _CategoryGrid(section: _current)),
-                  SliverToBoxAdapter(
-                    child: _Heading(
-                      _picked != null
-                          ? _picked!['title'] as String
-                          : _current == null
-                              ? 'Trending near you'
-                              : 'All in ${_current!['name']}',
-                      action: _section == null ? 'See all' : null,
-                      onAction: () => Navigator.push(
-                          context, MaterialPageRoute(builder: (_) => TrendsScreen(occasion: _occasion))),
-                    ),
                   ),
-                  Live<List<Json>>(
-                    key: ValueKey('${app.storeId}|$_section|$_occasion|$_version'),
-                    load: _load,
-                    wrap: (w) => SliverToBoxAdapter(child: SizedBox(height: 320, child: w)),
-                    placeholder: const SkeletonGrid(padding: EdgeInsets.fromLTRB(16, 0, 16, 24)),
-                    builder: (context, products, _) {
-                      if (products.isEmpty) {
-                        return const SliverToBoxAdapter(
-                          child: MessagePanel(icon: Icons.checkroom_rounded, title: 'Nothing for this yet',
-                              body: 'We\'re still stocking up here. Try another occasion or section.'),
-                        );
-                      }
-                      // The offers sit after the first two rows of products, so shopping starts first.
-                      final split = math.min(4, products.length);
-                      Widget grid(List<Json> list, double bottom) => SliverPadding(
-                            padding: EdgeInsets.fromLTRB(16, 0, 16, bottom),
-                            sliver: SliverGrid.builder(
-                              gridDelegate: productGridDelegate,
-                              itemCount: list.length,
-                              itemBuilder: (context, i) => ProductCard(product: list[i]),
+                  if (!app.serviceable)
+                    SliverFillRemaining(
+                      hasScrollBody: false,
+                      child: MessagePanel(
+                        icon: Icons.location_off_rounded,
+                        title: 'We\'re not in this area yet',
+                        body: 'Vestra delivers in Baner, Balewadi, Hinjewadi and Wakad for now. Pick another address.',
+                        action: 'Change address',
+                        onAction: () => showAddressSheet(context),
+                      ),
+                    )
+                  else if (_section == _creatorsTab)
+                    CreatorsHub(key: ValueKey(_version))
+                  else ...[
+                    const SliverToBoxAdapter(child: _SurgeBanner()),
+                    const SliverToBoxAdapter(child: _ActiveOrder()),
+                    // One edit leads the page; the rest of the offers wait in the carousel behind it.
+                    if (offers.isNotEmpty)
+                      SliverToBoxAdapter(child: _OfferCarousel(key: ValueKey(_section), offers: offers, onTap: _openOffer)),
+                    if (fashion && occasions.isNotEmpty)
+                      SliverToBoxAdapter(
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          const _Heading('What are you dressing for?'),
+                          SizedBox(
+                            height: 168,
+                            child: ListView.separated(
+                              scrollDirection: Axis.horizontal,
+                              padding: const EdgeInsets.fromLTRB(14, 0, 14, 4),
+                              itemCount: occasions.length,
+                              separatorBuilder: (_, _) => const SizedBox(width: 6),
+                              itemBuilder: (context, i) => _OccasionCard(
+                                occasion: occasions[i],
+                                selected: _picked?['id'] == occasions[i]['id'],
+                                onTap: () => setState(() => _picked = _picked?['id'] == occasions[i]['id'] ? null : occasions[i]),
+                              ),
                             ),
+                          ),
+                        ]),
+                      ),
+                    if (fashion && asList(app.storefront['looks']).isNotEmpty)
+                      SliverToBoxAdapter(child: _LooksRow(looks: asList(app.storefront['looks']))),
+                    // Every section's categories live in Explore; a section tab shows its own here.
+                    if (_current != null) SliverToBoxAdapter(child: _CategoryGrid(section: _current)),
+                    SliverToBoxAdapter(
+                      child: _Heading(
+                        _picked != null
+                            ? _picked!['title'] as String
+                            : _current == null
+                                ? 'Trending near you'
+                                : 'All in ${_current!['name']}',
+                        action: _section == null ? 'See all' : null,
+                        onAction: () => Navigator.push(
+                            context, MaterialPageRoute(builder: (_) => TrendsScreen(occasion: _occasion))),
+                      ),
+                    ),
+                    Live<List<Json>>(
+                      key: ValueKey('${app.storeId}|$_section|$_occasion|$_version'),
+                      load: _load,
+                      wrap: (w) => SliverToBoxAdapter(child: SizedBox(height: 320, child: w)),
+                      placeholder: const SkeletonGrid(padding: EdgeInsets.fromLTRB(16, 0, 16, 24)),
+                      builder: (context, products, _) {
+                        if (products.isEmpty) {
+                          return const SliverToBoxAdapter(
+                            child: MessagePanel(icon: Icons.checkroom_rounded, title: 'Nothing for this yet',
+                                body: 'We\'re still stocking up here. Try another occasion or section.'),
                           );
-                      return SliverMainAxisGroup(slivers: [
-                        grid(products.sublist(0, split), 12),
-                        if (_section == null && app.coupons.isNotEmpty) const SliverToBoxAdapter(child: _CouponStrip()),
-                        grid(products.sublist(split), 24),
-                      ]);
-                    },
-                  ),
-                ],
-              ]),
+                        }
+                        // The offers sit after the first two rows of products, so shopping starts first.
+                        final split = math.min(4, products.length);
+                        Widget grid(List<Json> list, double bottom) => SliverPadding(
+                              padding: EdgeInsets.fromLTRB(16, 0, 16, bottom),
+                              sliver: SliverGrid.builder(
+                                gridDelegate: productGridDelegate,
+                                itemCount: list.length,
+                                itemBuilder: (context, i) => ProductCard(product: list[i]),
+                              ),
+                            );
+                        return SliverMainAxisGroup(slivers: [
+                          grid(products.sublist(0, split), 12),
+                          if (_section == null && app.coupons.isNotEmpty) const SliverToBoxAdapter(child: _CouponStrip()),
+                          grid(products.sublist(split), 88), // clears the floating Creators pill
+                        ]);
+                      },
+                    ),
+                  ],
+                ]),
+              ),
             ),
           );
         },
@@ -366,7 +384,7 @@ class _SearchFieldState extends State<_SearchField> {
   }
 }
 
-/// All / Women / Men / Beauty / Home decor, from the category tree (ops can add sections in the console).
+/// All, Creators, then Women / Men / Beauty / Home decor from the category tree (ops can add sections in the console).
 class _SectionTabs extends StatelessWidget {
   const _SectionTabs({required this.selected, required this.onSelected});
   final String? selected;
@@ -375,14 +393,23 @@ class _SectionTabs extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tabs = <(String?, String)>[(null, 'All'), for (final s in app.sections) (s['slug'] as String, s['name'] as String)];
+    Widget tab((String?, String) t) =>
+        _Tab(icon: sectionIcon(t.$1), label: t.$2, selected: t.$1 == selected, onTap: () => onSelected(t.$1));
     return SizedBox(
       height: 64,
       child: ListView(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 8),
         children: [
-          for (final (slug, name) in tabs)
-            _Tab(icon: sectionIcon(slug), label: name, selected: slug == selected, onTap: () => onSelected(slug)),
+          tab(tabs.first),
+          // Second, so it's on screen without scrolling the row.
+          _Tab(
+            icon: Icons.play_circle_outline_rounded,
+            label: 'Creators',
+            selected: selected == _creatorsTab,
+            onTap: () => onSelected(_creatorsTab),
+          ),
+          for (final t in tabs.skip(1)) tab(t),
         ],
       ),
     );
