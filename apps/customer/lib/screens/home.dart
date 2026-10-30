@@ -8,6 +8,7 @@ import 'package:vestra_core/vestra_core.dart';
 import '../state.dart';
 import 'address.dart';
 import 'bag.dart';
+import 'creator.dart';
 import 'order.dart';
 import 'product.dart';
 import 'brand.dart';
@@ -1183,6 +1184,7 @@ class ExploreScreen extends StatelessWidget {
           builder: (context, _) => ListView(padding: const EdgeInsets.only(bottom: 24), children: [
             _SearchField(onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SearchScreen()))),
             const _DiscoverBanner(),
+            const CreatorFeedRow(),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
               child: Material(

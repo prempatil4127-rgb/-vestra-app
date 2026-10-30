@@ -113,9 +113,9 @@ async function api(req, res) {
   const chunks = []
   for await (const chunk of req) chunks.push(chunk)
   const raw = Buffer.concat(chunks)
-  const photo = url.pathname.match(/^\/storage\/v1\/object\/(public\/)?(product-images|reviews|tryon|kyc|complaints|damage)\/([\w.\/-]+)$/)
+  const photo = url.pathname.match(/^\/storage\/v1\/object\/(public\/)?(product-images|reviews|creators|tryon|kyc|complaints|damage)\/([\w.\/-]+)$/)
   // Deleting files: DELETE /storage/v1/object/<bucket> with {prefixes: [paths]}, own folder only (or the service key).
-  const removing = req.method === 'DELETE' && url.pathname.match(/^\/storage\/v1\/object\/(reviews|tryon|kyc|complaints)$/)
+  const removing = req.method === 'DELETE' && url.pathname.match(/^\/storage\/v1\/object\/(reviews|creators|tryon|kyc|complaints)$/)
   if (removing) {
     const claims = verify(req.headers.authorization?.replace(/^Bearer /i, ''))
     if (!claims) return send(401, { message: 'Please sign in again.' })
@@ -178,7 +178,7 @@ async function storage(req, res, cors, send, [, isPublic, bucket, key], raw) {
   const root = join(dataDir, 'storage', bucket)
   const file = join(root, normalize(key))
   if (!file.startsWith(root + sep)) return send(400, { message: 'Bad path' })
-  const isPrivate = bucket !== 'product-images' && bucket !== 'reviews'
+  const isPrivate = bucket !== 'product-images' && bucket !== 'reviews' && bucket !== 'creators'
   const serve = async () => {
     const data = await readFile(file).catch(() => null)
     if (!data) return send(404, { message: 'Object not found' })
@@ -194,7 +194,7 @@ async function storage(req, res, cors, send, [, isPublic, bucket, key], raw) {
       bucket === 'damage' ? 'can_see_damage_photo' : 'is_ops', bucket === 'damage' ? { p_path: key } : {})
     return !isPrivate || own || ops ? serve() : send(403, { message: 'Not allowed' })
   }
-  if ((isPrivate || bucket === 'reviews') && !own) return send(403, { message: 'Upload into your own folder.' })
+  if ((isPrivate || bucket === 'reviews' || bucket === 'creators') && !own) return send(403, { message: 'Upload into your own folder.' })
   const data = filePart(raw, req.headers['content-type'])
   if (!data) return send(400, { message: 'No file' })
   await mkdir(dirname(file), { recursive: true })

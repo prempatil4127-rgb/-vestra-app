@@ -4,6 +4,7 @@ import 'package:vestra_core/vestra_core.dart';
 
 import '../state.dart';
 import 'address.dart';
+import 'creator.dart';
 import 'poll.dart';
 import 'order.dart';
 import 'orders.dart';
@@ -36,6 +37,7 @@ class AccountScreen extends StatelessWidget {
                   ),
                   _Link(icon: Icons.receipt_long_outlined, label: 'Your orders', page: const OrdersScreen()),
                   _Link(icon: Icons.people_alt_outlined, label: 'Invite friends', page: const ReferScreen()),
+                  _Link(icon: Icons.auto_awesome_outlined, label: 'Become a Vestra influencer', page: const CreatorScreen()),
                   _Link(icon: Icons.how_to_vote_outlined, label: "Vote on a friend's picks", onTap: () => openPollByCode(context)),
                   _Link(icon: Icons.report_problem_outlined, label: 'Complaints & help', page: const HelpScreen()),
                   _Link(icon: Icons.currency_rupee_rounded, label: 'Refunds', page: const RefundsScreen()),

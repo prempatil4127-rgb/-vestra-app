@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:vestra_core/vestra_core.dart';
 
 import '../state.dart';
+import 'creator.dart';
 import 'effects.dart';
 import 'shop.dart';
 
@@ -29,13 +30,17 @@ class LookScreen extends StatelessWidget {
           SliverToBoxAdapter(
             child: SizedBox(
               height: math.min(screen.width * 1.25, screen.height * 0.55),
-              child: ProductSwatch(hex: null, image: look['image'] as String?, radius: 0),
+              child: lookPhoto(look),
             ),
           ),
           SliverToBoxAdapter(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                if (look['creator'] case final Json creator) ...[
+                  Text('by @${creator['handle']}', style: context.text.titleSmall?.copyWith(color: context.colors.accent)),
+                  const SizedBox(height: 6),
+                ],
                 if (look['line'] case final String line) ...[
                   Text(line, style: editorial(context, size: 24)),
                   const SizedBox(height: 6),

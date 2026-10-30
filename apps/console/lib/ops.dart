@@ -7,6 +7,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:vestra_core/vestra_core.dart';
 
 import 'coverage.dart';
+import 'creators.dart';
 import 'express.dart';
 import 'floor_team.dart';
 import 'riders.dart';
@@ -60,6 +61,7 @@ List<ConsolePage> opsPages({required bool admin}) => [
   // Offers and money
   ConsolePage('Offers & coupons', Icons.local_offer_outlined, (_) => const OffersPage(), group: 'Sales & money'),
   ConsolePage('Payouts', Icons.account_balance_outlined, (_) => const _Payouts(), group: 'Sales & money'),
+  ConsolePage('Influencers', Icons.auto_awesome_outlined, (_) => const CreatorsPage(), group: 'Sales & money'),
   // Running the console
   ConsolePage('Settings', Icons.tune_rounded, (_) => const _Settings(), group: 'Admin'),
   ConsolePage('Account deletions', Icons.person_off_outlined, (_) => const _Deletions(), group: 'Admin'),
