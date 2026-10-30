@@ -300,3 +300,16 @@ from (values ('Satin Slip Dress', 'women-dresses-midi'), ('Tiered Midi Dress', '
              ('Ceramic Planter', 'home-plants'), ('Macramé Wall Hanging', 'home-wall-art')) as m(title, slug)
 join categories c on c.slug = m.slug
 where p.title = m.title;
+
+-- Shop the look: three demo looks from the demo catalog.
+insert into public.looks (title, line, product_ids, sort)
+select v.title, v.line, ids, v.sort
+from (values
+  ('Party, done', 'Sequins, a jacket for later, a little glitter.',
+   array['Sequin Party Top', 'Cropped Denim Jacket', 'Glitter Eyeshadow Stick', 'Matte Lip Tint'], 0),
+  ('Office, easy', 'Cool cotton for long days.', array['Chikankari Cotton Kurti', 'Wide-leg Linen Trousers', 'Smudge-proof Kajal'], 10),
+  ('Weekend brunch', 'A loose shirt and good chinos.', array['Boxy Resort Shirt', 'Stretch Chinos'], 20)
+) v(title, line, names, sort)
+cross join lateral (select array_agg(p.id order by array_position(v.names, p.title)) as ids
+                    from products p where p.title = any (v.names)) found
+where cardinality(ids) >= 2;
