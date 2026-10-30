@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:vestra_core/vestra_core.dart';
 
 import '../state.dart';
@@ -881,6 +882,29 @@ class _SearchScreenState extends State<SearchScreen> {
   String? _shown;
   var _filter = const ListFilter();
 
+  /// The shopper's last searches on this phone, newest first.
+  static const _recentKey = 'recent_searches';
+  List<String> _recent = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    SharedPreferences.getInstance().then((p) {
+      if (mounted) setState(() => _recent = p.getStringList(_recentKey) ?? const []);
+    });
+  }
+
+  Future<void> _remember(String term) async {
+    final next = [term, ..._recent.where((t) => t.toLowerCase() != term.toLowerCase())].take(8).toList();
+    setState(() => _recent = next);
+    await (await SharedPreferences.getInstance()).setStringList(_recentKey, next);
+  }
+
+  Future<void> _forget() async {
+    setState(() => _recent = const []);
+    await (await SharedPreferences.getInstance()).remove(_recentKey);
+  }
+
   @override
   void dispose() {
     _debounce?.cancel();
@@ -902,6 +926,7 @@ class _SearchScreenState extends State<SearchScreen> {
       _term = t;
       _shown = t.isEmpty ? null : t;
     });
+    if (t.isNotEmpty) _remember(t);
   }
 
   void _open(Json s) => switch (s['kind']) {
@@ -966,6 +991,18 @@ class _SearchScreenState extends State<SearchScreen> {
         ),
         body: _query.text.trim().isEmpty
             ? ListView(padding: const EdgeInsets.all(16), children: [
+                if (_recent.isNotEmpty) ...[
+                  Row(children: [
+                    const SectionLabel('Recent'),
+                    const Spacer(),
+                    TextButton(onPressed: _forget, child: const Text('Clear')),
+                  ]),
+                  Wrap(spacing: 8, runSpacing: 8, children: [
+                    for (final t in _recent)
+                      ActionChip(avatar: const Icon(Icons.history_rounded, size: 16), label: Text(t), onPressed: () => _use(t)),
+                  ]),
+                  const SizedBox(height: 20),
+                ],
                 const SectionLabel('Popular in Pune'),
                 const SizedBox(height: 10),
                 Wrap(spacing: 8, runSpacing: 8, children: [

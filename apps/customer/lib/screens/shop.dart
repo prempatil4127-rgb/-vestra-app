@@ -867,13 +867,16 @@ class BagBar extends StatelessWidget {
 
 /// Sort and filters for a product list, sent to browse().
 class ListFilter {
-  const ListFilter({this.sort, this.price, this.sizes = const {}, this.brands = const {}});
+  const ListFilter(
+      {this.sort, this.price, this.sizes = const {}, this.brands = const {}, this.colours = const {}, this.occasions = const {}});
   final String? sort;
 
   /// One of [prices]' keys.
   final String? price;
   final Set<String> sizes;
   final Set<String> brands;
+  final Set<String> colours;
+  final Set<String> occasions;
 
   static const sorts = {null: 'Best match', 'price_low': 'Price: low to high', 'price_high': 'Price: high to low',
       'new': 'Newest first', 'discount': 'Biggest discount'};
@@ -881,17 +884,19 @@ class ListFilter {
       '1000': ('₹1,000 – ₹2,000', 100000, 200000), '2000': ('Above ₹2,000', 200000, null)};
   static const sizeOptions = ['XS', 'S', 'M', 'L', 'XL', 'XXL', 'Free'];
 
-  int get count => (price == null ? 0 : 1) + sizes.length + brands.length;
+  int get count => (price == null ? 0 : 1) + sizes.length + brands.length + colours.length + occasions.length;
   Json get args => {
         'p_sort': sort,
         'p_min_price': prices[price]?.$2,
         'p_max_price': prices[price]?.$3,
         if (sizes.isNotEmpty) 'p_sizes': [...sizes],
         if (brands.isNotEmpty) 'p_brands': [...brands],
+        if (colours.isNotEmpty) 'p_colours': [...colours],
+        if (occasions.isNotEmpty) 'p_occasions': [...occasions],
       };
 
   /// Changes when anything changes, to key the list so it reloads.
-  String get key => '$sort|$price|${sizes.join(',')}|${brands.join(',')}';
+  String get key => '$sort|$price|${sizes.join(',')}|${brands.join(',')}|${colours.join(',')}|${occasions.join(',')}';
 }
 
 /// "Sort" and "Filters" chips over a product list.
@@ -952,7 +957,13 @@ class FilterBar extends StatelessWidget {
       ),
     );
     if (picked != null) {
-      onChanged(ListFilter(sort: picked.$1, price: filter.price, sizes: filter.sizes, brands: filter.brands));
+      onChanged(ListFilter(
+          sort: picked.$1,
+          price: filter.price,
+          sizes: filter.sizes,
+          brands: filter.brands,
+          colours: filter.colours,
+          occasions: filter.occasions));
     }
   }
 }
@@ -969,6 +980,9 @@ class _FilterSheetState extends State<_FilterSheet> {
   late String? _price = widget.initial.price;
   late final _sizes = {...widget.initial.sizes};
   late final _brands = {...widget.initial.brands};
+  late final _colours = {...widget.initial.colours};
+  late final _occasions = {...widget.initial.occasions};
+  final _facets = api('shop_facets').then(asJson);
 
   @override
   Widget build(BuildContext context) => SafeArea(
@@ -1010,10 +1024,61 @@ class _FilterSheetState extends State<_FilterSheet> {
                 ),
             ]),
           ),
+          // Colours and occasions on sale right now, so every choice finds something.
+          FutureBuilder(
+            future: _facets,
+            builder: (context, snap) {
+              final colours = asList(snap.data?['colours']);
+              final occasions = [for (final o in (snap.data?['occasions'] as List? ?? const [])) o as String];
+              return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                if (colours.isNotEmpty) ...[
+                  const SizedBox(height: 18),
+                  const SectionLabel('Colour'),
+                  const SizedBox(height: 8),
+                  Wrap(spacing: 8, runSpacing: 8, children: [
+                    for (final c in colours)
+                      FilterChip(
+                        avatar: CircleAvatar(
+                          radius: 8,
+                          backgroundColor: hexColor(c['hex'] as String?),
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: context.colors.line)),
+                            child: const SizedBox.expand(),
+                          ),
+                        ),
+                        label: Text(c['name'] as String),
+                        selected: _colours.contains(c['name']),
+                        onSelected: (on) => setState(() => on ? _colours.add(c['name'] as String) : _colours.remove(c['name'])),
+                      ),
+                  ]),
+                ],
+                if (occasions.isNotEmpty) ...[
+                  const SizedBox(height: 18),
+                  const SectionLabel('Occasion'),
+                  const SizedBox(height: 8),
+                  Wrap(spacing: 8, runSpacing: 8, children: [
+                    for (final o in occasions)
+                      FilterChip(
+                        label: Text(humanize(o)),
+                        selected: _occasions.contains(o),
+                        onSelected: (on) => setState(() => on ? _occasions.add(o) : _occasions.remove(o)),
+                      ),
+                  ]),
+                ],
+              ]);
+            },
+          ),
           const SizedBox(height: 24),
           FilledButton(
             onPressed: () => Navigator.pop(
-                context, ListFilter(sort: widget.initial.sort, price: _price, sizes: _sizes, brands: _brands)),
+                context,
+                ListFilter(
+                    sort: widget.initial.sort,
+                    price: _price,
+                    sizes: _sizes,
+                    brands: _brands,
+                    colours: _colours,
+                    occasions: _occasions)),
             child: const Text('Show results'),
           ),
         ]),
