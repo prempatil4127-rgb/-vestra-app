@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:vestra_core/vestra_core.dart';
 
 import '../state.dart';
-import 'look.dart';
+import 'creator_video.dart';
 
 /// A creator's post photo, from the public creators bucket.
 String creatorPhotoUrl(String path) => '$supabaseUrl/storage/v1/object/public/creators/$path';
@@ -215,11 +215,15 @@ class _PostEditorState extends State<_PostEditor> {
   late String? _photo = l['image'] as String?;
   late String? _video = l['video'] as String?;
   late final List<Json> _pieces = [for (final p in asList(l['products'])) p];
+  late final List<TextEditingController> _times = [
+    for (final (i, _) in _pieces.indexed)
+      TextEditingController(text: switch (l['piece_times']) { final List t when i < t.length => '${t[i]}', _ => '' }),
+  ];
   List<Json> _found = const [];
 
   @override
   void dispose() {
-    for (final c in [_title, _line, _find]) {
+    for (final c in [_title, _line, _find, ..._times]) {
       c.dispose();
     }
     super.dispose();
@@ -283,12 +287,29 @@ class _PostEditorState extends State<_PostEditor> {
               contentPadding: EdgeInsets.zero,
               leading: Text('${i + 1}'),
               title: Text(p['title'] as String),
-              trailing: IconButton(
-                tooltip: 'Remove',
-                icon: const Icon(Icons.close_rounded),
-                onPressed: () => setState(() => _pieces.removeAt(i)),
-              ),
+              trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                if (_video != null)
+                  SizedBox(
+                    width: 76,
+                    child: TextField(
+                      controller: _times[i],
+                      keyboardType: TextInputType.number,
+                      decoration: InputDecoration(labelText: 'At sec', hintText: '${i * 5}', isDense: true),
+                    ),
+                  ),
+                IconButton(
+                  tooltip: 'Remove',
+                  icon: const Icon(Icons.close_rounded),
+                  onPressed: () => setState(() {
+                    _pieces.removeAt(i);
+                    _times.removeAt(i).dispose();
+                  }),
+                ),
+              ]),
             ),
+          if (_video != null && _pieces.isNotEmpty)
+            Text('Each piece pops up on your video at its second. Leave them all empty to spread them out evenly.',
+                style: context.text.bodySmall),
           if (_pieces.length < 8) ...[
             TextField(
               controller: _find,
@@ -302,6 +323,7 @@ class _PostEditorState extends State<_PostEditor> {
                 title: Text(s['label'] as String),
                 onTap: () => setState(() {
                   _pieces.add({'id': s['ref'], 'title': s['label']});
+                  _times.add(TextEditingController());
                   _find.clear();
                   _found = const [];
                 }),
@@ -310,6 +332,10 @@ class _PostEditorState extends State<_PostEditor> {
           const SizedBox(height: 16),
           BusyButton(
             onPressed: () async {
+              final times = [for (final t in _times) int.tryParse(t.text.trim())];
+              if (_video != null && times.any((t) => t != null) && times.any((t) => t == null)) {
+                throw ApiException('BAD_VALUE', 'Give every piece its second, or leave them all empty.');
+              }
               await api('creator_save_look', {
                 'p': {
                   'id': l['id'],
@@ -317,6 +343,7 @@ class _PostEditorState extends State<_PostEditor> {
                   'line': _line.text.trim(),
                   'image': _photo,
                   'video': _video,
+                  'piece_times': times.every((t) => t != null) && _video != null ? times : null,
                   'product_ids': [for (final p in _pieces) p['id']],
                 },
               });
@@ -357,7 +384,7 @@ class CreatorFeedRow extends StatelessWidget {
                         label: '${l['title']}, by ${asJson(l['creator'])['handle']}${l['video'] != null ? ', video' : ''}',
                         excludeSemantics: true,
                         child: GestureDetector(
-                          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => LookScreen(look: l))),
+                          onTap: () => openCreatorLook(context, looks, l),
                           child: SizedBox(
                             width: 168,
                             child: ClipRRect(
@@ -396,4 +423,145 @@ class CreatorFeedRow extends StatelessWidget {
                 ),
               ]),
       );
+}
+
+/// Keeps a creator's Follow state and follower count; [builder] lays them out.
+class Follow extends StatefulWidget {
+  const Follow({super.key, required this.creator, required this.builder});
+  final Json creator;
+  final Widget Function(BuildContext context, bool following, num followers, VoidCallback toggle) builder;
+
+  @override
+  State<Follow> createState() => _FollowState();
+}
+
+class _FollowState extends State<Follow> {
+  late bool _following = widget.creator['following'] == true;
+  late num _followers = (widget.creator['followers'] as num?) ?? 0;
+
+  Future<void> _toggle() async {
+    final r = await attempt(context, () => api('creator_follow', {'p_creator': widget.creator['id'], 'p_follow': !_following}));
+    if (r == null || !mounted) return;
+    setState(() {
+      _following = asJson(r)['following'] == true;
+      _followers = asJson(r)['followers'] as num;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(context, _following, _followers, _toggle);
+}
+
+void openCreatorProfile(BuildContext context, String id) =>
+    Navigator.push(context, MaterialPageRoute(builder: (_) => CreatorProfileScreen(id: id)));
+
+/// A creator's page: who they are, followers and likes, and all their posts.
+class CreatorProfileScreen extends StatelessWidget {
+  const CreatorProfileScreen({super.key, required this.id});
+  final String id;
+
+  @override
+  Widget build(BuildContext context) => Live<Json?>(
+        load: () async {
+          final p = await api('creator_profile', {'p_creator': id});
+          return p == null ? null : asJson(p);
+        },
+        builder: (context, p, _) => Scaffold(
+          appBar: AppBar(title: Text(p == null ? 'Creator' : '@${p['handle']}')),
+          body: p == null
+              ? const MessagePanel(icon: Icons.person_off_outlined, title: 'Not on Vestra any more', body: 'This creator\'s posts are gone.')
+              : _Profile(p: p),
+        ),
+      );
+}
+
+class _Profile extends StatelessWidget {
+  const _Profile({required this.p});
+  final Json p;
+
+  @override
+  Widget build(BuildContext context) {
+    final looks = asList(p['looks']);
+    final handle = p['handle'] as String;
+    Widget stat(Object n, String label) => Expanded(
+          child: Column(children: [
+            Text('$n', style: context.text.titleLarge),
+            Text(label, style: context.text.bodySmall),
+          ]),
+        );
+    return CustomScrollView(slivers: [
+      SliverToBoxAdapter(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+          child: Follow(
+            creator: p,
+            builder: (context, following, followers, toggle) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                CircleAvatar(
+                  radius: 30,
+                  backgroundColor: context.colors.tint,
+                  child: Text(handle.characters.first.toUpperCase(), style: context.text.headlineSmall),
+                ),
+                stat(looks.length, looks.length == 1 ? 'look' : 'looks'),
+                stat(followers, followers == 1 ? 'follower' : 'followers'),
+                stat(p['likes'] as num, p['likes'] == 1 ? 'like' : 'likes'),
+              ]),
+              const SizedBox(height: 10),
+              Text([
+                for (final n in p['niches'] as List) humanize(n as String),
+                if (p['city'] case final String city) city,
+              ].join(' · '), style: context.text.titleSmall),
+              if (p['about'] case final String about) Text(about, style: context.text.bodyMedium),
+              const SizedBox(height: 12),
+              SizedBox(
+                width: double.infinity,
+                child: following
+                    ? OutlinedButton(onPressed: toggle, child: const Text('Following'))
+                    : FilledButton(onPressed: toggle, child: const Text('Follow')),
+              ),
+            ]),
+          ),
+        ),
+      ),
+      if (looks.isEmpty)
+        const SliverToBoxAdapter(child: MessagePanel(icon: Icons.photo_camera_outlined, title: 'No looks yet', body: 'Check back soon.'))
+      else
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+          sliver: SliverGrid.builder(
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3, childAspectRatio: 4 / 5,
+                mainAxisSpacing: 6, crossAxisSpacing: 6),
+            itemCount: looks.length,
+            itemBuilder: (context, i) {
+              final l = looks[i];
+              return Semantics(
+                button: true,
+                label: '${l['title']}${l['video'] != null ? ', video' : ''}, ${l['likes']} likes',
+                excludeSemantics: true,
+                child: GestureDetector(
+                  onTap: () => openCreatorLook(context, looks, l),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(10),
+                    child: Stack(fit: StackFit.expand, children: [
+                      lookPhoto(l),
+                      if (l['video'] != null)
+                        const Positioned(top: 6, right: 6, child: Icon(Icons.play_circle_fill_rounded, color: Colors.white, size: 20)),
+                      Positioned(
+                        left: 6,
+                        bottom: 6,
+                        child: Row(children: [
+                          const Icon(Icons.favorite_rounded, color: Colors.white, size: 14),
+                          const SizedBox(width: 3),
+                          Text('${l['likes']}', style: context.text.labelSmall?.copyWith(color: Colors.white)),
+                        ]),
+                      ),
+                    ]),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+    ]);
+  }
 }

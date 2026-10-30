@@ -64,43 +64,32 @@ class LookScreen extends StatelessWidget {
   }
 }
 
-/// "by @handle", the follower count and Follow.
-class _Creator extends StatefulWidget {
+/// "by @handle" (opens their profile), the follower count and Follow.
+class _Creator extends StatelessWidget {
   const _Creator({required this.creator});
   final Json creator;
 
   @override
-  State<_Creator> createState() => _CreatorState();
-}
-
-class _CreatorState extends State<_Creator> {
-  late bool _following = widget.creator['following'] == true;
-  late num _followers = (widget.creator['followers'] as num?) ?? 0;
-
-  Future<void> _toggle() async {
-    final r = await attempt(context, () => api('creator_follow', {'p_creator': widget.creator['id'], 'p_follow': !_following}));
-    if (r == null || !mounted) return;
-    setState(() {
-      _following = asJson(r)['following'] == true;
-      _followers = asJson(r)['followers'] as num;
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.only(bottom: 6),
-        child: Row(children: [
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('by @${widget.creator['handle']}', style: context.text.titleSmall?.copyWith(color: context.colors.accent)),
-              Text('$_followers follower${_followers == 1 ? '' : 's'}', style: context.text.bodySmall),
-            ]),
-          ),
-          if (widget.creator['id'] != null)
-            _following
-                ? OutlinedButton(onPressed: _toggle, child: const Text('Following'))
-                : FilledButton(onPressed: _toggle, child: const Text('Follow')),
-        ]),
+  Widget build(BuildContext context) => Follow(
+        creator: creator,
+        builder: (context, following, followers, toggle) => Padding(
+          padding: const EdgeInsets.only(bottom: 6),
+          child: Row(children: [
+            Expanded(
+              child: InkWell(
+                onTap: creator['id'] == null ? null : () => openCreatorProfile(context, creator['id'] as String),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('by @${creator['handle']}', style: context.text.titleSmall?.copyWith(color: context.colors.accent)),
+                  Text('$followers follower${followers == 1 ? '' : 's'}', style: context.text.bodySmall),
+                ]),
+              ),
+            ),
+            if (creator['id'] != null)
+              following
+                  ? OutlinedButton(onPressed: toggle, child: const Text('Following'))
+                  : FilledButton(onPressed: toggle, child: const Text('Follow')),
+          ]),
+        ),
       );
 }
 
