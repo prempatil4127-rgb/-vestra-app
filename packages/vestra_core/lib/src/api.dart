@@ -112,7 +112,7 @@ Future<String> _upload(String bucket, String folder, Uint8List bytes, String ext
   final ext = extension.toLowerCase() == 'jpg' ? 'jpeg' : extension.toLowerCase();
   final path = '$folder/${DateTime.now().millisecondsSinceEpoch}.$ext';
   try {
-    await _db.storage.from(bucket).uploadBinary(path, bytes, fileOptions: FileOptions(contentType: 'image/$ext'));
+    await _db.storage.from(bucket).uploadBinary(path, bytes, fileOptions: FileOptions(contentType: ext == 'mp4' ? 'video/mp4' : 'image/$ext'));
     return path;
   } on StorageException catch (e) {
     throw ApiException('UPLOAD', e.statusCode == '413' ? 'That photo is too big. Use one under 5 MB.' : e.message);

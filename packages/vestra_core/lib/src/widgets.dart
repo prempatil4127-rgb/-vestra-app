@@ -709,6 +709,17 @@ Future<String?> pickPrivatePhoto(BuildContext context, String bucket, {bool self
   return uploadPrivate(bucket, await file.readAsBytes(), ext);
 }
 
+/// Picks a short MP4 video from the gallery and uploads it into the signed-in person's folder of [bucket]. Returns
+/// its path, or null if the person cancels.
+Future<String?> pickPrivateVideo(String bucket) async {
+  final file = await ImagePicker().pickVideo(source: ImageSource.gallery, maxDuration: const Duration(seconds: 60));
+  if (file == null) return null;
+  if (!file.name.toLowerCase().endsWith('.mp4')) throw ApiException('BAD_VIDEO', 'Use an MP4 video.');
+  final bytes = await file.readAsBytes();
+  if (bytes.length > 25 << 20) throw ApiException('UPLOAD', 'That video is too big. Use one under 25 MB.');
+  return uploadPrivate(bucket, bytes, 'mp4');
+}
+
 /// A photo from a private bucket, opened with the signed-in person's access.
 class PrivateImage extends StatelessWidget {
   const PrivateImage({super.key, required this.bucket, required this.path, this.fit = BoxFit.cover});

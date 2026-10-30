@@ -164,7 +164,11 @@ class _Studio extends StatelessWidget {
     final looks = asList(me['looks']);
     return ListView(padding: const EdgeInsets.all(16), children: [
       Text('@${me['handle']}', style: context.text.headlineSmall),
-      Text('Your looks show in Explore under "Styled by creators".', style: context.text.bodySmall),
+      Text('${me['followers']} followers · ${me['sales']} sales · ${rupees(me['earned'] as num)} earned', style: context.text.titleSmall),
+      const SizedBox(height: 4),
+      Text('Your looks show in Explore under "Styled by creators". You earn ${me['commission_pct']}% on pieces people '
+          'buy within 7 days of opening your look. It reaches your Vestra wallet once their return window ends.',
+          style: context.text.bodySmall),
       const SizedBox(height: 14),
       FilledButton.icon(onPressed: () => _edit(context), icon: const Icon(Icons.add_rounded), label: const Text('New look')),
       const SizedBox(height: 16),
@@ -209,6 +213,7 @@ class _PostEditorState extends State<_PostEditor> {
   late final _line = TextEditingController(text: l['line'] as String?);
   final _find = TextEditingController();
   late String? _photo = l['image'] as String?;
+  late String? _video = l['video'] as String?;
   late final List<Json> _pieces = [for (final p in asList(l['products'])) p];
   List<Json> _found = const [];
 
@@ -250,6 +255,23 @@ class _PostEditorState extends State<_PostEditor> {
               ),
             ),
           ),
+          const SizedBox(height: 8),
+          _video == null
+              ? OutlinedButton.icon(
+                  onPressed: () async {
+                    final path = await attempt(context, () => pickPrivateVideo('creators'));
+                    if (path != null) setState(() => _video = path);
+                  },
+                  icon: const Icon(Icons.videocam_outlined),
+                  label: const Text('Add a video, up to 60 seconds (optional)'),
+                )
+              : ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.play_circle_outline_rounded),
+                  title: const Text('Video added'),
+                  subtitle: const Text('It plays on your look. Your photo shows in Explore.'),
+                  trailing: TextButton(onPressed: () => setState(() => _video = null), child: const Text('Remove')),
+                ),
           const SizedBox(height: 14),
           TextField(controller: _title, maxLength: 40, decoration: const InputDecoration(labelText: 'Name, e.g. Office, easy')),
           TextField(controller: _line, maxLength: 80, decoration: const InputDecoration(labelText: 'A short line (optional)')),
@@ -294,6 +316,7 @@ class _PostEditorState extends State<_PostEditor> {
                   'title': _title.text.trim(),
                   'line': _line.text.trim(),
                   'image': _photo,
+                  'video': _video,
                   'product_ids': [for (final p in _pieces) p['id']],
                 },
               });
@@ -331,7 +354,7 @@ class CreatorFeedRow extends StatelessWidget {
                       final l = looks[i];
                       return Semantics(
                         button: true,
-                        label: '${l['title']}, by ${asJson(l['creator'])['handle']}',
+                        label: '${l['title']}, by ${asJson(l['creator'])['handle']}${l['video'] != null ? ', video' : ''}',
                         excludeSemantics: true,
                         child: GestureDetector(
                           onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => LookScreen(look: l))),
@@ -341,6 +364,8 @@ class CreatorFeedRow extends StatelessWidget {
                               borderRadius: BorderRadius.circular(16),
                               child: Stack(fit: StackFit.expand, children: [
                                 lookPhoto(l),
+                                if (l['video'] != null)
+                                  const Positioned(top: 10, right: 10, child: Icon(Icons.play_circle_fill_rounded, color: Colors.white)),
                                 const DecoratedBox(
                                   decoration: BoxDecoration(
                                     gradient: LinearGradient(

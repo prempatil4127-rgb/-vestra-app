@@ -45,16 +45,14 @@ class CreatorsPage extends StatelessWidget {
         children: [
           TableCard(
             empty: 'No applications yet. They come from the You tab in the customer app.',
-            columns: const ['Name', 'Instagram', 'Followers', 'Posts about', 'City', 'Posts', 'Status', ''],
+            columns: const ['Name', 'Instagram', 'Posts about', 'Posts', 'Status', ''],
             rows: [
               for (final c in creators)
                 DataRow(
                   cells: [
                     DataCell(Text(c['name'] as String? ?? c['phone'] as String? ?? '')),
-                    DataCell(Text('@${c['handle']}')),
-                    DataCell(Text(_followers[c['followers']] ?? '')),
+                    DataCell(Text('@${c['handle']} · ${_followers[c['followers']] ?? ''}')),
                     DataCell(Text((c['niches'] as List).map((n) => humanize(n as String)).join(', '))),
-                    DataCell(Text(c['city'] as String? ?? '')),
                     DataCell(Text('${c['posts']}')),
                     DataCell(StatusPill(humanize(c['status'] as String), color: switch (c['status']) {
                       'approved' => context.colors.ok,
