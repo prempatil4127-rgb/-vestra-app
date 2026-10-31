@@ -15,6 +15,8 @@ import { askStylist, browseArgs, parseAsk } from '../functions/_shared/stylist.t
 import { createDb, rpc, RpcError } from './pglite.mjs'
 
 const API_PORT = 54321
+// This computer only: the dev logins all use one fixed code. Set VESTRA_HOST=0.0.0.0 to test from a phone on the same Wi-Fi.
+const HOST = process.env.VESTRA_HOST || '127.0.0.1'
 const DEV_OTP = '123456'
 const SECRET = 'vestra-local-dev-secret-not-for-production'
 const TOKEN_TTL = 7 * 24 * 3600
@@ -235,7 +237,7 @@ function filePart(raw, contentType) {
   return null
 }
 
-createServer(api).listen(API_PORT, () => console.log(`API     http://localhost:${API_PORT}  (OTP ${DEV_OTP})`))
+createServer(api).listen(API_PORT, HOST, () => console.log(`API     http://localhost:${API_PORT}  (OTP ${DEV_OTP})`))
 
 // Stand-in for the pg_cron jobs on Supabase: re-offer expired rider offers and record SLA breaches.
 // Data saved before a migration was added doesn't have it yet: start over with --reset to pick it up.
@@ -303,5 +305,5 @@ for (const [port, name] of Object.entries(apps)) {
       }
     }
     res.writeHead(404, { 'content-type': 'text/plain' }).end(`Build the ${name} app first: cd apps/${name} && flutter build web`)
-  }).listen(Number(port), () => console.log(`${name.padEnd(8)}http://localhost:${port}  (${root})`))
+  }).listen(Number(port), HOST, () => console.log(`${name.padEnd(8)}http://localhost:${port}  (${root})`))
 }
