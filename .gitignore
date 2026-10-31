@@ -11,3 +11,11 @@ build/
 .env.*
 !.env.example
 .context/compound-engineering/
+
+# Keys and local tool settings never go to git.
+.codex/
+google-services.json
+GoogleService-Info.plist
+*.pem
+*.p12
+*.key
