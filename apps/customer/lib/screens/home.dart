@@ -1,4 +1,6 @@
 import 'creator_hub.dart';
+import 'diwali_art.dart';
+import 'season.dart';
 import 'stylist.dart';
 import 'dart:async';
 import 'dart:math' as math;
@@ -20,12 +22,13 @@ import 'effects.dart';
 import 'look.dart';
 import 'shop.dart';
 import 'trends.dart';
+import 'wallet.dart';
 
 /// The vibes shoppers pick from, by occasion tag.
 const occasionNames = {'party': 'Party tonight', 'festive': 'Festive', 'work': 'Work', 'college': 'College', 'brunch': 'Brunch'};
 
-const _headerH = 92.0; // wordmark, ETA, bag and address; scrolls away
-const _barH = 126.0; // search field and section tabs; stays pinned
+double get _headerH => isDiwali ? 124.0 : 108.0; // delivery time, address, wallet and bag, under the toran in Diwali; scrolls away
+const _barH = 130.0; // search field and section tabs; stays pinned
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -35,7 +38,7 @@ class HomeScreen extends StatefulWidget {
 }
 
 /// The top row's Creators tab: not a shop section, so Home shows the creators hub instead of products.
-const _creatorsTab = '@creators';
+const _creatorsTab = creatorsSection;
 
 class _HomeScreenState extends State<HomeScreen> {
   String? _section; // null = All
@@ -60,6 +63,8 @@ class _HomeScreenState extends State<HomeScreen> {
       ? await api('trending', {'p_store': app.storeId, 'p_occasion': _occasion, 'p_limit': 40})
       : await api('browse', {'p_store': app.storeId, 'p_category': _section, 'p_occasion': _occasion, 'p_limit': 60}));
 
+  void _pick(Json o) => setState(() => _picked = _picked?['id'] == o['id'] ? null : o);
+
   Future<void> _refresh() async {
     await app.loadStorefront();
     setState(() => _version++);
@@ -74,13 +79,13 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: app,
         builder: (context, _) {
-          final c = context.colors;
           final offers = [
             for (final o in app.offers)
               if (_section == null || o['link'] == _section || (o['link'] as String? ?? '').startsWith('$_section-')) o,
           ];
           final fashion = _section == null || _section == 'women' || _section == 'men';
           final occasions = _occasionsYoursFirst();
+          final glow = sectionGlow(_section);
           return Scaffold(
             floatingActionButton: _section == _creatorsTab ? null : CreatorsPill(key: ValueKey(_version), compact: _pillCompact),
             body: NotificationListener<ScrollUpdateNotification>(
@@ -101,9 +106,9 @@ class _HomeScreenState extends State<HomeScreen> {
                     automaticallyImplyLeading: false,
                     toolbarHeight: 0,
                     expandedHeight: _headerH + _barH,
-                    backgroundColor: c.bg,
+                    backgroundColor: glow,
                     surfaceTintColor: Colors.transparent,
-                    flexibleSpace: _HeaderSpace(child: _Header(drone: _section == null)),
+                    flexibleSpace: GlowHeader(glow: glow, child: _HeaderSpace(child: _Header(drone: _section == null))),
                     bottom: PreferredSize(
                       preferredSize: const Size.fromHeight(_barH),
                       child: Column(children: [
@@ -129,34 +134,49 @@ class _HomeScreenState extends State<HomeScreen> {
                         onAction: () => showAddressSheet(context),
                       ),
                     )
-                  else if (_section == _creatorsTab)
-                    CreatorsHub(key: ValueKey(_version))
+                  else if (_section == _creatorsTab) ...[
+                    SliverToBoxAdapter(child: GlowTail(glow: glow, child: const SizedBox(height: 18))),
+                    CreatorsHub(key: ValueKey(_version)),
+                  ]
                   else ...[
-                    const SliverToBoxAdapter(child: _SurgeBanner()),
-                    const SliverToBoxAdapter(child: _ActiveOrder()),
-                    // One edit leads the page; the rest of the offers wait in the carousel behind it.
-                    if (offers.isNotEmpty)
-                      SliverToBoxAdapter(child: _OfferCarousel(key: ValueKey(_section), offers: offers, onTap: _openOffer)),
-                    if (fashion && occasions.isNotEmpty)
-                      SliverToBoxAdapter(
-                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          const _Heading('What are you dressing for?'),
-                          SizedBox(
-                            height: 168,
-                            child: ListView.separated(
-                              scrollDirection: Axis.horizontal,
-                              padding: const EdgeInsets.fromLTRB(14, 0, 14, 4),
-                              itemCount: occasions.length,
-                              separatorBuilder: (_, _) => const SizedBox(width: 6),
-                              itemBuilder: (context, i) => _OccasionCard(
-                                occasion: occasions[i],
-                                selected: _picked?['id'] == occasions[i]['id'],
-                                onTap: () => setState(() => _picked = _picked?['id'] == occasions[i]['id'] ? null : occasions[i]),
-                              ),
-                            ),
-                          ),
+                    SliverToBoxAdapter(
+                      child: GlowTail(
+                        glow: glow,
+                        child: Column(children: [
+                          const SizedBox(height: 6),
+                          const _SurgeBanner(),
+                          const _ActiveOrder(),
+                          if (isDiwali && _section == null) const DiwaliHero(),
+                          // One edit leads the page; the rest of the offers wait in the carousel behind it.
+                          if (offers.isNotEmpty) _OfferCarousel(key: ValueKey(_section), offers: offers, onTap: _openOffer),
                         ]),
                       ),
+                    ),
+                      if (fashion && occasions.isNotEmpty)
+                      SliverToBoxAdapter(
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          isDiwali ? const FestiveHeading('The Diwali edit') : const _Heading('What are you dressing for?'),
+                          if (occasions.length >= 5)
+                            OccasionGrid(occasions: occasions.take(5).toList(), selected: _picked?['id'], glow: glow, onPick: _pick),
+                          if (occasions.length > 5) const SizedBox(height: 12),
+                          if (occasions.length != 5)
+                            SizedBox(
+                              height: 168,
+                              child: ListView(
+                                scrollDirection: Axis.horizontal,
+                                padding: const EdgeInsets.fromLTRB(14, 0, 14, 4),
+                                children: [
+                                  for (final o in occasions.length > 5 ? occasions.skip(5) : occasions)
+                                    Padding(
+                                      padding: const EdgeInsets.only(right: 6),
+                                      child: _OccasionCard(occasion: o, selected: _picked?['id'] == o['id'], onTap: () => _pick(o)),
+                                    ),
+                                ],
+                              ),
+                            ),
+                        ]),
+                      ),
+                    if (isDiwali && _section == null) SliverToBoxAdapter(child: _FestiveSpecials(key: ValueKey('festive-$_version'))),
                     if (fashion && asList(app.storefront['looks']).isNotEmpty)
                       SliverToBoxAdapter(child: _LooksRow(looks: asList(app.storefront['looks']))),
                     if (_section == null) SliverToBoxAdapter(child: RecentlyViewed(key: ValueKey(_version))),
@@ -203,6 +223,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         ]);
                       },
                     ),
+                    if (isDiwali && _section == null) const SliverToBoxAdapter(child: DiwaliSignoff()),
                   ],
                 ]),
               ),
@@ -249,64 +270,58 @@ class _Header extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final a = app.address;
-    final c = context.colors;
     final opens = app.opensAt;
+    const white = Colors.white;
+    Widget circle(String tip, Widget icon, Widget page) => Padding(
+          padding: const EdgeInsets.only(left: 8),
+          child: Material(
+            color: const Color(0xCC1A1216),
+            shape: const CircleBorder(),
+            child: IconButton(tooltip: tip, icon: icon, onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => page))),
+          ),
+        );
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 4, 6, 6),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
-        Row(children: [
-          const Wordmark(size: 30),
-          const Spacer(),
-          if (app.serviceable)
-            // The delivery time is the promise, so it stays in view; outside hours it says when the store opens.
-            Container(
-              padding: const EdgeInsets.fromLTRB(8, 5, 10, 5),
-              decoration: BoxDecoration(color: c.tint, borderRadius: BorderRadius.circular(99)),
-              child: Row(mainAxisSize: MainAxisSize.min, children: [
-                Icon(app.storeBusy ? Icons.hourglass_top_rounded : opens == null ? Icons.bolt_rounded : Icons.schedule_rounded,
-                    size: 16, color: c.accent),
-                const SizedBox(width: 3),
-                // Plum words on the rose wash: raspberry text there is below 4.5:1.
-                Text(app.storeBusy ? 'Busy now' : opens == null ? '${a?['eta_min']} min' : 'Opens $opens', style: context.text.titleSmall),
-              ]),
+      padding: EdgeInsets.fromLTRB(16, isDiwali ? 24 : 8, 14, 4),
+      child: Row(children: [
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
+            Text(app.serviceable ? 'Vestra in' : 'Vestra', style: context.text.titleSmall?.copyWith(color: white, fontWeight: FontWeight.w800)),
+            // The delivery time is the promise, so it leads; outside hours it says when the store opens.
+            Text(
+              !app.serviceable ? 'Not here yet' : app.storeBusy ? 'Busy now' : opens != null ? 'Opens $opens' : '${a?['eta_min']} minutes',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: white, fontSize: 30, fontWeight: FontWeight.w900, height: 1.1, letterSpacing: -0.5),
             ),
-          if (drone && a?['drone_available'] == true) ...[
-            const SizedBox(width: 6),
-            StatusPill('Drone ${a!['drone_eta_min']} min', color: c.drone),
-          ],
-          IconButton(
-            tooltip: 'Your bag',
-            icon: Badge(
-              isLabelVisible: app.bagCount > 0,
-              label: Text('${app.bagCount}'),
-              child: Icon(Icons.shopping_bag_outlined, color: c.ink),
-            ),
-            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BagScreen())),
-          ),
-        ]),
-        InkWell(
-          borderRadius: BorderRadius.circular(10),
-          onTap: () => showAddressSheet(context),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 6),
-            child: Row(children: [
-              Icon(Icons.location_on_outlined, size: 16, color: c.ink),
-              const SizedBox(width: 4),
-              Flexible(
-                child: Text(
-                  a == null ? '' : '${a['label']} · ${addressLine(a)}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: context.text.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
-                ),
+            InkWell(
+              borderRadius: BorderRadius.circular(8),
+              onTap: () => showAddressSheet(context),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 3),
+                child: Row(children: [
+                  Flexible(
+                    child: Text.rich(
+                      TextSpan(children: [
+                        if (a != null) TextSpan(text: '${(a['label'] as String).toUpperCase()} - ', style: const TextStyle(fontWeight: FontWeight.w900)),
+                        if (a != null) TextSpan(text: addressLine(a)),
+                      ]),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: context.text.bodyMedium?.copyWith(color: white, fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                  const Icon(Icons.arrow_drop_down_rounded, size: 24, color: white),
+                  if (drone && a?['drone_available'] == true) Text('Drone ${a!['drone_eta_min']} min', style: context.text.labelSmall?.copyWith(color: white)),
+                ]),
               ),
-              Icon(Icons.keyboard_arrow_down_rounded, size: 18, color: c.ink),
-              if (!app.serviceable) ...[
-                const SizedBox(width: 8),
-                Text('Not delivering here', style: context.text.bodySmall?.copyWith(color: c.danger)),
-              ],
-            ]),
-          ),
+            ),
+          ]),
+        ),
+        circle('Vestra wallet', const Icon(Icons.account_balance_wallet_rounded, color: white), const WalletScreen()),
+        circle(
+          'Your bag',
+          Badge(isLabelVisible: app.bagCount > 0, label: Text('${app.bagCount}'), child: const Icon(Icons.shopping_bag_rounded, color: white)),
+          const BagScreen(),
         ),
       ]),
     );
@@ -340,15 +355,17 @@ class _SearchFieldState extends State<_SearchField> {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.colors;
-    final hint = context.text.bodyMedium?.copyWith(color: c.muted);
+    final hint = context.text.bodyLarge?.copyWith(color: Colors.white.withValues(alpha: 0.85), fontWeight: FontWeight.w600);
     final radius = BorderRadius.circular(16);
+    const pill = Color(0xE61A1216);
     final terms = app.words('search_hints', const ['kurta', 'candle', 'kajal', 'linen shirt', 'lip tint', 'cushion']);
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
-      child: Material(
-          color: c.surface,
-          shape: RoundedRectangleBorder(borderRadius: radius, side: BorderSide(color: c.line)),
+      child: Row(children: [
+        Expanded(
+          child: Material(
+          color: pill,
+          shape: RoundedRectangleBorder(borderRadius: radius),
           child: Semantics(
             button: true,
             label: 'Search Vestra',
@@ -359,7 +376,7 @@ class _SearchFieldState extends State<_SearchField> {
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
                 child: Row(children: [
-                  Icon(Icons.search_rounded, color: c.ink),
+                  const Icon(Icons.search_rounded, color: Colors.white),
                   const SizedBox(width: 10),
                   Text('Search ', style: hint),
                   Expanded(
@@ -381,7 +398,21 @@ class _SearchFieldState extends State<_SearchField> {
               ),
             ),
           ),
+          ),
         ),
+        const SizedBox(width: 8),
+        // Ask Vestra sits beside search, one tap from anywhere on Home.
+        Material(
+          color: pill,
+          shape: RoundedRectangleBorder(borderRadius: radius),
+          child: IconButton(
+            tooltip: 'Ask Vestra, your stylist',
+            padding: const EdgeInsets.all(11),
+            icon: Icon(Icons.auto_awesome_rounded, color: context.colors.accent),
+            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const StylistScreen())),
+          ),
+        ),
+      ]),
     );
   }
 }
@@ -427,8 +458,7 @@ class _Tab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.colors;
-    final colour = selected ? c.ink : c.muted;
+    final colour = selected ? Colors.white : Colors.white.withValues(alpha: 0.78);
     return Semantics(
       selected: selected,
       button: true,
@@ -448,9 +478,9 @@ class _Tab extends StatelessWidget {
             AnimatedContainer(
               duration: const Duration(milliseconds: 250),
               curve: Curves.easeOutCubic,
-              width: selected ? 30 : 0,
+              width: selected ? 34 : 0,
               height: 3,
-              decoration: BoxDecoration(color: c.accent, borderRadius: BorderRadius.circular(2)),
+              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(2)),
             ),
           ]),
         ),
@@ -1163,6 +1193,18 @@ class _SearchScreenState extends State<SearchScreen> {
                   ]);
                 },
               ),
+      );
+}
+
+/// The festival shelf: pieces tagged festive that are in stock near you.
+class _FestiveSpecials extends StatelessWidget {
+  const _FestiveSpecials({super.key});
+
+  @override
+  Widget build(BuildContext context) => Live<List<Json>>(
+        load: () async => asList(await api('browse', {'p_store': app.storeId, 'p_occasion': 'festive', 'p_limit': 12})),
+        wrap: (_) => const SizedBox.shrink(),
+        builder: (context, products, _) => ProductRail(title: 'Festive specials', products: products, heading: const FestiveHeading('Festive specials')),
       );
 }
 

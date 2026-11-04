@@ -1,8 +1,12 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:vestra_core/vestra_core.dart';
+
+/// Where the phone keeps the last look it saw.
+const seasonKey = 'store_theme';
 
 /// One size/colour in the bag, with the product details needed to draw it.
 class BagLine {
@@ -124,7 +128,10 @@ class AppState extends ChangeNotifier {
   Future<void> load() async {
     me = await loadMe();
     build = int.tryParse((await PackageInfo.fromPlatform()).buildNumber) ?? 0;
-    appearanceMode.value = me?['appearance'] as String? ?? 'system';
+    if (me != null) {
+      seasonMode.value = settings['store_theme'] == 'diwali' ? 'diwali' : 'default';
+      await (await SharedPreferences.getInstance()).setString(seasonKey, seasonMode.value);
+    }
     await Future.wait([loadAddresses(), loadStorefront(), loadWishlist(), loadWallet(), loadCollections(), _loadBag()]);
   }
 
@@ -136,22 +143,8 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// 'system', 'light' or 'dark'. Its own notifier, so the whole app rebuilds only when this changes.
-  final appearanceMode = ValueNotifier('system');
-  String get appearance => appearanceMode.value;
-
-  Future<void> setAppearance(String value) async {
-    final before = appearance;
-    appearanceMode.value = value;
-    notifyListeners();
-    try {
-      await api('set_appearance', {'p_appearance': value});
-    } catch (_) {
-      appearanceMode.value = before;
-      notifyListeners();
-      rethrow;
-    }
-  }
+  /// The store's look, from Console > Settings: 'diwali' or 'default'. Kept on the phone for the next launch.
+  final seasonMode = ValueNotifier('default');
 
   Future<void> loadStorefront() async {
     storefront = asJson(await api('storefront'));

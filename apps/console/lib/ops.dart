@@ -1793,6 +1793,7 @@ class _SupportState extends State<_Support> {
 // Settings -------------------------------------------------------------------
 
 const _settingHelp = {
+  'store_theme': 'The customer app\'s look. "diwali" is the festival look and "default" the everyday one. Keep the quotes. Shoppers see it next time they open the app',
   'search_hints': 'Example words the customer app\'s search box cycles through ("Search "kurta"")',
   'popular_searches': '"Popular in Pune" words shown on the customer app\'s search screen',
   'surge_enabled': 'Charge a high demand fee when a store hasn\'t enough free riders for its waiting orders (true / false)',

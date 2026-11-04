@@ -71,20 +71,25 @@ TextStyle mono(BuildContext context, {double size = 14, FontWeight weight = Font
     fontFamily: 'JetBrains Mono', package: 'vestra_core', fontFamilyFallback: devanagari, fontSize: size, fontWeight: weight,
     color: color ?? context.colors.ink, fontFeatures: const [FontFeature.tabularFigures()]);
 
-/// Magazine-style headings: occasions, edits and stories. It has one weight, so size and italics do the work.
+/// Big friendly headings: occasions, edits and stories. Sized for the old serif, so scaled to read the same.
 TextStyle editorial(BuildContext context, {double size = 26, bool italic = false, Color? color}) => TextStyle(
-    fontFamily: 'Instrument Serif', package: 'vestra_core', fontFamilyFallback: devanagari, fontSize: size,
-    fontWeight: FontWeight.w400, fontStyle: italic ? FontStyle.italic : FontStyle.normal, height: 1.05, letterSpacing: -0.2,
+    fontFamily: 'Nunito', package: 'vestra_core', fontFamilyFallback: devanagari, fontSize: size * 0.84,
+    fontWeight: FontWeight.w800, fontStyle: italic ? FontStyle.italic : FontStyle.normal, height: 1.12, letterSpacing: -0.3,
     color: color ?? context.colors.ink);
+
+/// The festival display face, for the title in the Diwali artwork only.
+TextStyle festiveDisplay(BuildContext context, {double size = 32, Color? color}) => TextStyle(
+    fontFamily: 'Instrument Serif', package: 'vestra_core', fontFamilyFallback: devanagari, fontSize: size,
+    fontWeight: FontWeight.w400, height: 1.05, color: color ?? context.colors.ink);
 
 ThemeData vestraTheme(Brightness brightness) {
   final c = brightness == Brightness.dark ? VestraColors.dark : VestraColors.light;
-  final body = ThemeData(brightness: brightness, fontFamily: 'Plus Jakarta Sans', fontFamilyFallback: devanagari, package: 'vestra_core')
+  final body = ThemeData(brightness: brightness, fontFamily: 'Nunito', fontFamilyFallback: devanagari, package: 'vestra_core')
       .textTheme
       .apply(bodyColor: c.ink, displayColor: c.ink);
   TextStyle display(double size, [FontWeight w = FontWeight.w800]) =>
-      TextStyle(fontFamily: 'Plus Jakarta Sans', package: 'vestra_core', fontFamilyFallback: devanagari, fontSize: size, fontWeight: w, color: c.ink,
-          height: 1.1, letterSpacing: -0.5);
+      TextStyle(fontFamily: 'Nunito', package: 'vestra_core', fontFamilyFallback: devanagari, fontSize: size, fontWeight: w, color: c.ink,
+          height: 1.1, letterSpacing: -0.3);
   final text = body.copyWith(
     displaySmall: display(32),
     headlineMedium: display(26),

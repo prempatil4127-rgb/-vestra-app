@@ -61,18 +61,6 @@ class AccountScreen extends StatelessWidget {
                 ]),
               ),
               const SizedBox(height: 20),
-              const SectionLabel('Appearance'),
-              const SizedBox(height: 8),
-              SegmentedButton<String>(
-                segments: const [
-                  ButtonSegment(value: 'system', label: Text('Phone'), icon: Icon(Icons.brightness_auto_rounded)),
-                  ButtonSegment(value: 'light', label: Text('Light'), icon: Icon(Icons.light_mode_rounded)),
-                  ButtonSegment(value: 'dark', label: Text('Dark'), icon: Icon(Icons.dark_mode_rounded)),
-                ],
-                selected: {app.appearance},
-                onSelectionChanged: (v) => attempt(context, () => app.setAppearance(v.first)),
-              ),
-              const SizedBox(height: 20),
               BusyButton(
                 outlined: true,
                 onPressed: () async {

@@ -3,6 +3,8 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:vestra_core/vestra_core.dart';
 
+import 'diwali_art.dart';
+import 'season.dart';
 import 'shop.dart';
 
 /// A soft light sweeping across [child], for outlines of content that is still loading. Still when the phone asks
@@ -134,6 +136,7 @@ class _ConfettiState extends State<Confetti> with SingleTickerProviderStateMixin
   @override
   Widget build(BuildContext context) {
     if (MediaQuery.disableAnimationsOf(context)) return const SizedBox.shrink();
+    if (isDiwali) return const DiwaliCelebration();
     final c = context.colors;
     final palette = [c.accent, c.ok, const Color(0xFFF5B83D), const Color(0xFF7C5CFF), const Color(0xFF2EB8E6)];
     return IgnorePointer(
@@ -198,8 +201,9 @@ class HeartBurst extends StatelessWidget {
   final double radius;
 
   @override
-  Widget build(BuildContext context) =>
-      IgnorePointer(child: CustomPaint(painter: _BurstPainter(t, radius, context.colors.accent)));
+  Widget build(BuildContext context) => isDiwali
+      ? SparkBurst(t: t, radius: radius * 1.7)
+      : IgnorePointer(child: CustomPaint(painter: _BurstPainter(t, radius, context.colors.accent)));
 }
 
 class _BurstPainter extends CustomPainter {

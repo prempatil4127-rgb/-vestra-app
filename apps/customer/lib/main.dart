@@ -1,7 +1,11 @@
+import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:vestra_core/vestra_core.dart';
 
 import 'screens/address.dart';
+import 'screens/diwali_art.dart';
+import 'screens/season.dart';
 import 'screens/tabs.dart';
 import 'screens/start.dart';
 import 'state.dart';
@@ -9,6 +13,8 @@ import 'state.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await initBackend();
+  // The last look seen, so the launch and sign-in match it before the server answers.
+  app.seasonMode.value = (await SharedPreferences.getInstance()).getString(seasonKey) ?? 'default';
   runApp(const CustomerApp());
 }
 
@@ -17,22 +23,34 @@ class CustomerApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder(
-        valueListenable: app.appearanceMode,
-        builder: (context, appearance, _) => MaterialApp(
+        valueListenable: app.seasonMode,
+        // Dark only, in Vestra's colours. A festival look adds its art and animations, not new colours.
+        builder: (context, season, _) => MaterialApp(
           title: 'Vestra',
           debugShowCheckedModeBanner: false,
-          theme: vestraTheme(Brightness.light),
-          darkTheme: vestraTheme(Brightness.dark),
-          themeMode: switch (appearance) { 'light' => ThemeMode.light, 'dark' => ThemeMode.dark, _ => ThemeMode.system },
-          builder: (context, child) => PhoneFrame(child: _Intro(child: child!)),
+          theme: season == 'diwali' ? vestraTheme(Brightness.dark).copyWith(pageTransitionsTheme: _archPages) : vestraTheme(Brightness.dark),
+          builder: (context, child) {
+            Loader.art = season == 'diwali' ? const DiyaLoader() : null;
+            return PhoneFrame(child: _Intro(child: child!));
+          },
           home: const Root(),
         ),
       );
 }
 
+// iPhones keep their own transition, because it carries the swipe to go back.
+const _archPages = PageTransitionsTheme(builders: {
+  TargetPlatform.android: ArchPageTransitions(),
+  TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+  TargetPlatform.macOS: ArchPageTransitions(),
+  TargetPlatform.windows: ArchPageTransitions(),
+  TargetPlatform.linux: ArchPageTransitions(),
+  TargetPlatform.fuchsia: ArchPageTransitions(),
+});
+
 /// The first two seconds of every launch: the wordmark builds itself letter by letter, the dot drops in and settles,
-/// and the promise fades up. The app loads underneath, so this covers the wait rather than adding one. Skipped when the
-/// phone asks for less motion.
+/// and the promise fades up. In the Diwali look a lamp lights above it, under fireworks and falling petals. The app loads
+/// underneath, so this covers the wait rather than adding one. Skipped when the phone asks for less motion.
 class _Intro extends StatefulWidget {
   const _Intro({required this.child});
   final Widget child;
@@ -43,7 +61,7 @@ class _Intro extends StatefulWidget {
 
 class _IntroState extends State<_Intro> with SingleTickerProviderStateMixin {
   bool _done = false;
-  late final _t = AnimationController(vsync: this, duration: const Duration(milliseconds: 2200))
+  late final _t = AnimationController(vsync: this, duration: Duration(milliseconds: isDiwali ? 2800 : 2200))
     ..forward().whenComplete(() {
       if (mounted) setState(() => _done = true);
     });
@@ -74,8 +92,11 @@ class _IntroState extends State<_Intro> with SingleTickerProviderStateMixin {
             // Material, not a plain box: the intro sits above the app's pages, so its text needs a text style of its own.
             child: Material(
               color: c.bg,
-              child: Center(
+              child: Stack(fit: StackFit.expand, children: [
+                if (isDiwali) DiwaliIntroSky(progress: _t.value),
+                Center(
                 child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  if (isDiwali) ...[DiwaliIntroLamp(progress: _t.value), const SizedBox(height: 12)],
                   Row(mainAxisSize: MainAxisSize.min, children: [
                     for (final (i, letter) in 'vestra'.split('').indexed)
                       Opacity(
@@ -99,12 +120,13 @@ class _IntroState extends State<_Intro> with SingleTickerProviderStateMixin {
                     opacity: _beat(0.56, 0.76),
                     child: Transform.translate(
                       offset: Offset(0, 12 * (1 - _beat(0.56, 0.78))),
-                      child: Text('Dressed for tonight. At your door.',
+                      child: Text(isDiwali ? 'Dressed for Diwali. At your door.' : 'Dressed for tonight. At your door.',
                           style: editorial(context, size: 22, italic: true, color: c.muted)),
                     ),
                   ),
                 ]),
-              ),
+                ),
+              ]),
             ),
           ),
         ),

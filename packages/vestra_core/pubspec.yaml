@@ -22,18 +22,20 @@ dev_dependencies:
 flutter:
   # Bundled so text looks right offline. All three are SIL Open Font License fonts from Google Fonts.
   fonts:
-    - family: Plus Jakarta Sans
+    - family: Nunito
       fonts:
-        - asset: fonts/PlusJakartaSans-400.ttf
+        - asset: fonts/Nunito-400.ttf
           weight: 400
-        - asset: fonts/PlusJakartaSans-500.ttf
+        - asset: fonts/Nunito-500.ttf
           weight: 500
-        - asset: fonts/PlusJakartaSans-600.ttf
+        - asset: fonts/Nunito-600.ttf
           weight: 600
-        - asset: fonts/PlusJakartaSans-700.ttf
+        - asset: fonts/Nunito-700.ttf
           weight: 700
-        - asset: fonts/PlusJakartaSans-800.ttf
+        - asset: fonts/Nunito-800.ttf
           weight: 800
+        - asset: fonts/Nunito-900.ttf
+          weight: 900
     - family: Bricolage Grotesque
       fonts:
         - asset: fonts/BricolageGrotesque-600.ttf

@@ -6,7 +6,9 @@ import 'package:vestra_core/vestra_core.dart';
 
 import '../state.dart';
 import 'bag.dart';
+import 'diwali_art.dart';
 import 'effects.dart';
+import 'season.dart';
 import 'home.dart';
 import 'product.dart';
 
@@ -105,15 +107,31 @@ class ProductCard extends StatelessWidget {
                   Positioned(left: 0, top: 10, child: _Ribbon('New in', color: c.ink)),
                 Positioned(right: 4, top: 4, child: WishHeart(product: p['id'] as String)),
                 if (p['rating'] case final Json r when inStock) Positioned(left: 8, bottom: 8, child: RatingPill(r)),
+                if (inStock) Positioned(right: 6, bottom: 6, child: _AddButton(product: p)),
               ]),
               ),
             ),
             SizedBox(
-              // The words grow with the phone's text size and the photo gives up the room; the button stays 36 high.
-              height: MediaQuery.textScalerOf(context).scale(108) + 44,
+              // The words grow with the phone's text size and the photo gives up the room.
+              height: MediaQuery.textScalerOf(context).scale(112),
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(2, 8, 2, 4),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  // One line whatever the text size, so the card's height holds; the discount is what gives way.
+                  Text.rich(
+                    TextSpan(children: [
+                      TextSpan(text: rupees(price), style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: c.ink)),
+                      if (off > 0) ...[
+                        const TextSpan(text: ' '),
+                        TextSpan(text: rupees(mrp), style: TextStyle(fontSize: 12, color: c.muted, decoration: TextDecoration.lineThrough)),
+                        const TextSpan(text: ' '),
+                        TextSpan(text: '$off% OFF', style: context.text.labelSmall?.copyWith(color: c.accent, letterSpacing: 0, fontWeight: FontWeight.w800)),
+                      ],
+                    ]),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  const SizedBox(height: 3),
                   if (app.address != null)
                     // Only Express items come in the quick time; the rest take the store's catalogue time.
                     Builder(builder: (context) {
@@ -136,29 +154,10 @@ class ProductCard extends StatelessWidget {
                         ),
                       ]);
                     }),
-                  const SizedBox(height: 2),
+                  const SizedBox(height: 4),
                   Text(p['title'] as String,
                       maxLines: 2, overflow: TextOverflow.ellipsis, style: context.text.titleSmall?.copyWith(height: 1.2)),
                   Text(p['brand'] as String, maxLines: 1, overflow: TextOverflow.ellipsis, style: context.text.bodySmall),
-                  const Spacer(),
-                  // One line whatever the text size, so the card's height holds; the discount is what gives way.
-                  Text.rich(
-                    TextSpan(children: [
-                      TextSpan(text: rupees(price), style: mono(context, size: 14, weight: FontWeight.w700)),
-                      if (off > 0) ...[
-                        const TextSpan(text: '  '),
-                        TextSpan(
-                            text: rupees(mrp),
-                            style: mono(context, size: 12, color: c.muted).copyWith(decoration: TextDecoration.lineThrough)),
-                        const TextSpan(text: '  '),
-                        TextSpan(text: '$off% off', style: context.text.labelSmall?.copyWith(color: c.accent, letterSpacing: 0)),
-                      ],
-                    ]),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  const SizedBox(height: 8),
-                  _AddButton(product: p),
                 ]),
               ),
             ),
@@ -219,7 +218,7 @@ class _Ribbon extends StatelessWidget {
   Widget build(BuildContext context) => Container(
         padding: const EdgeInsets.fromLTRB(8, 3, 10, 3),
         decoration: BoxDecoration(color: color, borderRadius: const BorderRadius.horizontal(right: Radius.circular(8))),
-        child: Text(text, style: context.text.labelSmall?.copyWith(color: Colors.white, fontSize: 10, letterSpacing: 0.4)),
+        child: Text(text, style: context.text.labelSmall?.copyWith(color: context.colors.bg, fontSize: 10, letterSpacing: 0.4)),
       );
 }
 
@@ -234,6 +233,8 @@ class _AddButton extends StatefulWidget {
 
 class _AddButtonState extends State<_AddButton> {
   bool _busy = false;
+  int? _seen; // how many were in the bag last build, to spot one landing
+  int _sparks = 0;
 
   Future<void> _tap() async {
     setState(() => _busy = true);
@@ -265,35 +266,54 @@ class _AddButtonState extends State<_AddButton> {
         final p = widget.product;
         final inBag = app.productQty(p['id'] as String);
         final inStock = p['in_stock'] == true;
-        final label = !inStock
-            ? 'Sold out'
-            : inBag > 0
-                ? '$inBag in bag · Add more'
-                : isApparel(p['category'] as String?)
-                    ? 'Choose size'
-                    : 'Add';
-        return Material(
-          color: inBag > 0 ? c.tint : Colors.transparent,
-          shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(10), side: BorderSide(color: inStock ? c.accent : c.line, width: 1.2)),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(10),
-            onTap: _busy || !inStock ? null : _tap,
-            child: SizedBox(
-              width: double.infinity,
-              height: 36,
-              child: Center(
-                child: _busy
-                    ? SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: c.accent))
-                    : Text(label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: context.text.labelLarge
-                            ?.copyWith(color: !inStock ? c.muted : inBag > 0 ? c.ink : c.accent, fontSize: 13.5)),
+        final apparel = isApparel(p['category'] as String?);
+        if (_seen != null && inBag > _seen!) _sparks++;
+        _seen = inBag;
+        final button = Semantics(
+          // Its own button for screen readers, not part of the card around it.
+          container: true,
+          button: true,
+          enabled: inStock && !_busy,
+          onTap: _busy || !inStock ? null : _tap,
+          label: inBag > 0 ? '$inBag in bag, add more of ${p['title']}' : apparel ? 'Choose a size of ${p['title']}' : 'Add ${p['title']} to bag',
+          excludeSemantics: true,
+          child: Material(
+            color: inBag > 0 ? c.tint : c.surface,
+            elevation: 2,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: BorderSide(color: c.accent, width: 1.4)),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(12),
+              onTap: _busy || !inStock ? null : _tap,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minWidth: 68, minHeight: 44),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  child: Center(
+                    widthFactor: 1,
+                    child: _busy
+                        ? SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: c.accent))
+                        : Column(mainAxisSize: MainAxisSize.min, children: [
+                            Text(inBag > 0 ? '$inBag +' : 'ADD', style: TextStyle(color: c.accent, fontSize: 15, fontWeight: FontWeight.w900, height: 1.1)),
+                            if (apparel && inBag == 0) Text('sizes', style: TextStyle(color: c.muted, fontSize: 10.5, fontWeight: FontWeight.w700, height: 1.1)),
+                          ]),
+                  ),
+                ),
               ),
             ),
           ),
         );
+        if (!isDiwali || _sparks == 0 || MediaQuery.disableAnimationsOf(context)) return button;
+        return Stack(clipBehavior: Clip.none, children: [
+          button,
+          Positioned.fill(
+            child: TweenAnimationBuilder<double>(
+              key: ValueKey(_sparks),
+              tween: Tween(begin: 0, end: 1),
+              duration: const Duration(milliseconds: 750),
+              builder: (context, v, _) => SparkBurst(t: v, radius: 46),
+            ),
+          ),
+        ]);
       },
     );
   }
@@ -613,24 +633,27 @@ class Suggestions extends StatelessWidget {
         load: () async => asJson(await api('suggest', {'p_store': app.storeId, 'p_products': products})),
         wrap: (_) => const SizedBox.shrink(),
         builder: (context, s, _) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          if (similar) _Rail(title: 'Similar products', products: asList(s['similar']), edge: edge),
-          _Rail(title: togetherTitle, products: asList(s['together']), edge: edge),
+          if (similar) ProductRail(title: 'Similar products', products: asList(s['similar']), edge: edge),
+          ProductRail(title: togetherTitle, products: asList(s['together']), edge: edge),
         ]),
       );
 }
 
-class _Rail extends StatelessWidget {
-  const _Rail({required this.title, required this.products, required this.edge});
+class ProductRail extends StatelessWidget {
+  const ProductRail({super.key, required this.title, required this.products, this.edge = 16, this.heading});
   final String title;
   final List<Json> products;
   final double edge;
+
+  /// Takes the place of the plain title, for festival shelves.
+  final Widget? heading;
 
   @override
   Widget build(BuildContext context) {
     final list = products.where((p) => p['in_stock'] == true).toList();
     if (list.isEmpty) return const SizedBox.shrink();
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Padding(padding: EdgeInsets.fromLTRB(edge, 0, edge, 10), child: Text(title, style: context.text.titleLarge)),
+      heading ?? Padding(padding: EdgeInsets.fromLTRB(edge, 0, edge, 10), child: Text(title, style: context.text.titleLarge)),
       SizedBox(
         height: 330,
         child: ListView.separated(
@@ -638,7 +661,7 @@ class _Rail extends StatelessWidget {
           padding: EdgeInsets.fromLTRB(edge, 0, edge, 12),
           itemCount: list.length,
           separatorBuilder: (_, _) => const SizedBox(width: 12),
-          itemBuilder: (context, i) => SizedBox(width: 156, child: ProductCard(product: list[i])),
+          itemBuilder: (context, i) => SizedBox(width: 168, child: ProductCard(product: list[i])),
         ),
       ),
       const SizedBox(height: 8),
@@ -1141,6 +1164,6 @@ class RecentlyViewed extends StatelessWidget {
         },
         wrap: (_) => const SizedBox.shrink(),
         builder: (context, products, _) =>
-            products.isEmpty ? const SizedBox.shrink() : _Rail(title: 'Continue browsing', products: products, edge: edge),
+            products.isEmpty ? const SizedBox.shrink() : ProductRail(title: 'Continue browsing', products: products, edge: edge),
       );
 }

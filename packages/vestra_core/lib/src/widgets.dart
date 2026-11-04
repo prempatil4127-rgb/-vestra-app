@@ -219,7 +219,7 @@ class PriceTag extends StatelessWidget {
   Widget build(BuildContext context) {
     final off = mrp == null ? 0 : percentOff(price, mrp!);
     return Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 6, children: [
-      Text(rupees(price), style: mono(context, size: size, weight: FontWeight.w700)),
+      Text(rupees(price), style: TextStyle(fontSize: size + 1, fontWeight: FontWeight.w800, color: context.colors.ink)),
       if (off > 0) ...[
         Text(rupees(mrp), style: mono(context, size: size - 3, color: context.colors.muted)
             .copyWith(decoration: TextDecoration.lineThrough)),
@@ -233,6 +233,9 @@ class PriceTag extends StatelessWidget {
 class Loader extends StatefulWidget {
   const Loader({super.key, this.label});
   final String? label;
+
+  /// Replaces the dots while a festival look is on.
+  static Widget? art;
 
   @override
   State<Loader> createState() => _LoaderState();
@@ -272,7 +275,7 @@ class _LoaderState extends State<Loader> with SingleTickerProviderStateMixin {
       child: Semantics(
         label: widget.label ?? 'Loading',
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          SizedBox(
+          Loader.art ?? SizedBox(
             width: 60,
             height: 24,
             child: AnimatedBuilder(

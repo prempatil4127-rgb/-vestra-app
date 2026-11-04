@@ -79,7 +79,7 @@ export async function rpc(db, { role = 'anon', sub = null } = {}, fn, args = {})
     const i = sig.names.indexOf(name)
     if (i < 0 || i >= sig.n) throw new RpcError({ message: `Unknown parameter ${name} for ${fn}`, code: 'PGRST202' }, 404)
     const type = sig.types[i]
-    values.push(value == null ? null : typeof value === 'object' ? JSON.stringify(value) : String(value))
+    values.push(value == null ? null : typeof value === 'object' || type === 'jsonb' ? JSON.stringify(value) : String(value))
     const ph = `$${values.length}`
     parts.push(type.endsWith('[]')
       ? `${name} => array(select jsonb_array_elements_text(${ph}::jsonb))::${type}`
