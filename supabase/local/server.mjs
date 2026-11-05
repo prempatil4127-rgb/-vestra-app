@@ -115,6 +115,12 @@ async function api(req, res) {
     res.end(body === null ? '' : JSON.stringify(body))
   }
   if (req.method === 'OPTIONS') return send(204, null)
+  // `npm run dev:stop`: stop safely (the database is closed first). The custom header keeps web pages from calling it:
+  // browsers must ask first for it, and the CORS answer above doesn't allow it.
+  if (url.pathname === '/__dev/stop' && req.method === 'POST' && req.headers['x-vestra-dev-stop'] === '1') {
+    send(200, { stopping: true })
+    return shutdown('stop request')
+  }
   const chunks = []
   for await (const chunk of req) chunks.push(chunk)
   const raw = Buffer.concat(chunks)
@@ -237,7 +243,23 @@ function filePart(raw, contentType) {
   return null
 }
 
-createServer(api).listen(API_PORT, HOST, () => console.log(`API     http://localhost:${API_PORT}  (OTP ${DEV_OTP})`))
+const servers = [createServer(api).listen(API_PORT, HOST, () => console.log(`API     http://localhost:${API_PORT}  (OTP ${DEV_OTP})`))]
+
+// The database lives in .data and is only safe on disk once it's closed: a killed process can leave it unreadable.
+// So Ctrl+C, a stop signal and `npm run dev:stop` all close it first. (A force-kill still can't be caught.)
+let stopping = false
+async function shutdown(why) {
+  if (stopping) return
+  stopping = true
+  console.log(`Stopping (${why}): closing the database…`)
+  for (const s of servers) s.close()
+  try {
+    await db.close()
+  } finally {
+    process.exit(0)
+  }
+}
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGBREAK', 'SIGHUP']) process.on(signal, () => shutdown(signal))
 
 // Stand-in for the pg_cron jobs on Supabase: re-offer expired rider offers and record SLA breaches.
 // Data saved before a migration was added doesn't have it yet: start over with --reset to pick it up.
@@ -289,7 +311,7 @@ const TYPES = {
 const apps = { 3001: 'customer', 3002: 'partner', 3003: 'console', 3004: 'store', 3005: 'picker' }
 for (const [port, name] of Object.entries(apps)) {
   const root = join(here, '..', '..', 'apps', name, 'build', 'web')
-  createServer(async (req, res) => {
+  servers.push(createServer(async (req, res) => {
     const path = normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname)).replace(/^([/\\])+/, '')
     const file = join(root, path || 'index.html')
     if (!file.startsWith(root)) return res.writeHead(403).end()
@@ -305,5 +327,5 @@ for (const [port, name] of Object.entries(apps)) {
       }
     }
     res.writeHead(404, { 'content-type': 'text/plain' }).end(`Build the ${name} app first: cd apps/${name} && flutter build web`)
-  }).listen(Number(port), HOST, () => console.log(`${name.padEnd(8)}http://localhost:${port}  (${root})`))
+  }).listen(Number(port), HOST, () => console.log(`${name.padEnd(8)}http://localhost:${port}  (${root})`)))
 }

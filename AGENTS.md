@@ -5,7 +5,8 @@ first change, and read `WORKING.md` before every task.
 
 ## 1. Claim before you change anything
 
-`WORKING.md` is the claim board. Before you edit, add one line: who you are, what you're doing, which files or
+`WORKING.md` is the claim board: **`D:\Vetsra\Vetsra\WORKING.md`**, one shared file outside git, so every worktree
+sees the same claims. (The `WORKING.md` in this repo only points there.) Before you edit, add one line: who you are, what you're doing, which files or
 folders, and which migration numbers you're taking. Remove your line when your work is committed.
 
 - Don't edit files someone else has claimed. If you need to, write a note under "Questions" in `WORKING.md` and
@@ -49,6 +50,9 @@ folders, and which migration numbers you're taking. Remove your line when your w
   isn't in that saved data: apply it, or restart with `--reset` for fresh seed data. `npm run demo` is a fresh reset
   with the Baner rider kept online, for showing the app. Don't stop, restart or reset it while the other AI is
   testing: say so in `WORKING.md` first.
+- Stop it with `npm run dev:stop` (or Ctrl+C in its terminal). Never kill the node process: the database is only safe
+  on disk once it's closed, and a killed server leaves `.data` unreadable. `.claude/settings.json` blocks `taskkill`
+  and `Stop-Process` for Claude for this reason.
 - The tests (`npm run test:db`) use their own database, so they're always safe to run.
 - The web apps are served from `apps/*/build/web`. After changing an app, run `flutter build web` in it.
 

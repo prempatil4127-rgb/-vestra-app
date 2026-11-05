@@ -6,7 +6,8 @@
     "test:security": "node --test supabase/tests/security.test.mjs supabase/tests/security_http.test.mjs",
     "test:db": "node --test --test-concurrency=2 supabase/tests/*.test.mjs",
     "dev:api": "node supabase/local/server.mjs",
-    "demo": "node supabase/local/server.mjs --demo"
+    "demo": "node supabase/local/server.mjs --demo",
+    "dev:stop": "node -e \"fetch('http://localhost:54321/__dev/stop',{method:'POST',headers:{'x-vestra-dev-stop':'1'}}).then(r=>console.log(r.ok?'Stopped. The database is closed.':'Not stopped: '+r.status),()=>console.log('The dev API is not running.'))\""
   },
   "devDependencies": {
     "@anthropic-ai/sdk": "0.135.0",
