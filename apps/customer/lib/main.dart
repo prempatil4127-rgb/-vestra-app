@@ -80,8 +80,10 @@ class _IntroState extends State<_Intro> with SingleTickerProviderStateMixin {
   Widget build(BuildContext context) {
     if (_done || MediaQuery.of(context).disableAnimations) return widget.child;
     final c = context.colors;
+    // The Diwali logo: the wordmark in gold, and its dot a diya flame that lights where the pink dot would land.
     final word = context.text.headlineMedium?.copyWith(
-        fontFamily: 'Bricolage Grotesque', package: 'vestra_core', fontSize: 56, fontWeight: FontWeight.w800, letterSpacing: -1.2);
+        fontFamily: 'Bricolage Grotesque', package: 'vestra_core', fontSize: 56, fontWeight: FontWeight.w800, letterSpacing: -1.2,
+        color: isDiwali ? diwaliGold : null);
     return Stack(children: [
       widget.child,
       IgnorePointer(
@@ -106,8 +108,10 @@ class _IntroState extends State<_Intro> with SingleTickerProviderStateMixin {
                           child: Text(letter, style: word),
                         ),
                       ),
+                    if (isDiwali)
+                      DiwaliLogoFlame(lit: _beat(0.38, 0.62, Curves.easeOutBack), progress: _t.value)
                     // The dot falls from above and lands with a small bounce.
-                    Opacity(
+                    else Opacity(
                       opacity: _beat(0.38, 0.42),
                       child: Transform.translate(
                         offset: Offset(0, -80 * (1 - _beat(0.38, 0.62, Curves.bounceOut))),

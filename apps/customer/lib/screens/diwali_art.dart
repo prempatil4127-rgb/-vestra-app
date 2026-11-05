@@ -499,6 +499,19 @@ class DiwaliIntroLamp extends StatelessWidget {
       );
 }
 
+/// The Diwali logo's dot: where "vestra." has its pink dot, a diya flame. [lit] from 0 to 1 lights it.
+class DiwaliLogoFlame extends StatelessWidget {
+  const DiwaliLogoFlame({super.key, required this.lit, required this.progress, this.height = 56});
+  final double lit, progress, height;
+
+  @override
+  Widget build(BuildContext context) => CustomPaint(
+        size: Size(height * 0.46, height),
+        // The base sits on the wordmark's baseline, about a quarter of the line above its bottom.
+        painter: _Art(_still, (c, s, _) => _flame(c, Offset(s.width / 2, s.height * 0.76), s.height * 0.5 * lit, progress * 0.2, 0.5)),
+      );
+}
+
 /// Fireworks and marigold petals, once over the screen: an order placed, money added. Taps pass through.
 class DiwaliCelebration extends StatefulWidget {
   const DiwaliCelebration({super.key});
