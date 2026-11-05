@@ -1869,10 +1869,14 @@ class _Settings extends StatelessWidget {
       title: 'Settings',
       subtitle: 'Changes apply straight away, without an app release.',
       children: [
+        _StoreLook(rows: rows, reload: reload),
+        const SizedBox(height: 16),
         TableCard(
           columns: const ['Setting', 'What it does', 'Value', 'Shown in apps'],
           rows: [
+            // The store look has its own card above.
             for (final r in rows)
+              if (!_lookKeys.contains(r['key']))
               DataRow(
                 cells: [
                   monoCell(context, r['key'] as String),
@@ -1925,6 +1929,84 @@ class _Settings extends StatelessWidget {
       ],
     ),
   );
+}
+
+const _lookKeys = {'store_theme', 'store_theme_from', 'store_theme_to'};
+
+/// The customer app's look, and the days it shows. Outside the dates every app gets the everyday look.
+class _StoreLook extends StatelessWidget {
+  const _StoreLook({required this.rows, required this.reload});
+  final List<Json> rows;
+  final Future<void> Function() reload;
+
+  dynamic _value(String key) => rows.firstWhere((r) => r['key'] == key, orElse: () => const {})['value'];
+
+  Future<void> _save(BuildContext context, String key, Object? value) async {
+    await attempt(context, () => api('ops_set_config', {'p_key': key, 'p_value': value}));
+    await reload();
+  }
+
+  Future<void> _pick(BuildContext context, String key) async {
+    final now = DateTime.now();
+    final current = _value(key) as String?;
+    final d = await showDatePicker(
+      context: context,
+      initialDate: current == null ? now : DateTime.parse(current),
+      firstDate: DateTime(now.year - 1),
+      lastDate: DateTime(now.year + 2),
+    );
+    if (d == null || !context.mounted) return;
+    await _save(context, key, DateFormat('yyyy-MM-dd').format(d));
+  }
+
+  Widget _date(BuildContext context, String label, String key) {
+    final iso = _value(key) as String?;
+    return SizedBox(
+      width: 220,
+      child: InputDecorator(
+        decoration: InputDecoration(labelText: label),
+        child: Row(children: [
+          Expanded(child: InkWell(onTap: () => _pick(context, key), child: Text(iso == null ? 'No date' : DateFormat('d MMM y').format(DateTime.parse(iso))))),
+          if (iso != null)
+            IconButton(
+              tooltip: 'Clear',
+              visualDensity: VisualDensity.compact,
+              onPressed: () => _save(context, key, null),
+              icon: const Icon(Icons.close_rounded, size: 18),
+            ),
+        ]),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final look = _value('store_theme') == 'diwali' ? 'diwali' : 'default';
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(color: context.colors.surface, borderRadius: BorderRadius.circular(16)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('Store look', style: context.text.titleMedium),
+        const SizedBox(height: 4),
+        Text('The customer app\'s look. With dates, the festival look shows only from the start to the end date, and the '
+            'everyday look before and after. With no dates, it shows while it is switched on. Shoppers see a change the '
+            'next time they open the app.', style: context.text.bodySmall),
+        const SizedBox(height: 16),
+        Wrap(spacing: 16, runSpacing: 16, crossAxisAlignment: WrapCrossAlignment.center, children: [
+          SegmentedButton<String>(
+            segments: const [
+              ButtonSegment(value: 'default', label: Text('Everyday')),
+              ButtonSegment(value: 'diwali', label: Text('Diwali')),
+            ],
+            selected: {look},
+            onSelectionChanged: (s) => _save(context, 'store_theme', s.first),
+          ),
+          _date(context, 'Starts', 'store_theme_from'),
+          _date(context, 'Ends', 'store_theme_to'),
+        ]),
+      ]),
+    );
+  }
 }
 
 // Team -----------------------------------------------------------------------

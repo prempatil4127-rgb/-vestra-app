@@ -6,7 +6,7 @@ Add your line before you start. Remove it when your work is committed. Rules: `A
 |-----|------|-----------------|------------|--------|
 | Antigravity | Inbound Truck Gateway (dispatch, store radar, picker gating) | `supabase/migrations/20261024000080_inbound_truck_gateway.sql`, `supabase/tests/inbound_truck_gateway.test.mjs`, `apps/store/lib/stock.dart` | `20261024000080` | `inbound-truck-gateway` |
 
-Last committed migration (on `main`): `20261105000131_occasion_dupes.sql`. The next one is `000132`.
+Last committed migration (on `main`): `20261105000132_store_theme_dates.sql`. The next one is `000133`.
 
 ## Questions
 
