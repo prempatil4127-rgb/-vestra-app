@@ -40,8 +40,11 @@ class _MainTabsState extends State<MainTabs> {
         },
         child: IndexedStack(index: _tab, children: [
           // Each tab keeps its own scroll position; without the key they would share one.
+          // A hidden tab's animations pause (TickerMode); otherwise Home's festival art keeps drawing behind every other tab.
           for (var i = 0; i < _pages.length; i++)
-            _opened.contains(i) ? KeyedSubtree(key: PageStorageKey(i), child: _pages[i]) : const SizedBox.shrink(),
+            _opened.contains(i)
+                ? TickerMode(enabled: i == _tab, child: KeyedSubtree(key: PageStorageKey(i), child: _pages[i]))
+                : const SizedBox.shrink(),
         ]),
       ),
       bottomNavigationBar: Column(mainAxisSize: MainAxisSize.min, children: [

@@ -785,7 +785,16 @@ class CategoryThumb extends StatelessWidget {
         color: c.tint,
         child: image == null
             ? icon
-            : Image.network(imageUrl(image), fit: BoxFit.cover, errorBuilder: (_, _, _) => icon),
+            : Image.network(imageUrl(image),
+                fit: BoxFit.cover,
+                // The icon holds the tile while the photo loads (not an empty square), then the photo fades in.
+                frameBuilder: (_, child, frame, sync) => sync
+                    ? child
+                    : Stack(fit: StackFit.expand, children: [
+                        icon,
+                        AnimatedOpacity(opacity: frame == null ? 0 : 1, duration: const Duration(milliseconds: 220), child: child),
+                      ]),
+                errorBuilder: (_, _, _) => icon),
       ),
     );
   }

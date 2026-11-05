@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:vestra_core/vestra_core.dart';
 
@@ -19,7 +20,7 @@ typedef _Draw = void Function(Canvas canvas, Size size, double t);
 
 class _Art extends CustomPainter {
   _Art(this.t, this.draw) : super(repaint: t);
-  final Animation<double> t;
+  final ValueListenable<double> t;
   final _Draw draw;
 
   @override
@@ -40,7 +41,13 @@ class _Looping extends StatefulWidget {
 }
 
 class _LoopingState extends State<_Looping> with SingleTickerProviderStateMixin {
-  late final _clock = AnimationController(vsync: this, duration: const Duration(seconds: 12));
+  late final _clock = AnimationController(vsync: this, duration: const Duration(seconds: 12))..addListener(_tick);
+
+  // The scenes are slow ambient motion: drawing them 30 times a second (not every frame) halves their cost.
+  final _frame = ValueNotifier(0.0);
+  void _tick() {
+    if ((_clock.value - _frame.value).abs() >= 1 / 360) _frame.value = _clock.value; // 1/360 of 12 s = 33 ms
+  }
 
   @override
   void didChangeDependencies() {
@@ -51,12 +58,13 @@ class _LoopingState extends State<_Looping> with SingleTickerProviderStateMixin 
   @override
   void dispose() {
     _clock.dispose();
+    _frame.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) => RepaintBoundary(
-        child: CustomPaint(painter: _Art(MediaQuery.disableAnimationsOf(context) ? _still : _clock, widget.draw), size: Size.infinite),
+        child: CustomPaint(painter: _Art(MediaQuery.disableAnimationsOf(context) ? _still : _frame, widget.draw), size: Size.infinite),
       );
 }
 
@@ -303,7 +311,8 @@ Path archPath(Rect r) {
 
 // The scenes -------------------------------------------------------------------------
 
-const heroHeight = 404.0;
+// Short enough that Home's first screen still shows something to shop below it.
+const heroHeight = 300.0;
 
 void _heroScene(Canvas c, Size size, double t) {
   final w = size.width, h = size.height, cx = w / 2;
@@ -536,20 +545,21 @@ class ArchPageTransitions extends PageTransitionsBuilder {
       MediaQuery.disableAnimationsOf(context) ? child : _ArchReveal(animation: animation, behind: secondaryAnimation, child: child);
 }
 
-Rect _archOpening(Size s, double t) {
-  final w = s.longestSide * 2.4 * t;
+// [from] is the opening's size at t = 0, as a share of the full swing.
+Rect _archOpening(Size s, double t, [double from = 0]) {
+  final w = s.longestSide * 2.4 * (from + (1 - from) * t);
   return Rect.fromCenter(center: s.center(Offset(0, s.height * 0.1)), width: w, height: w * 1.35);
 }
 
 class _ArchClip extends CustomClipper<Path> {
-  const _ArchClip(this.t);
-  final double t;
+  const _ArchClip(this.t, this.from);
+  final double t, from;
 
   @override
-  Path getClip(Size size) => archPath(_archOpening(size, t));
+  Path getClip(Size size) => archPath(_archOpening(size, t, from));
 
   @override
-  bool shouldReclip(_ArchClip old) => old.t != t;
+  bool shouldReclip(_ArchClip old) => old.t != t || old.from != from;
 }
 
 class _ArchReveal extends StatelessWidget {
@@ -562,18 +572,22 @@ class _ArchReveal extends StatelessWidget {
         animation: Listenable.merge([animation, behind]),
         child: child,
         builder: (context, page) {
-          final t = Curves.easeInOutCubic.transform(animation.value);
+          // Opening starts fast and already page-sized, so the new page shows at once instead of after a slow empty
+          // arch; closing (back) starts fast too and shrinks all the way.
+          final closing = animation.status == AnimationStatus.reverse;
+          final t = (closing ? Curves.easeInCubic : Curves.easeOutCubic).transform(animation.value);
+          final from = closing ? 0.0 : 0.3;
           final open = t >= 1;
           // The same widgets at every step, so the page keeps its state when the opening finishes.
           return Transform.scale(
             scale: 1 - 0.04 * Curves.easeOut.transform(behind.value),
             child: Stack(fit: StackFit.expand, children: [
-              ClipPath(clipper: _ArchClip(t), clipBehavior: open ? Clip.none : Clip.antiAlias, child: page),
+              ClipPath(clipper: _ArchClip(t, from), clipBehavior: open ? Clip.none : Clip.antiAlias, child: page),
               IgnorePointer(
                 child: CustomPaint(
                   painter: _Art(_still, (c, s, _) {
                     if (open || t <= 0) return;
-                    final edge = archPath(_archOpening(s, t));
+                    final edge = archPath(_archOpening(s, t, from));
                     c.drawPath(edge, _stroke(const Color(0x88FFB347), 9));
                     c.drawPath(edge, _stroke(diwaliGold, 2.5));
                   }),
@@ -672,9 +686,9 @@ class DiwaliHero extends StatelessWidget {
             // Display words: the size is part of the drawing, so they stay put at large text sizes.
             MediaQuery.withNoTextScaling(
               child: Column(children: [
-                const SizedBox(height: heroHeight * 0.285),
+                const SizedBox(height: heroHeight * 0.24),
                 Text('H A P P Y', style: context.text.labelMedium?.copyWith(color: _ivory, fontWeight: FontWeight.w800, letterSpacing: 2)),
-                Text('Diwali', style: festiveDisplay(context, size: 62, color: diwaliGold)),
+                Text('Diwali', style: festiveDisplay(context, size: 48, color: diwaliGold)),
                 const SizedBox(height: 2),
                 SizedBox(
                   width: 180,
