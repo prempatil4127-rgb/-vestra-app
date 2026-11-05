@@ -43,6 +43,17 @@ test('an occasion\'s own photo wins, and edits show straight away', async () => 
   assert.deepEqual([out.title, out.image], ['Out tonight', 'https://cdn.vestra.in/out.jpg'])
 })
 
+test('a festival in season hides the everyday occasion with the same tag, so no two tiles open the same list', async () => {
+  await admin('ops_save_occasion', { p: { title: 'Festive', tag: 'festive', sort: 20 } })
+  let titles = (await shown()).map((o) => o.title)
+  assert.ok(titles.includes('Diwali nights') && !titles.includes('Festive'), titles.join(', '))
+
+  const [diwali] = (await admin('ops_occasions', {})).filter((o) => o.title === 'Diwali nights')
+  await admin('ops_save_occasion', { p: { ...diwali, starts_on: day(-5), ends_on: day(-2) } }) // the festival is over
+  titles = (await shown()).map((o) => o.title)
+  assert.ok(titles.includes('Festive') && !titles.includes('Diwali nights'), titles.join(', '))
+})
+
 test('only ops edit occasions, and bad values are refused', async () => {
   await fails(raj('ops_save_occasion', { p: { title: 'Mine', tag: 'party' } }), 'NOT_ALLOWED')
   await fails(raj('ops_occasions', {}), 'NOT_ALLOWED')

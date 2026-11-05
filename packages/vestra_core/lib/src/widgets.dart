@@ -132,7 +132,8 @@ class _KindPainter extends CustomPainter {
 
 /// Product picture: the photo when there is one, otherwise a colour swatch with the item's outline.
 class ProductSwatch extends StatelessWidget {
-  const ProductSwatch({super.key, this.hex, this.category, this.image, this.tag, this.radius = 14, this.fit = BoxFit.cover});
+  const ProductSwatch(
+      {super.key, this.hex, this.category, this.image, this.tag, this.radius = 14, this.fit = BoxFit.cover, this.alignment = Alignment.center});
   final String? hex;
   final String? category;
   final String? image;
@@ -141,6 +142,9 @@ class ProductSwatch extends StatelessWidget {
 
   /// cover fills the box (cropping); contain shows the whole photo on a soft wash of the item's colour.
   final BoxFit fit;
+
+  /// Which part of a cropped photo stays in view.
+  final Alignment alignment;
 
   @override
   Widget build(BuildContext context) {
@@ -164,6 +168,7 @@ class ProductSwatch extends StatelessWidget {
             : Image.network(
                 imageUrl(image!),
                 fit: fit,
+                alignment: alignment,
                 // The swatch stands in while the photo loads, and if it can't.
                 frameBuilder: (_, child, frame, sync) => sync || frame != null ? child : swatch,
                 errorBuilder: (_, _, _) => swatch,

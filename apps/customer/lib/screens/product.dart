@@ -348,7 +348,8 @@ class _GalleryState extends State<_Gallery> {
     final images = [for (final i in p['images'] as List) i as String];
     final c = context.colors;
     Widget picture(String? image) =>
-        ProductSwatch(hex: widget.hex, category: p['category_slug'] as String?, image: image, radius: 0);
+        // The hero is wider than the 4:5 photos, so crop from the bottom: the model's face stays in view.
+        ProductSwatch(hex: widget.hex, category: p['category_slug'] as String?, image: image, radius: 0, alignment: const Alignment(0, -0.7));
     final screen = MediaQuery.sizeOf(context);
     // Tall enough to sell the piece, short enough that the sizes and the add button show on the first screen.
     return SizedBox(
