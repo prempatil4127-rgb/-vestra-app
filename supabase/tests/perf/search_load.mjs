@@ -89,6 +89,7 @@ const queries = [
   ['2-word Hinglish', 'laal saadi'], ['3-word Hinglish', 'shaadi ke liye'], ['3-word English', 'red cotton kurta'],
   ['meaning (cached vector)', 'baraat ki raat'], ['zero results', 'zxqv blorp'],
   ['inside the Sarees page', 'cotton', { p_category: 'women-sarees' }],
+  ['price Rs 1,000-1,500', 'kurta', { p_min_price: 100000, p_max_price: 150000 }],
 ]
 console.log(`\n| query | kind | results | P50 ms | P95 ms |\n|---|---|---|---|---|`)
 for (const [kind, q, args] of queries) {
