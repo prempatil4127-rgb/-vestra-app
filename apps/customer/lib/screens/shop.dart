@@ -41,8 +41,8 @@ Color sectionHue(BuildContext context, String? slug) => switch (slug) {
 /// Clothes get sizes, a size guide and try at the door; beauty and home decor don't.
 bool isApparel(String? categorySlug) => RegExp(r'^(women|men)-').hasMatch(categorySlug ?? '');
 
-void openProduct(BuildContext context, String id) =>
-    Navigator.push(context, MaterialPageRoute(builder: (_) => ProductScreen(id: id)));
+void openProduct(BuildContext context, String id, {VoidCallback? onAdd}) =>
+    Navigator.push(context, MaterialPageRoute(builder: (_) => ProductScreen(id: id, onAdd: onAdd)));
 
 /// Opens the category page for a section ("women"), one of its categories ("women-dresses") or a sub-category
 /// ("women-dresses-maxi").
@@ -70,8 +70,11 @@ void applyCoupon(BuildContext context, String code) {
 // Product card ---------------------------------------------------------------------
 
 class ProductCard extends StatelessWidget {
-  const ProductCard({super.key, required this.product});
+  const ProductCard({super.key, required this.product, this.onOpen, this.onAdd});
   final Json product;
+
+  /// Called as the product is opened, and as it goes into the bag from the card or its page (search counts these).
+  final VoidCallback? onOpen, onAdd;
 
   @override
   Widget build(BuildContext context) {
@@ -86,7 +89,10 @@ class ProductCard extends StatelessWidget {
       type: MaterialType.transparency,
       child: InkWell(
           borderRadius: radius,
-          onTap: () => openProduct(context, p['id'] as String),
+          onTap: () {
+            onOpen?.call();
+            openProduct(context, p['id'] as String, onAdd: onAdd);
+          },
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             // The photo takes whatever height the grid gives; the text block below is fixed.
             Expanded(
@@ -107,7 +113,7 @@ class ProductCard extends StatelessWidget {
                   Positioned(left: 0, top: 10, child: _Ribbon('New in', color: c.ink)),
                 Positioned(right: 4, top: 4, child: WishHeart(product: p['id'] as String)),
                 if (p['rating'] case final Json r when inStock) Positioned(left: 8, bottom: 8, child: RatingPill(r)),
-                if (inStock) Positioned(right: 6, bottom: 6, child: _AddButton(product: p)),
+                if (inStock) Positioned(right: 6, bottom: 6, child: _AddButton(product: p, onAdd: onAdd)),
               ]),
               ),
             ),
@@ -224,8 +230,9 @@ class _Ribbon extends StatelessWidget {
 
 /// ADD on a card. One-size items go straight into the bag; anything with a choice opens the quick picker.
 class _AddButton extends StatefulWidget {
-  const _AddButton({required this.product});
+  const _AddButton({required this.product, this.onAdd});
   final Json product;
+  final VoidCallback? onAdd;
 
   @override
   State<_AddButton> createState() => _AddButtonState();
@@ -246,14 +253,19 @@ class _AddButtonState extends State<_AddButton> {
     final sel = SkuSelection(p);
     if (sel.skus.length == 1) {
       final (label, sku) = sel.addLabel();
-      sku == null ? showNote(context, label) : addToBag(context, p, sku);
+      if (sku == null) {
+        showNote(context, label);
+      } else {
+        addToBag(context, p, sku);
+        widget.onAdd?.call();
+      }
       return;
     }
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (_) => _QuickAdd(product: p, selection: sel),
+      builder: (_) => _QuickAdd(product: p, selection: sel, onAdd: widget.onAdd),
     );
   }
 
@@ -320,9 +332,10 @@ class _AddButtonState extends State<_AddButton> {
 }
 
 class _QuickAdd extends StatefulWidget {
-  const _QuickAdd({required this.product, required this.selection});
+  const _QuickAdd({required this.product, required this.selection, this.onAdd});
   final Json product;
   final SkuSelection selection;
+  final VoidCallback? onAdd;
 
   @override
   State<_QuickAdd> createState() => _QuickAddState();
@@ -374,6 +387,7 @@ class _QuickAddState extends State<_QuickAdd> {
                       : () {
                           Navigator.pop(context);
                           addToBag(context, p, sku);
+                          widget.onAdd?.call();
                         },
                   child: Text(label),
                 ),

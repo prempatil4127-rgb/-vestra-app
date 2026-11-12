@@ -69,7 +69,11 @@ test('swiping right hearts an item, every swipe leaves the deck, and undo takes 
   const fresh = as(await user('919811100602'))
   const deck = await fresh('discover_deck', { p_store: baner.id })
   assert.ok(deck.length >= 5 && deck.every((c) => c.in_stock))
-  const [a, b] = deck
+  // The disliked card is from another category: a dislike lowers its whole category in the deck, and with a same-category
+  // pair the undone card could sink below the 20 shown (whether the first two cards share one was down to random ids).
+  const [a] = deck
+  const b = deck.find((c) => c.category !== a.category)
+  assert.ok(b, 'the deck has a card from another category')
   await fresh('discover_swipe', { p_product: a.id, p_liked: true })
   await fresh('discover_swipe', { p_product: b.id, p_liked: false })
   assert.deepEqual(await fresh('my_wishlist_ids', {}), [a.id])

@@ -28,7 +28,8 @@ class CustomerApp extends StatelessWidget {
         builder: (context, season, _) => MaterialApp(
           title: 'Vestra',
           debugShowCheckedModeBanner: false,
-          theme: season == 'diwali' ? vestraTheme(Brightness.dark).copyWith(pageTransitionsTheme: _archPages) : vestraTheme(Brightness.dark),
+          theme: _withTamil(
+              season == 'diwali' ? vestraTheme(Brightness.dark).copyWith(pageTransitionsTheme: _archPages) : vestraTheme(Brightness.dark)),
           builder: (context, child) {
             Loader.art = season == 'diwali' ? const DiyaLoader() : null;
             return PhoneFrame(child: _Intro(child: child!));
@@ -36,6 +37,15 @@ class CustomerApp extends StatelessWidget {
           home: const Root(),
         ),
       );
+}
+
+/// Tamil letters fall back to Noto Sans Tamil, bundled with this app only, after the shared Devanagari fallback.
+ThemeData _withTamil(ThemeData t) {
+  final fallback = [...?t.textTheme.bodyMedium?.fontFamilyFallback, 'Noto Sans Tamil'];
+  return t.copyWith(
+    textTheme: t.textTheme.apply(fontFamilyFallback: fallback),
+    primaryTextTheme: t.primaryTextTheme.apply(fontFamilyFallback: fallback),
+  );
 }
 
 // iPhones keep their own transition, because it carries the swipe to go back.

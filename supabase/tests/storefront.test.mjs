@@ -36,11 +36,12 @@ test('ops edit the search words customers see; a bad list is refused', async () 
 test('home has banners, sections with pictures, and the coupons this customer can use', async () => {
   const front = await asha('storefront')
   assert.equal(front.offers.length, 6)
-  assert.deepEqual(front.categories.map((c) => c.slug), ['women', 'men', 'beauty', 'home'], 'only groups with live products')
+  assert.deepEqual(front.categories.map((c) => c.slug), ['women', 'men', 'beauty', 'home', 'footwear', 'accessories', 'jewellery'],
+    'only groups with live products')
   assert.ok(front.categories.every((c) => c.image && c.children.every((k) => k.image)), 'every category has a picture')
   assert.deepEqual(front.coupons.map((c) => c.code), ['WELCOME100', 'PUNE20'])
   const decor = await asha('browse', { p_store: address.store_id, p_category: 'home' })
-  assert.equal(decor.length, 8)
+  assert.equal(decor.length, 22)
   assert.ok(decor.every((p) => p.image.startsWith('https://')))
 })
 

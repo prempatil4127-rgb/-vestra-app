@@ -131,7 +131,8 @@ test('auto-plan shares each series\' columns by demand, with no gaps or overlaps
   for (const r of applied.planogram.racks) {
     for (const s of r.slots) assert.equal(seriesOf[s.category_id], r.series, `${s.category} on ${r.code}`)
   }
-  assert.ok(applied.planogram.unplaced.every((u) => u.series === 'H' && !u.has_racks), 'only home decor, which has no racks yet')
+  assert.ok(applied.planogram.unplaced.every((u) => !['A', 'B'].includes(u.series) && !u.has_racks),
+    'only series with no racks yet (home decor, footwear, jewellery, accessories)')
 })
 
 test('a spreadsheet import checks every row, previews, then applies all at once', async () => {

@@ -17,20 +17,24 @@ import 'shop.dart';
 import 'tryon.dart';
 
 class ProductScreen extends StatelessWidget {
-  const ProductScreen({super.key, required this.id});
+  const ProductScreen({super.key, required this.id, this.onAdd});
   final String id;
+
+  /// Called when the shopper puts it in the bag, e.g. to count a search that led here.
+  final VoidCallback? onAdd;
 
   @override
   Widget build(BuildContext context) => Live<Json>(
         load: () async => asJson(await api('product_detail', {'p_product': id, 'p_store': app.storeId})),
         wrap: (w) => Scaffold(appBar: AppBar(), body: w),
-        builder: (context, p, _) => _ProductBody(product: p),
+        builder: (context, p, _) => _ProductBody(product: p, onAdd: onAdd),
       );
 }
 
 class _ProductBody extends StatefulWidget {
-  const _ProductBody({required this.product});
+  const _ProductBody({required this.product, this.onAdd});
   final Json product;
+  final VoidCallback? onAdd;
 
   @override
   State<_ProductBody> createState() => _ProductBodyState();
@@ -304,7 +308,14 @@ class _ProductBodyState extends State<_ProductBody> {
                 const SizedBox(width: 16),
                 Expanded(
                   child: !soldOut
-                      ? FilledButton(onPressed: sku == null ? null : () => addToBag(context, p, sku), child: Text(label))
+                      ? FilledButton(
+                          onPressed: sku == null
+                              ? null
+                              : () {
+                                  addToBag(context, p, sku);
+                                  widget.onAdd?.call();
+                                },
+                          child: Text(label))
                       : picked['alert'] == true
                           ? OutlinedButton.icon(
                               onPressed: null,

@@ -26,3 +26,8 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  # Tamil letters (search chips, tags): the shared fonts in vestra_core have none. OFL, see fonts/NotoSansTamil-OFL.txt.
+  fonts:
+    - family: Noto Sans Tamil
+      fonts:
+        - asset: fonts/NotoSansTamil.ttf

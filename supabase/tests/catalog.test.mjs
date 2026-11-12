@@ -23,7 +23,8 @@ test('the tree has every catalog, its categories and their sub-categories', asyn
   const kurtas = women.children.find((k) => k.slug === 'women-kurtas')
   assert.deepEqual(kurtas.children.map((k) => k.name).slice(0, 3), ['Kurtas', 'Kurta sets', 'Kurtis'])
   const shop = (await customer('storefront')).categories.map((c) => c.slug)
-  assert.deepEqual(shop, ['women', 'men', 'beauty', 'home'], 'the app only shows groups with live products')
+  assert.deepEqual(shop, ['women', 'men', 'beauty', 'home', 'footwear', 'accessories', 'jewellery'],
+    'the app only shows groups with live products (nothing for kids yet)')
   const total = (await sql(`select count(*)::int as n from categories`))[0].n
   assert.ok(total > 200, `${total} nodes`)
 })
@@ -31,7 +32,8 @@ test('the tree has every catalog, its categories and their sub-categories', asyn
 test('products in a sub-category show under its category and catalog, and search finds them by any of those', async () => {
   await sql(`update products set category_id = (select id from categories where slug = 'beauty-eyes-liner')
              where title in ('Liquid Eyeliner', 'Smudge-proof Kajal')`)
-  assert.deepEqual((await titles({ p_category: 'beauty-eyes-liner' })).sort(), ['Liquid Eyeliner', 'Smudge-proof Kajal'])
+  assert.deepEqual((await titles({ p_category: 'beauty-eyes-liner' })).sort(),
+    ['Ayurvedic Kajal Pencil', 'Liquid Eyeliner', 'Smudge-proof Kajal'])
   assert.ok((await titles({ p_category: 'beauty-eyes' })).includes('Liquid Eyeliner'))
   assert.ok((await titles({ p_category: 'beauty' })).includes('Liquid Eyeliner'))
   assert.ok((await titles({ p_query: 'eyeliner' })).includes('Smudge-proof Kajal'), 'by sub-category name')
@@ -43,7 +45,7 @@ test('products in a sub-category show under its category and catalog, and search
   const chips = await customer('search_categories', { p_query: 'kajal' })
   assert.deepEqual(chips.map((c) => [c.slug, c.path]), [['beauty-eyes-liner', 'Beauty › Eyes']])
   assert.ok((await customer('search_categories', { p_query: 'dress' })).some((c) => c.slug === 'women-dresses'))
-  assert.deepEqual(await customer('search_categories', { p_query: 'jhumka' }), [], 'nothing to buy there yet')
+  assert.deepEqual(await customer('search_categories', { p_query: 'payal' }), [], 'nothing to buy there yet')
 })
 
 test('ops add, edit, assign and switch off nodes; rules pass down', async () => {
@@ -65,7 +67,7 @@ test('ops add, edit, assign and switch off nodes; rules pass down', async () => 
   assert.equal(liner.rules.size_type, 'shade', 'from Eyes')
   assert.equal(Number(liner.rules.gst_rate), 18, 'from Beauty')
   assert.equal(liner.rules.path, 'Beauty › Eyes › Kajal & eyeliner')
-  assert.equal(liner.products, 2)
+  assert.equal(liner.products, 3)
   assert.ok(b.products >= 2)
 
   // Switching Eyes off hides it and everything under it from customers.
@@ -82,7 +84,7 @@ test('nodes with products move them before they can be removed', async () => {
   await fails(admin('ops_delete_catalog_node', { p_id: liner.id }), 'HAS_PRODUCTS')
   await fails(admin('ops_delete_catalog_node', { p_id: (await sql(`select id from categories where slug = 'beauty-eyes'`))[0].id }), 'HAS_CHILDREN')
   await fails(admin('ops_move_catalog_products', { p_from: 'beauty-eyes', p_to: 'beauty-eyes-liner' }), 'BAD_MOVE')
-  assert.equal(await admin('ops_move_catalog_products', { p_from: 'beauty-eyes-liner', p_to: 'beauty-eyes-mascara' }), 2)
+  assert.equal(await admin('ops_move_catalog_products', { p_from: 'beauty-eyes-liner', p_to: 'beauty-eyes-mascara' }), 3)
   await admin('ops_delete_catalog_node', { p_id: liner.id })
   assert.equal((await sql(`select count(*)::int as n from categories where slug = 'beauty-eyes-liner'`))[0].n, 0)
   await fails(customer('ops_catalog'), 'NOT_ALLOWED')

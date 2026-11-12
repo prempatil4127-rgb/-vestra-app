@@ -23,6 +23,7 @@ import 'trucks.dart';
 import 'brand_account.dart';
 import 'catalog.dart';
 import 'city.dart';
+import 'search.dart';
 import 'ui.dart';
 
 List<ConsolePage> opsPages({required bool admin}) => [
@@ -58,6 +59,13 @@ List<ConsolePage> opsPages({required bool admin}) => [
   ConsolePage('Catalogs', Icons.account_tree_outlined, (_) => const CatalogPage(), group: 'Catalog'),
   ConsolePage('Listings', Icons.fact_check_outlined, (_) => const _Listings(), group: 'Catalog'),
   ConsolePage('Brands', Icons.storefront_outlined, (_) => const _Brands(), group: 'Catalog'),
+  // How shoppers search, and the tags and synonyms that teach search their words
+  ConsolePage('Search dashboard', Icons.manage_search_rounded, (_) => const SearchDashboardPage(), group: 'Search'),
+  ConsolePage('Search log', Icons.list_alt_rounded, (_) => const SearchLogPage(), group: 'Search'),
+  ConsolePage('Review AI tags', Icons.rate_review_outlined, (_) => const TagReviewPage(), group: 'Search'),
+  ConsolePage('Products & tags', Icons.sell_outlined, (_) => const ProductTagsPage(), group: 'Search'),
+  ConsolePage('Test search', Icons.science_outlined, (_) => const SearchTestPage(), group: 'Search'),
+  ConsolePage('Synonyms & chips', Icons.translate_rounded, (_) => const SynonymsPage(), group: 'Search'),
   // Offers and money
   ConsolePage('Offers & coupons', Icons.local_offer_outlined, (_) => const OffersPage(), group: 'Sales & money'),
   ConsolePage('Payouts', Icons.account_balance_outlined, (_) => const _Payouts(), group: 'Sales & money'),
@@ -156,22 +164,26 @@ class _Dashboard extends StatelessWidget {
           const SectionLabel('Stores'),
           const SizedBox(height: 8),
           TableCard(
-            columns: const ['Store', 'Open', 'In queue', 'On the way', 'Late', 'Riders online', 'Riders free', 'Demand'],
+            // Kept narrow enough to fit a 1280 px window beside the sidebar: riders as "free / online" (as in the store
+            // card), the store's code in its tooltip.
+            columns: const ['Store', 'Open', 'In queue', 'On the way', 'Late', 'Riders free / online', 'Demand'],
             rows: [
               for (final s in asList(d['stores']))
                 DataRow(
                   onSelectChanged: (_) => showStore(context, asJson(s)),
                   cells: [
-                    DataCell(Text('${s['code']} · ${s['name']}', style: TextStyle(color: c.accent))),
+                    DataCell(Tooltip(message: '${s['code']}', child: Text('${s['name']}', style: TextStyle(color: c.accent)))),
                     DataCell(s['open'] == true ? StatusPill('Open', color: c.ok) : StatusPill('Closed', color: c.muted)),
                     monoCell(context, '${s['queue']}'),
                     monoCell(context, '${s['on_the_way']}'),
                     monoCell(context, '${s['late']}', color: (s['late'] as num) > 0 ? c.danger : null),
-                    monoCell(context, '${s['riders_online']}'),
-                    monoCell(context, '${s['riders_free'] ?? '–'}'),
+                    monoCell(context, '${s['riders_free'] ?? '–'} / ${s['riders_online']}'),
                     // Surge: not enough free riders for the orders waiting, so new rider orders pay the surge fee.
                     DataCell(((s['surge_fee'] as num?) ?? 0) > 0
-                        ? StatusPill('High demand · +${rupees(s['surge_fee'] as num)}', color: c.warn)
+                        ? Tooltip(
+                            message: 'High demand: rider orders pay ${rupees(s['surge_fee'] as num)} more',
+                            child: StatusPill('High · +${rupees(s['surge_fee'] as num)}', color: c.warn),
+                          )
                         : StatusPill('Normal', color: c.ok)),
                   ],
                 ),

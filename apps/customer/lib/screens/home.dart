@@ -1007,6 +1007,15 @@ class _SearchScreenState extends State<SearchScreen> {
   String? _shown;
   var _filter = const ListFilter();
 
+  /// The shopper picked [_shown] from a chip rather than typing it.
+  bool _suggested = false;
+
+  /// Names the search on screen, so opening a result or adding one to the bag counts for it (null for guests).
+  String? _event;
+
+  /// Bumped for each new search (typed or picked); a reload for new filters alone isn't logged as another search.
+  int _searches = 0, _logged = -1;
+
   /// The shopper's last searches on this phone, newest first.
   static const _recentKey = 'recent_searches';
   List<String> _recent = const [];
@@ -1043,15 +1052,44 @@ class _SearchScreenState extends State<SearchScreen> {
     _debounce = Timer(const Duration(milliseconds: 250), () => setState(() => _term = v.trim()));
   }
 
-  void _use(String term) {
+  void _use(String term, {bool suggested = false}) {
     _query.text = term;
     FocusScope.of(context).unfocus();
     final t = term.trim();
     setState(() {
       _term = t;
       _shown = t.isEmpty ? null : t;
+      _suggested = suggested;
+      _searches++;
     });
     if (t.isNotEmpty) _remember(t);
+  }
+
+  /// Another saved address that the store search used delivers to, offered as "Use <label>" (null: none, or the
+  /// current address is served by it).
+  Json? _otherAddress;
+
+  /// Search answered from another store than the current address's. The addresses are read again once for this search
+  /// (their stores may have changed), keeping the current address: if its store is now that one, the app has
+  /// switched. Otherwise the shopper is offered the saved address that store delivers to; the address never changes
+  /// by itself.
+  Future<void> _followStore(Json store, int n) async {
+    try {
+      await app.loadAddresses();
+    } catch (_) {
+      // the banner still says which store the results came from
+    }
+    if (!mounted || n != _searches) return;
+    setState(() => _otherAddress =
+        app.storeId == store['id'] ? null : app.addresses.where((a) => a['store_id'] == store['id']).firstOrNull);
+  }
+
+  /// Counts a result opened ('click') or put in the bag ('add_to_cart'); never gets in the shopper's way.
+  void _track(String action, Json product) {
+    final event = _event;
+    if (event != null && signedIn) {
+      api('track_search_action', {'p_event': event, 'p_action': action, 'p_product': product['id']}).ignore();
+    }
   }
 
   void _open(Json s) => switch (s['kind']) {
@@ -1120,6 +1158,24 @@ class _SearchScreenState extends State<SearchScreen> {
         ),
         body: _query.text.trim().isEmpty
             ? ListView(padding: const EdgeInsets.all(16), children: [
+                // Ready-made searches in any language, e.g. "लाल साड़ी"; set in Console under Synonyms & chips.
+                Live<List<Json>>(
+                  load: () async => asList(await api('search_intents')),
+                  wrap: (_) => const SizedBox.shrink(),
+                  builder: (context, intents, _) => intents.isEmpty
+                      ? const SizedBox.shrink()
+                      : Padding(
+                          padding: const EdgeInsets.only(bottom: 20),
+                          child: Wrap(spacing: 8, runSpacing: 8, children: [
+                            for (final i in intents)
+                              ActionChip(
+                                avatar: const Icon(Icons.trending_up_rounded, size: 16),
+                                label: Text(i['label'] as String),
+                                onPressed: () => _use(i['query'] as String, suggested: true),
+                              ),
+                          ]),
+                        ),
+                ),
                 const _AskVestraCard(),
                 const SizedBox(height: 20),
                 const RecentlyViewed(edge: 0),
@@ -1140,21 +1196,90 @@ class _SearchScreenState extends State<SearchScreen> {
                 Wrap(spacing: 8, runSpacing: 8, children: [
                   for (final t in app.words('popular_searches',
                       const ['kurta', 'party top', 'linen', 'lip tint', 'sunscreen', 'candle', 'cushion', 'kajal', 'shirt']))
-                    ActionChip(label: Text(t), onPressed: () => _use(t)),
+                    ActionChip(label: Text(t), onPressed: () => _use(t, suggested: true)),
                 ]),
               ])
             : _shown == null
                 ? _suggestions()
-            : Live<(List<Json>, List<Json>)>(
-                key: ValueKey('$_shown|${_filter.key}'),
+            : Live<(List<Json>, List<Json>, Json, String?)>(
+                key: ValueKey('$_shown|$_searches|${_filter.key}'),
                 loadingLabel: 'Searching for "$_shown"…',
-                load: () async => (
-                  asList(await api('search_categories', {'p_query': _shown})),
-                  asList(await api('browse', {'p_store': app.storeId, 'p_query': _shown, 'p_limit': 60, ..._filter.args})),
-                ),
-                builder: (context, found, _) {
-                  final (categories, products) = found;
+                load: () async {
+                  // Which search this is: a newer one may start before this answer comes back.
+                  final n = _searches;
+                  final log = _logged < n;
+                  if (log) {
+                    _logged = n;
+                    _otherAddress = null;
+                  }
+                  final categories = asList(await api('search_categories', {'p_query': _shown}));
+                  final Json found;
+                  try {
+                    found = asJson(await api('search_products', {
+                      'p_store': app.storeId,
+                      'p_query': _shown,
+                      'p_limit': 60,
+                      'p_from_suggestion': _suggested,
+                      ..._filter.args,
+                      'p_log': log,
+                    }));
+                  } on ApiException catch (e) {
+                    if (e.code != 'NOT_SERVICEABLE' && e.code != 'RATE_LIMITED') rethrow;
+                    return (categories, const <Json>[], const <String, dynamic>{}, e.code);
+                  }
+                  final store = found['store'] is Map ? asJson(found['store']) : const <String, dynamic>{};
+                  if (n == _searches && mounted) {
+                    if (log) _event = found['event_id'] as String?; // kept through filter reloads
+                    if (log && store['changed'] == true) _followStore(store, n); // once per search
+                  }
+                  return (categories, asList(found['results']), store, null);
+                },
+                builder: (context, found, reload) {
+                  final (categories, products, store, problem) = found;
+                  // After the shopper adds or changes an address, search again for it.
+                  Future<void> pickAddress() async {
+                    await showAddressSheet(context);
+                    if (mounted) setState(() => _searches++);
+                  }
+
+                  if (problem == 'RATE_LIMITED') {
+                    return MessagePanel(
+                      icon: Icons.hourglass_top_rounded,
+                      title: 'Too many searches',
+                      body: 'Wait a moment, then try again.',
+                      action: 'Try again',
+                      onAction: reload,
+                    );
+                  }
+                  if (problem == 'NOT_SERVICEABLE') {
+                    return app.addresses.isEmpty
+                        ? MessagePanel(
+                            icon: Icons.add_location_alt_outlined,
+                            title: 'Add an address to see what\'s in stock near you',
+                            action: 'Add address',
+                            onAction: pickAddress,
+                          )
+                        : MessagePanel(
+                            icon: Icons.wrong_location_outlined,
+                            title: 'We don\'t deliver here yet',
+                            body: 'Pick another address and we\'ll show what the nearest Vestra store has.',
+                            action: 'Change address',
+                            onAction: pickAddress,
+                          );
+                  }
                   return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    if (store.isNotEmpty)
+                      _StoreLine(
+                        store: store,
+                        other: _otherAddress,
+                        onUse: (a) {
+                          app.useAddress(a);
+                          setState(() {
+                            _otherAddress = null;
+                            _searches++; // search again at that address's store
+                          });
+                        },
+                      ),
                     // Categories that match, e.g. "kurta" offers Women › Kurtas & suits and Men › Kurtas & ethnic.
                     if (categories.isNotEmpty)
                       SizedBox(
@@ -1187,13 +1312,67 @@ class _SearchScreenState extends State<SearchScreen> {
                               padding: const EdgeInsets.all(16),
                               gridDelegate: productGridDelegate,
                               itemCount: products.length,
-                              itemBuilder: (context, i) => ProductCard(product: products[i]),
+                              itemBuilder: (context, i) => ProductCard(
+                                product: products[i],
+                                onOpen: () => _track('click', products[i]),
+                                onAdd: () => _track('add_to_cart', products[i]),
+                              ),
                             ),
                     ),
                   ]);
                 },
               ),
       );
+}
+
+/// One slim line over search results: which store they come from and how fast it delivers, whether it's closed, and
+/// when search moved to the store that serves the shopper's address.
+class _StoreLine extends StatelessWidget {
+  const _StoreLine({required this.store, this.other, required this.onUse});
+  final Json store;
+
+  /// A saved address this store delivers to, when it isn't the one in use: offered, never switched to by itself.
+  final Json? other;
+  final ValueChanged<Json> onUse;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final name = store['name'] as String;
+    final open = store['open'] != false;
+    final eta = store['eta_min'], express = store['express_eta_min'];
+    final line = !open
+        ? '$name is closed right now. You can still look around.'
+        : 'From $name${eta == null ? '' : ' · $eta min'}${express == null || express == eta ? '' : ' (Express $express min)'}';
+    return Container(
+      color: open ? c.tint : c.warn.withValues(alpha: 0.14),
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Icon(open ? Icons.bolt_rounded : Icons.storefront_outlined, size: 16, color: open ? c.accent : c.warn),
+          const SizedBox(width: 6),
+          Expanded(child: Text(line, style: context.text.bodySmall?.copyWith(color: c.ink, fontWeight: FontWeight.w700))),
+        ]),
+        if (store['changed'] == true)
+          Padding(
+            padding: const EdgeInsets.only(left: 22, top: 2),
+            child: other == null
+                ? Text(
+                    app.storeId == store['id']
+                        ? 'Showing products from $name, the store that delivers to your address.'
+                        : 'Showing products from $name.',
+                    style: context.text.bodySmall)
+                : Row(children: [
+                    Expanded(
+                      child: Text('Showing products from $name, which delivers to your ${other!['label']} address.',
+                          style: context.text.bodySmall),
+                    ),
+                    TextButton(onPressed: () => onUse(other!), child: Text('Use ${other!['label']}')),
+                  ]),
+          ),
+      ]),
+    );
+  }
 }
 
 /// The festival shelf: pieces tagged festive that are in stock near you.

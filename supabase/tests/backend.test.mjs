@@ -82,12 +82,15 @@ test('addresses are saved with their store and drone pad', async () => {
 
 test('browse, search and product detail show only sellable stock', async () => {
   const store = ashaAddress.store_id
-  const all = await asha('browse', { p_store: store })
-  assert.equal(all.length, 30, 'live products only (one is still in review)')
+  const all = await asha('browse', { p_store: store, p_limit: 100 })
+  const [{ live }] = await sql(`select count(*)::int as live from products where status = 'live'`)
+  assert.equal(all.length, live, 'live products only (one is still in review)')
+  assert.equal((await asha('browse', { p_store: store })).length, 40, 'a page is 40 by default')
   assert.ok(all.every((p) => p.in_stock))
   assert.deepEqual((await asha('browse', { p_store: store, p_category: 'beauty' })).map((p) => p.category).sort(),
-    ['beauty-eyes-liner', 'beauty-eyes-liner', 'beauty-eyes-shadow', 'beauty-lips-tint', 'beauty-skin-serum',
-     'beauty-skin-sunscreen'], 'sub-categories count under their catalog')
+    ['beauty-body', 'beauty-eyes-liner', 'beauty-eyes-liner', 'beauty-eyes-liner', 'beauty-eyes-shadow', 'beauty-face',
+     'beauty-fragrance-perfume', 'beauty-lips-lipstick', 'beauty-lips-tint', 'beauty-nails', 'beauty-skin-cleanser',
+     'beauty-skin-serum', 'beauty-skin-sunscreen', 'beauty-skin-sunscreen'], 'sub-categories count under their catalog')
   const typo = await asha('browse', { p_store: store, p_query: 'kajall' })
   assert.equal(typo[0].title, 'Smudge-proof Kajal')
   assert.ok((await asha('browse', { p_store: store, p_query: 'party' })).length >= 5)
