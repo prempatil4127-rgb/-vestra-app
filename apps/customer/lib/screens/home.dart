@@ -179,6 +179,8 @@ class _HomeScreenState extends State<HomeScreen> {
                     if (isDiwali && _section == null) SliverToBoxAdapter(child: _FestiveSpecials(key: ValueKey('festive-$_version'))),
                     if (fashion && asList(app.storefront['looks']).isNotEmpty)
                       SliverToBoxAdapter(child: _LooksRow(looks: asList(app.storefront['looks']))),
+                    if (_section == null)
+                      SliverToBoxAdapter(child: _NewAtVestra(key: ValueKey('new-${app.storeId}-$_version'))),
                     if (_section == null) SliverToBoxAdapter(child: RecentlyViewed(key: ValueKey(_version))),
                     // Every section's categories live in Explore; a section tab shows its own here.
                     if (_current != null) SliverToBoxAdapter(child: _CategoryGrid(section: _current)),
@@ -1074,23 +1076,12 @@ class _SearchScreenState extends State<SearchScreen> {
   /// switched. Otherwise the shopper is offered the saved address that store delivers to; the address never changes
   /// by itself.
   Future<void> _followStore(Json store, int n) async {
-    try {
-      await app.loadAddresses();
-    } catch (_) {
-      // the banner still says which store the results came from
-    }
+    final other = await otherAddressFor(store);
     if (!mounted || n != _searches) return;
-    setState(() => _otherAddress =
-        app.storeId == store['id'] ? null : app.addresses.where((a) => a['store_id'] == store['id']).firstOrNull);
+    setState(() => _otherAddress = other);
   }
 
-  /// Counts a result opened ('click') or put in the bag ('add_to_cart'); never gets in the shopper's way.
-  void _track(String action, Json product) {
-    final event = _event;
-    if (event != null && signedIn) {
-      api('track_search_action', {'p_event': event, 'p_action': action, 'p_product': product['id']}).ignore();
-    }
-  }
+  void _track(String action, Json product) => trackSearch(_event, action, product);
 
   void _open(Json s) => switch (s['kind']) {
         'product' => Navigator.push(context, MaterialPageRoute(builder: (_) => ProductScreen(id: s['ref'] as String))),
@@ -1242,31 +1233,7 @@ class _SearchScreenState extends State<SearchScreen> {
                     if (mounted) setState(() => _searches++);
                   }
 
-                  if (problem == 'RATE_LIMITED') {
-                    return MessagePanel(
-                      icon: Icons.hourglass_top_rounded,
-                      title: 'Too many searches',
-                      body: 'Wait a moment, then try again.',
-                      action: 'Try again',
-                      onAction: reload,
-                    );
-                  }
-                  if (problem == 'NOT_SERVICEABLE') {
-                    return app.addresses.isEmpty
-                        ? MessagePanel(
-                            icon: Icons.add_location_alt_outlined,
-                            title: 'Add an address to see what\'s in stock near you',
-                            action: 'Add address',
-                            onAction: pickAddress,
-                          )
-                        : MessagePanel(
-                            icon: Icons.wrong_location_outlined,
-                            title: 'We don\'t deliver here yet',
-                            body: 'Pick another address and we\'ll show what the nearest Vestra store has.',
-                            action: 'Change address',
-                            onAction: pickAddress,
-                          );
-                  }
+                  if (problem != null) return SearchProblem(code: problem, onRetry: reload, onPickAddress: pickAddress);
                   return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                     if (store.isNotEmpty)
                       _StoreLine(
@@ -1373,6 +1340,247 @@ class _StoreLine extends StatelessWidget {
       ]),
     );
   }
+}
+
+/// Search answered from another store than the current address's. The addresses are read again (their stores may
+/// have changed): null if the current address is now served by that store, else the saved address it delivers to, to
+/// offer as "Use <label>". The address never changes by itself.
+Future<Json?> otherAddressFor(Json store) async {
+  try {
+    await app.loadAddresses();
+  } catch (_) {
+    // the banner still says which store the results came from
+  }
+  return app.storeId == store['id'] ? null : app.addresses.where((a) => a['store_id'] == store['id']).firstOrNull;
+}
+
+/// Counts a search result opened ('click') or put in the bag ('add_to_cart'); never gets in the shopper's way.
+void trackSearch(String? event, String action, Json product) {
+  if (event != null && signedIn) {
+    api('track_search_action', {'p_event': event, 'p_action': action, 'p_product': product['id']}).ignore();
+  }
+}
+
+/// What search shows instead of results when it says RATE_LIMITED or NOT_SERVICEABLE.
+class SearchProblem extends StatelessWidget {
+  const SearchProblem({super.key, required this.code, required this.onRetry, required this.onPickAddress});
+  final String code;
+  final VoidCallback onRetry, onPickAddress;
+
+  @override
+  Widget build(BuildContext context) {
+    if (code == 'RATE_LIMITED') {
+      return MessagePanel(
+        icon: Icons.hourglass_top_rounded,
+        title: 'Too many searches',
+        body: 'Wait a moment, then try again.',
+        action: 'Try again',
+        onAction: onRetry,
+      );
+    }
+    return app.addresses.isEmpty
+        ? MessagePanel(
+            icon: Icons.add_location_alt_outlined,
+            title: 'Add an address to see what\'s in stock near you',
+            action: 'Add address',
+            onAction: onPickAddress,
+          )
+        : MessagePanel(
+            icon: Icons.wrong_location_outlined,
+            title: 'We don\'t deliver here yet',
+            body: 'Pick another address and we\'ll show what the nearest Vestra store has.',
+            action: 'Change address',
+            onAction: onPickAddress,
+          );
+  }
+}
+
+/// A small search box over a category or brand page. While it's empty the page shows [browse] as before; with words
+/// in it, it searches only inside [scope] ({'p_category': slug} or {'p_brand': id}) with the same [filter].
+class SearchWithin extends StatefulWidget {
+  const SearchWithin(
+      {super.key, required this.hint, required this.scope, required this.browse, this.filter = const ListFilter(), this.header = const []});
+  final String hint;
+  final Json scope;
+  final ListFilter filter;
+
+  /// Shown between the box and the products, e.g. category chips and filters.
+  final List<Widget> header;
+  final Widget browse;
+
+  @override
+  State<SearchWithin> createState() => _SearchWithinState();
+}
+
+class _SearchWithinState extends State<SearchWithin> {
+  final _query = TextEditingController();
+  Timer? _debounce;
+  String _term = '';
+
+  /// Names the search on screen for tracking; kept through filter reloads, like SearchScreen's.
+  String? _event;
+
+  /// The search last logged, so a reload for new filters isn't logged as another search.
+  String? _logged;
+
+  /// Bumped when the shopper takes up the address offered below, to search again at that address's store.
+  int _round = 0;
+
+  /// A saved address that the store answering the search delivers to, as SearchScreen offers it.
+  Json? _otherAddress;
+
+  String get _key => '$_term|${widget.scope.values.join(',')}|$_round';
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _query.dispose();
+    super.dispose();
+  }
+
+  void _search(String v) {
+    _debounce?.cancel();
+    if (mounted) setState(() => _term = v.trim());
+  }
+
+  void _changed(String v) {
+    _debounce?.cancel();
+    setState(() {}); // shows or hides the clear button
+    _debounce = Timer(const Duration(milliseconds: 300), () => _search(v));
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+          child: TextField(
+            controller: _query,
+            textInputAction: TextInputAction.search,
+            onChanged: _changed,
+            onSubmitted: _search,
+            decoration: InputDecoration(
+              isDense: true,
+              hintText: widget.hint,
+              prefixIcon: const Icon(Icons.search_rounded, size: 20),
+              suffixIcon: _query.text.isEmpty
+                  ? null
+                  : IconButton(
+                      tooltip: 'Clear search',
+                      icon: const Icon(Icons.close_rounded, size: 18),
+                      onPressed: () {
+                        _query.clear();
+                        _search('');
+                      },
+                    ),
+            ),
+          ),
+        ),
+        ...widget.header,
+        Expanded(
+          child: _term.isEmpty
+              ? widget.browse
+              : Live<(List<Json>, Json, String?)>(
+                  key: ValueKey('$_key|${widget.filter.key}'),
+                  placeholder: const SkeletonGrid(padding: EdgeInsets.fromLTRB(16, 10, 16, 24)),
+                  load: () async {
+                    // A newer search may start before this answer comes back: only the current one keeps its event.
+                    final key = _key;
+                    final log = key != _logged;
+                    if (log) _otherAddress = null;
+                    final Json found;
+                    try {
+                      found = asJson(await api('search_products', {
+                        'p_store': app.storeId,
+                        'p_query': _term,
+                        ...widget.scope,
+                        'p_limit': 60,
+                        ...widget.filter.args,
+                        'p_log': log,
+                      }));
+                    } on ApiException catch (e) {
+                      if (e.code != 'NOT_SERVICEABLE' && e.code != 'RATE_LIMITED') rethrow;
+                      return (const <Json>[], const <String, dynamic>{}, e.code);
+                    }
+                    final store = found['store'] is Map ? asJson(found['store']) : const <String, dynamic>{};
+                    // Logged only once an answer arrives, so a retry after a failed call is still logged and tracked.
+                    if (log && mounted && key == _key) {
+                      _logged = key;
+                      _event = found['event_id'] as String?;
+                      if (store['changed'] == true) {
+                        otherAddressFor(store).then((a) {
+                          if (mounted && key == _key) setState(() => _otherAddress = a);
+                        });
+                      }
+                    }
+                    return (asList(found['results']), store, null);
+                  },
+                  builder: (context, found, reload) {
+                    final (products, store, problem) = found;
+                    if (problem != null) {
+                      return SearchProblem(
+                        code: problem,
+                        onRetry: reload,
+                        onPickAddress: () async {
+                          await showAddressSheet(context);
+                          if (mounted) reload();
+                        },
+                      );
+                    }
+                    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                      // Only when another store answered: the page around it shows the shopper's own store.
+                      if (store['changed'] == true)
+                        _StoreLine(
+                          store: store,
+                          other: _otherAddress,
+                          onUse: (a) {
+                            app.useAddress(a);
+                            setState(() {
+                              _otherAddress = null;
+                              _round++; // search again at that address's store
+                            });
+                          },
+                        ),
+                      Expanded(
+                        child: products.isEmpty
+                            ? MessagePanel(
+                                icon: Icons.search_off_rounded,
+                                title: 'No matches for "$_term" here',
+                                body: 'Try another word, or clear the search to see everything.',
+                              )
+                            : GridView.builder(
+                                padding: const EdgeInsets.fromLTRB(16, 10, 16, 24),
+                                gridDelegate: productGridDelegate,
+                                itemCount: products.length,
+                                itemBuilder: (context, i) => ProductCard(
+                                  product: products[i],
+                                  onOpen: () => trackSearch(_event, 'click', products[i]),
+                                  onAdd: () => trackSearch(_event, 'add_to_cart', products[i]),
+                                ),
+                              ),
+                      ),
+                    ]);
+                  },
+                ),
+        ),
+      ]);
+}
+
+/// The newest pieces in stock near you, on the All tab.
+class _NewAtVestra extends StatelessWidget {
+  const _NewAtVestra({super.key});
+
+  @override
+  Widget build(BuildContext context) => Live<List<Json>>(
+        load: () async => asList(await api('browse', {'p_store': app.storeId, 'p_sort': 'new', 'p_limit': 12})),
+        wrap: (_) => const SizedBox.shrink(),
+        builder: (context, products, _) => ProductRail(
+          title: 'New at Vestra',
+          products: products,
+          // A little more room than the plain title, as it follows the looks row.
+          heading: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 10), child: Text('New at Vestra', style: context.text.titleLarge)),
+        ),
+      );
 }
 
 /// The festival shelf: pieces tagged festive that are in stock near you.

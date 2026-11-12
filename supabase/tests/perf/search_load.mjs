@@ -88,14 +88,15 @@ const queries = [
   ['single word', 'kurta'], ['single word', 'saree'], ['Hindi', 'कुर्ता'], ['Tamil', 'புடவை'], ['typo', 'kurtaa'],
   ['2-word Hinglish', 'laal saadi'], ['3-word Hinglish', 'shaadi ke liye'], ['3-word English', 'red cotton kurta'],
   ['meaning (cached vector)', 'baraat ki raat'], ['zero results', 'zxqv blorp'],
+  ['inside the Sarees page', 'cotton', { p_category: 'women-sarees' }],
 ]
 console.log(`\n| query | kind | results | P50 ms | P95 ms |\n|---|---|---|---|---|`)
-for (const [kind, q] of queries) {
+for (const [kind, q, args] of queries) {
   const ms = []
   let n = 0
   for (let i = 0; i < RUNS; i++) {
     const t = performance.now()
-    const r = await rpc(db, { role: 'authenticated', sub: uid }, 'search_products', { p_store: store, p_query: q, p_log: false })
+    const r = await rpc(db, { role: 'authenticated', sub: uid }, 'search_products', { p_store: store, p_query: q, p_log: false, ...args })
     ms.push(performance.now() - t)
     n = r.results.length
   }
@@ -112,7 +113,6 @@ if (process.env.PROFILE) {
     console.log(`${label}: ${(performance.now() - s).toFixed(0)} ms (${JSON.stringify(r[0])})`)
   }
   await t('groups', `select jsonb_array_length(_search_groups($1)) as n`, [q])
-  await t('keyword hits', `select count(*) from _search_hits(_search_groups($1))`, [q])
   await t('keyword ranked', `select count(*) from _search_ranked($1, $2)`, [store, q])
   await t('hybrid', `select count(*) from _search_hybrid($1, $2, _search_qvec($2))`, [store, q])
   await t('vector near categories', `select count(*) from product_embeddings e join products p on p.id = e.product_id

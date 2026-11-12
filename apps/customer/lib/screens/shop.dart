@@ -708,6 +708,9 @@ class _CategoryScreenState extends State<CategoryScreen> {
       ...asList(s['children']),
     ];
     final subs = asList(asList(s['children']).where((k) => k['slug'] == _slug).firstOrNull?['children']);
+    // The shelf on screen, to name it in the search box ("Search in Kurtas").
+    final here =
+        subs.where((g) => g['slug'] == _sub).firstOrNull ?? asList(s['children']).where((k) => k['slug'] == _slug).firstOrNull ?? s;
     return Scaffold(
       appBar: AppBar(
         title: Text(s['name'] as String),
@@ -720,41 +723,44 @@ class _CategoryScreenState extends State<CategoryScreen> {
         ],
       ),
       bottomNavigationBar: const BagBar(),
-      body: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        _ChipRow(
-          chips: [for (final e in entries) (e['slug'] as String, e['name'] as String)],
-          selected: _slug,
-          onSelected: (slug) => setState(() {
-            _slug = slug!;
-            _sub = null;
-          }),
-        ),
-        // Sub-categories of the picked category, e.g. Maxi / Midi / Mini under Dresses.
-        if (subs.isNotEmpty)
+      body: SearchWithin(
+        hint: 'Search in ${here['name']}',
+        scope: {'p_category': _sub ?? _slug},
+        filter: _filter,
+        header: [
           _ChipRow(
-            chips: [(null, 'All'), for (final g in subs) (g['slug'] as String, g['name'] as String)],
-            selected: _sub,
-            onSelected: (slug) => setState(() => _sub = slug),
+            chips: [for (final e in entries) (e['slug'] as String, e['name'] as String)],
+            selected: _slug,
+            onSelected: (slug) => setState(() {
+              _slug = slug!;
+              _sub = null;
+            }),
           ),
-        FilterBar(filter: _filter, onChanged: (f) => setState(() => _filter = f)),
-        Expanded(
-          child: Live<List<Json>>(
-            key: ValueKey('${_sub ?? _slug}|${_filter.key}'),
-            load: () async =>
-                asList(await api('browse', {'p_store': app.storeId, 'p_category': _sub ?? _slug, 'p_limit': 60, ..._filter.args})),
-            placeholder: const SkeletonGrid(padding: EdgeInsets.fromLTRB(16, 10, 16, 24)),
-            builder: (context, products, _) => products.isEmpty
-                ? const MessagePanel(
-                    icon: Icons.checkroom_rounded, title: 'Nothing here yet', body: 'We\'re still stocking this shelf. New pieces arrive every week.')
-                : GridView.builder(
-                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 24),
-                    gridDelegate: productGridDelegate,
-                    itemCount: products.length,
-                    itemBuilder: (context, i) => ProductCard(product: products[i]),
-                  ),
-          ),
+          // Sub-categories of the picked category, e.g. Maxi / Midi / Mini under Dresses.
+          if (subs.isNotEmpty)
+            _ChipRow(
+              chips: [(null, 'All'), for (final g in subs) (g['slug'] as String, g['name'] as String)],
+              selected: _sub,
+              onSelected: (slug) => setState(() => _sub = slug),
+            ),
+          FilterBar(filter: _filter, onChanged: (f) => setState(() => _filter = f)),
+        ],
+        browse: Live<List<Json>>(
+          key: ValueKey('${_sub ?? _slug}|${_filter.key}'),
+          load: () async =>
+              asList(await api('browse', {'p_store': app.storeId, 'p_category': _sub ?? _slug, 'p_limit': 60, ..._filter.args})),
+          placeholder: const SkeletonGrid(padding: EdgeInsets.fromLTRB(16, 10, 16, 24)),
+          builder: (context, products, _) => products.isEmpty
+              ? const MessagePanel(
+                  icon: Icons.checkroom_rounded, title: 'Nothing here yet', body: 'We\'re still stocking this shelf. New pieces arrive every week.')
+              : GridView.builder(
+                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 24),
+                  gridDelegate: productGridDelegate,
+                  itemCount: products.length,
+                  itemBuilder: (context, i) => ProductCard(product: products[i]),
+                ),
         ),
-      ]),
+      ),
     );
   }
 }
