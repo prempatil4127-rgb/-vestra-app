@@ -127,7 +127,8 @@ class AppState extends ChangeNotifier {
 
   Future<void> load() async {
     me = await loadMe();
-    build = int.tryParse((await PackageInfo.fromPlatform()).buildNumber) ?? 0;
+    // Android APKs split per ABI report 1000 × ABI + build (arm64 build 3 is 2003); keep the pubspec +N ops type in.
+    build = (int.tryParse((await PackageInfo.fromPlatform()).buildNumber) ?? 0) % 1000;
     if (me != null) {
       seasonMode.value = settings['store_theme'] == 'diwali' ? 'diwali' : 'default';
       await (await SharedPreferences.getInstance()).setString(seasonKey, seasonMode.value);

@@ -1817,6 +1817,8 @@ const _settingHelp = {
   'maintenance': 'true shows shoppers a "Back soon" screen instead of the shop (set false to open again)',
   'maintenance_message': 'The words on the "Back soon" screen',
   'min_app_build': 'Shopper apps older than this build number are asked to update (0 = never)',
+  'latest_app_build': 'Newest shopper app build number: older apps get an "update available" popup on opening (0 = never)',
+  'app_update_url': 'Where the shopper app\'s Update button goes, e.g. the APK link on vestranow.com/demo (https only; empty = no button)',
   'whatsapp_support': 'WhatsApp number for shopper help, with country code (e.g. 919876543210). Empty hides the button',
   'vestra_legal_name': "Vestra's registered company name, printed on invoices for delivery and try-at-door fees",
   'vestra_gstin': "Vestra's GSTIN for those invoices (15 characters). Empty prints 'not given'",
