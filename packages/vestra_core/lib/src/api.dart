@@ -149,7 +149,7 @@ Future<Uint8List> privateFile(String bucket, String path) {
 // The token is a public (pk.) one, made to ship in apps; it is locked to Vestra's domains and app ids at Mapbox.
 const mapTiles = String.fromEnvironment('MAP_TILES',
     defaultValue: 'https://api.mapbox.com/styles/v1/mapbox/dark-v11/tiles/256/{z}/{x}/{y}@2x'
-        '?access_token=pk.eyJ1IjoicHJlbTQxMjciLCJhIjoiY212dHJxbWNjMDBicjJ4cXh0YmkyNXIyZiJ9.3GoUzaC__IbjGKO10d5uyA');
+        '?access_token=pk.eyJ1IjoicHJlbTQxMjciLCJhIjoiY213Zjh0eXk4MDY4MjMwcjJ2YmFpMW4yZiJ9.YgDV4bOuZJWOv2iEhWJnqg');
 
 /// Who the map comes from, shown on every map. Mapbox's terms require its name whenever its tiles are used.
 // shortcut: text credit only, no Mapbox wordmark image; add the wordmark before a public launch on Mapbox tiles.
