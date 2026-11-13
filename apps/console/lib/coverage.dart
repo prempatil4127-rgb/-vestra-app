@@ -623,7 +623,7 @@ class _PlannerState extends State<_Planner> {
                             ),
                       ],
                     ),
-                    SimpleAttributionWidget(source: Text(mapCredit)),
+                    const MapCredit(),
                   ],
                 ),
               ),

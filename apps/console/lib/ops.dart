@@ -1355,7 +1355,7 @@ class _ZonesState extends State<_Zones> {
                           ),
                       ],
                     ),
-                    SimpleAttributionWidget(source: Text(mapCredit)),
+                    const MapCredit(),
                   ],
                 ),
               ),

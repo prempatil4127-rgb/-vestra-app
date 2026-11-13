@@ -46,6 +46,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Json? _picked; // the occasion card picked, from Console
   String? get _occasion => _picked?['tag'] as String?;
   int _version = 0;
+  Timer? _eta; // reads the address again every minute: its delivery time moves with how many riders are free
 
   Json? get _current => app.sections.where((s) => s['slug'] == _section).firstOrNull;
 
@@ -56,6 +57,13 @@ class _HomeScreenState extends State<HomeScreen> {
     final shopFor = app.me?['shop_for'];
     if (app.sections.any((s) => s['slug'] == shopFor)) _section = shopFor as String;
     WidgetsBinding.instance.addPostFrameCallback((_) => checkLocationAccess(context));
+    _eta = Timer.periodic(const Duration(minutes: 1), (_) => app.loadAddresses().catchError((_) {}));
+  }
+
+  @override
+  void dispose() {
+    _eta?.cancel();
+    super.dispose();
   }
 
   // The All tab ranks by what's hot this week; a section tab lists everything in it.
@@ -287,10 +295,18 @@ class _Header extends StatelessWidget {
       child: Row(children: [
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
-            Text(app.serviceable ? 'Vestra in' : 'Vestra', style: context.text.titleSmall?.copyWith(color: white, fontWeight: FontWeight.w800)),
+            Text(app.serviceable && !app.storeBusy ? 'Vestra in' : 'Vestra', style: context.text.titleSmall?.copyWith(color: white, fontWeight: FontWeight.w800)),
             // The delivery time is the promise, so it leads; outside hours it says when the store opens.
             Text(
-              !app.serviceable ? 'Not here yet' : app.storeBusy ? 'Busy now' : opens != null ? 'Opens $opens' : '${a?['eta_min']} minutes',
+              !app.serviceable
+                  ? 'Not here yet'
+                  : app.noRiders
+                      ? 'Closed now'
+                      : app.storeBusy
+                          ? 'Busy now'
+                          : opens != null
+                              ? 'Opens $opens'
+                              : '${a?['eta_min']} minutes',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(color: white, fontSize: 30, fontWeight: FontWeight.w900, height: 1.1, letterSpacing: -0.5),
@@ -770,53 +786,57 @@ class _ActiveOrder extends StatelessWidget {
   static const _live = ['placed', 'confirmed', 'picking', 'packed', 'out_for_delivery', 'arrived', 'trying_on'];
 
   @override
-  Widget build(BuildContext context) => Live<List<Json>>(
+  Widget build(BuildContext context) => Live<Json?>(
         every: const Duration(seconds: 15),
-        load: () async => asList(await api('my_orders', {'p_limit': 5})),
-        wrap: (_) => const SizedBox.shrink(),
-        builder: (context, orders, reload) {
-          final o = orders.where((o) => _live.contains(o['status'])).firstOrNull;
-          if (o == null) return const SizedBox.shrink();
-          final c = context.colors;
-          final status = o['status'] as String;
-          final eta = until(o['eta_at']);
-          final line = switch (status) {
-            'placed' => 'Waiting for payment',
-            'arrived' || 'trying_on' => 'Your rider is at the door',
-            _ => eta == 'any moment' ? 'Arriving any moment' : 'Arriving in $eta',
-          };
-          return Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-            child: Material(
-              color: c.ink,
-              borderRadius: BorderRadius.circular(16),
-              child: InkWell(
-                borderRadius: BorderRadius.circular(16),
-                onTap: () async {
-                  await Navigator.push(context, MaterialPageRoute(builder: (_) => OrderScreen(id: o['id'] as String)));
-                  await reload();
-                },
-                child: Padding(
-                  padding: const EdgeInsets.all(14),
-                  child: Row(children: [
-                    Icon(o['delivery_mode'] == 'drone' ? Icons.flight_rounded : Icons.two_wheeler_rounded, color: c.bg),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text(line, style: context.text.titleSmall?.copyWith(color: c.bg)),
-                        Text('${o['order_no']} · ${humanize(status)}',
-                            style: context.text.bodySmall?.copyWith(color: c.bg.withValues(alpha: 0.7))),
-                      ]),
-                    ),
-                    Text('Track', style: context.text.labelLarge?.copyWith(color: c.accent)),
-                    Icon(Icons.chevron_right_rounded, color: c.accent),
-                  ]),
-                ),
-              ),
-            ),
-          );
+        // The live order with its detail (the rider's position, the store and the address), for the road time.
+        load: () async {
+          final live = asList(await api('my_orders', {'p_limit': 5})).where((o) => _live.contains(o['status'])).firstOrNull;
+          return live == null ? null : {...live, ...asJson(await api('order_detail', {'p_order': live['id']}))};
         },
+        wrap: (_) => const SizedBox.shrink(),
+        builder: (context, o, reload) => o == null ? const SizedBox.shrink() : OrderRoads(order: o, builder: (road) => _card(context, o, road, reload)),
       );
+
+  Widget _card(BuildContext context, Json o, RoadRoute? road, Future<void> Function() reload) {
+    final c = context.colors;
+    final status = o['status'] as String;
+    final eta = until(road?.arrives ?? o['eta_at']); // the rider's live road time, as on the order screen
+    final line = switch (status) {
+      'placed' => 'Waiting for payment',
+      'arrived' || 'trying_on' => 'Your rider is at the door',
+      _ => eta == 'any moment' ? 'Arriving any moment' : 'Arriving in $eta',
+    };
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      child: Material(
+        color: c.ink,
+        borderRadius: BorderRadius.circular(16),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: () async {
+            await Navigator.push(context, MaterialPageRoute(builder: (_) => OrderScreen(id: o['id'] as String)));
+            await reload();
+          },
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Row(children: [
+              Icon(o['delivery_mode'] == 'drone' ? Icons.flight_rounded : Icons.two_wheeler_rounded, color: c.bg),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(line, style: context.text.titleSmall?.copyWith(color: c.bg)),
+                  Text('${o['order_no']} · ${humanize(status)}',
+                      style: context.text.bodySmall?.copyWith(color: c.bg.withValues(alpha: 0.7))),
+                ]),
+              ),
+              Text('Track', style: context.text.labelLarge?.copyWith(color: c.accent)),
+              Icon(Icons.chevron_right_rounded, color: c.accent),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// The occasions to filter by, one per product tag, named as in Console. The quiz's fixed vibes stand in when Console

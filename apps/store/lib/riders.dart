@@ -754,7 +754,7 @@ class _TrackDialogState extends State<_TrackDialog> {
                     ),
                     children: [
                       const MapTiles(app: 'in.vestra.store', ops: true),
-                      SimpleAttributionWidget(source: Text(mapCredit)),
+                      const MapCredit(),
                       if (route.length > 1)
                         PolylineLayer(polylines: [Polyline(points: route, strokeWidth: 4, color: c.accent.withValues(alpha: 0.8))]),
                       MarkerLayer(markers: [

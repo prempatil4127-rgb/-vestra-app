@@ -112,6 +112,9 @@ class AppState extends ChangeNotifier {
 
   /// Within its hours but not taking orders for a few minutes (too busy, or paused by staff).
   bool get storeBusy => address?['store_open'] == false && opensAt == null;
+
+  /// The store is paused because no rider is online: home says "Closed now" until one is back.
+  bool get noRiders => storeBusy && address?['no_riders'] == true;
   int get bagCount => bag.values.fold(0, (n, l) => n + l.qty);
   int get bagEstimate => bag.values.fold(0, (n, l) => n + l.price * l.qty);
   List<Json> get bagItems => [for (final l in bag.values) {'sku_id': l.skuId, 'qty': l.qty}];

@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:vestra_core/vestra_core.dart';
 
@@ -27,17 +26,80 @@ class OrderScreen extends StatelessWidget {
           Live<Json>(
             every: const Duration(seconds: 4),
             load: () async => asJson(await api('order_detail', {'p_order': id})),
-            builder: (context, o, reload) => _OrderBody(order: o, reload: reload),
+            builder: (context, o, reload) => OrderRoads(order: o, builder: (road) => _OrderBody(order: o, reload: reload, road: road)),
           ),
           if (celebrate) const Positioned.fill(child: Confetti()),
         ]),
       );
 }
 
+/// Keeps the rider's road route for [order] up to date as the order refreshes, and hands it to [builder] (null while
+/// there's none: no rider position yet, a drone order, or no answer from the map service). Home's live-order card
+/// uses it too, so both show the same time.
+class OrderRoads extends StatefulWidget {
+  const OrderRoads({super.key, required this.order, required this.builder});
+  final Json order;
+  final Widget Function(RoadRoute? road) builder;
+
+  @override
+  State<OrderRoads> createState() => _OrderRoadsState();
+}
+
+class _OrderRoadsState extends State<OrderRoads> {
+  final _planner = RoadPlanner();
+
+  @override
+  void initState() {
+    super.initState();
+    _planner.addListener(_changed);
+    _planner.plan(_roadStops(widget.order));
+  }
+
+  @override
+  void didUpdateWidget(OrderRoads old) {
+    super.didUpdateWidget(old);
+    _planner.plan(_roadStops(widget.order));
+  }
+
+  void _changed() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    _planner.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(_planner.route);
+}
+
+LatLng _at(Json j) => LatLng((j['lat'] as num).toDouble(), (j['lng'] as num).toDouble());
+
+/// Where the rider is, if they shared it in the last two minutes.
+LatLng? _riderAt(Json o) {
+  final loc = asJson(o['delivery'] ?? {})['rider_location'];
+  return loc == null || DateTime.now().difference(parseTime(loc['at'])!).inMinutes > 2 ? null : _at(asJson(loc));
+}
+
+/// The rider's way by road: to the store until they've picked up, then to you. None for drone orders (drones fly
+/// straight), once the rider is at the door, or without a fresh rider position.
+List<LatLng> _roadStops(Json o) {
+  final status = o['status'];
+  final rider = _riderAt(o);
+  if (rider == null || o['delivery_mode'] == 'drone' || o['drone'] != null || !_active.contains(status) || ['arrived', 'trying_on'].contains(status)) {
+    return const [];
+  }
+  final pickedUp = status == 'out_for_delivery' || ['picked_up', 'arrived'].contains(asJson(o['delivery'] ?? {})['status']);
+  return [rider, if (!pickedUp) _at(asJson(o['store'])), _at(asJson(o['address']))];
+}
+
 class _OrderBody extends StatelessWidget {
-  const _OrderBody({required this.order, required this.reload});
+  const _OrderBody({required this.order, required this.reload, this.road});
   final Json order;
   final Future<void> Function() reload;
+  final RoadRoute? road;
 
   @override
   Widget build(BuildContext context) {
@@ -49,6 +111,7 @@ class _OrderBody extends StatelessWidget {
     final delivery = asJson(o['delivery'] ?? {});
     final (title, subtitle) = _headline(o, status, drone, delivery);
     final changeable = status == 'placed' || status == 'confirmed';
+    final eta = road?.arrives ?? o['eta_at']; // the rider's live road time when there is one
     return RefreshIndicator(
       onRefresh: reload,
       child: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 32), children: [
@@ -66,7 +129,7 @@ class _OrderBody extends StatelessWidget {
               child: Text(
                 ['arrived', 'trying_on'].contains(status)
                     ? 'Here now'
-                    : (until(o['eta_at']) == 'any moment' ? 'Arriving any moment' : 'Arriving in ${until(o['eta_at'])}'),
+                    : (until(eta) == 'any moment' ? 'Arriving any moment' : 'Arriving in ${until(eta)}'),
                 style: mono(context, color: c.bg, weight: FontWeight.w700),
               ),
             ),
@@ -100,9 +163,10 @@ class _OrderBody extends StatelessWidget {
           const SizedBox(height: 16),
           _DoorChoice(order: o, reload: reload),
         ],
-        if (active && status != 'placed') ...[
+        // The map only while the order is on its way: gone once it's delivered (or cancelled).
+        if (active && status != 'placed' && o['delivered_at'] == null) ...[
           const SizedBox(height: 16),
-          SizedBox(height: 230, child: _TrackMap(order: o)),
+          SizedBox(height: 230, child: _TrackMap(order: o, road: road)),
         ],
         if (o['together_with'] != null && active)
           _InfoRow(
@@ -372,63 +436,34 @@ class _CodeCard extends StatelessWidget {
   }
 }
 
-class _TrackMap extends StatefulWidget {
-  const _TrackMap({required this.order});
+class _TrackMap extends StatelessWidget {
+  const _TrackMap({required this.order, this.road});
   final Json order;
-
-  @override
-  State<_TrackMap> createState() => _TrackMapState();
-}
-
-class _TrackMapState extends State<_TrackMap> {
-  // Created once: the order screen rebuilds every few seconds and the tiles must survive that.
-  final _tiles = const MapTiles(app: 'in.vestra.customer');
+  final RoadRoute? road;
 
   @override
   Widget build(BuildContext context) {
-    final order = widget.order;
     final c = context.colors;
-    LatLng at(Json j) => LatLng((j['lat'] as num).toDouble(), (j['lng'] as num).toDouble());
-    final store = at(asJson(order['store']));
-    final home = at(asJson(order['address']));
+    final store = _at(asJson(order['store']));
+    final home = _at(asJson(order['address']));
     final drone = order['drone'] == null ? null : asJson(order['drone']);
-    final pad = drone == null ? null : at(drone);
-    final loc = asJson(order['delivery'])['rider_location'];
-    final rider = loc == null || DateTime.now().difference(parseTime(loc['at'])!).inMinutes > 2 ? null : at(asJson(loc));
-    Marker pin(LatLng p, IconData icon, Color bg, String label) => Marker(
-          point: p,
-          width: 40,
-          height: 40,
-          child: Tooltip(
-            message: label,
-            child: Container(
-              decoration: BoxDecoration(color: bg, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 2.5),
-                  boxShadow: const [BoxShadow(blurRadius: 6, color: Colors.black26)]),
-              child: Icon(icon, size: 20, color: Colors.white),
-            ),
-          ),
-        );
-    final points = [store, home, ?pad, ?rider];
+    final pad = drone == null ? null : _at(drone);
+    final rider = _riderAt(order);
     return ClipRRect(
       borderRadius: BorderRadius.circular(16),
-      child: FlutterMap(
-        options: MapOptions(
-          initialCameraFit: CameraFit.bounds(bounds: LatLngBounds.fromPoints(points), padding: const EdgeInsets.all(48), maxZoom: 16),
-          interactionOptions: const InteractionOptions(flags: InteractiveFlag.drag | InteractiveFlag.pinchZoom | InteractiveFlag.doubleTapZoom),
-        ),
-        children: [
-          _tiles,
-          PolylineLayer(polylines: [
-            Polyline(points: [store, ?pad, home], strokeWidth: 3, color: (drone == null ? c.accent : c.drone).withValues(alpha: 0.6), pattern: StrokePattern.dashed(segments: const [8, 8])),
-          ]),
-          MarkerLayer(markers: [
-            pin(store, Icons.storefront_rounded, const Color(0xFF24152B), 'Vestra store'),
-            if (pad != null) pin(pad, Icons.flight_land_rounded, c.drone, 'Drone pad'),
-            pin(home, Icons.home_rounded, c.accent, 'You'),
-            if (rider != null) pin(rider, Icons.two_wheeler_rounded, c.ok, 'Your rider'),
-          ]),
-          SimpleAttributionWidget(source: Text(mapCredit)),
+      // 3D on phones, flat on the web. It keeps its map while the order screen rebuilds every few seconds.
+      child: VestraMap(
+        app: 'in.vestra.customer',
+        pins: [
+          MapPin(store, icon: Icons.storefront_rounded, color: const Color(0xFF24152B), label: 'Vestra store'),
+          if (pad != null) MapPin(pad, icon: Icons.flight_land_rounded, color: c.drone, label: 'Drone pad'),
+          MapPin(home, icon: Icons.home_rounded, color: c.accent, label: 'You'),
+          if (rider != null) MapPin(rider, color: c.accent, label: 'Your rider', vehicle: true),
         ],
+        route: [store, ?pad, home],
+        road: road, // the rider's way by road, drawn instead of the straight line when there is one
+        routeColor: (drone == null ? c.accent : c.drone).withValues(alpha: 0.6),
+        dashed: true,
       ),
     );
   }

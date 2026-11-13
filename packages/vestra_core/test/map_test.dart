@@ -1,5 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:vestra_core/src/api.dart';
+import 'package:vestra_core/src/map.dart';
 
 // Published Pune sunrise and sunset times (India time), within 10 minutes.
 void main() {
@@ -25,5 +27,64 @@ void main() {
   test('styles swap with the sun', () {
     expect(mapTiles, contains('api.mapbox.com/styles/v1/prem4127/'));
     expect(opsMapTiles, isNot(mapTiles));
+  });
+
+  test("the phones' 3D map uses the same Mapbox style and token as the tiles", () {
+    final (style, token) = mapboxStyle()!;
+    expect(style, startsWith('mapbox://styles/prem4127/'));
+    expect(mapTiles, contains('/${style.split('/').last}/tiles/'));
+    expect(token, startsWith('pk.'));
+  });
+
+  test('road routes are asked for again only when something changed', () {
+    const rider = LatLng(18.5611, 73.7889), store = LatLng(18.559, 73.7868), home = LatLng(18.5631, 73.7912);
+    final at = DateTime(2026, 11, 14, 12);
+    bool again(List<LatLng> stops, {int secs = 10}) =>
+        RoadPlanner.replanNeeded([rider, store, home], at, stops, at.add(Duration(seconds: secs)));
+    expect(RoadPlanner.replanNeeded(null, null, [rider, home], at), isTrue, reason: 'first time');
+    expect(again([rider, store, home]), isFalse, reason: 'nothing changed');
+    expect(again([const LatLng(18.5615, 73.7889), store, home]), isFalse, reason: 'rider moved ~45 m');
+    expect(again([const LatLng(18.5621, 73.7889), store, home]), isTrue, reason: 'rider moved ~110 m');
+    expect(again([rider, home]), isTrue, reason: 'picked up: the store stop is gone');
+    expect(again([rider, store, const LatLng(18.57, 73.79)]), isTrue, reason: 'new destination');
+    expect(again([rider, store, home], secs: 61), isTrue, reason: 'a minute passed');
+  });
+
+  test('the bike faces along the road, else along its last move, else where it faced', () {
+    // A road going north for ~110 m, then east.
+    const road = [LatLng(18.5600, 73.7900), LatLng(18.5605, 73.7900), LatLng(18.5610, 73.7900), LatLng(18.5610, 73.7910)];
+    bool near(double got, double want) => ((got - want + 540) % 360 - 180).abs() < 3;
+    expect(near(bikeHeading(const LatLng(18.5600, 73.7900), road, null, 0), 0), isTrue, reason: 'start: road goes north');
+    expect(near(bikeHeading(const LatLng(18.5610, 73.7900), road, null, 0), 90), isTrue, reason: 'at the corner: road turns east');
+    expect(bikeHeading(const LatLng(18.5610, 73.7910), road, null, 123), 123, reason: 'end of the road: keeps its heading');
+    expect(near(bikeHeading(const LatLng(18.5600, 73.7910), null, const LatLng(18.5600, 73.7900), 0), 90), isTrue, reason: 'moved east');
+    expect(bikeHeading(const LatLng(18.56002, 73.7900), null, const LatLng(18.5600, 73.7900), 45), 45, reason: 'a 2 m wobble');
+    // To a store 300 m north and back past the rider: still heading north, toward the store.
+    const outAndBack = [LatLng(18.5600, 73.7900), LatLng(18.5627, 73.7900), LatLng(18.56002, 73.79001), LatLng(18.5590, 73.7900)];
+    expect(near(bikeHeading(const LatLng(18.5600, 73.7900), outAndBack, null, 180), 0), isTrue, reason: 'out and back');
+  });
+
+  test('reads a Directions answer', () {
+    final planned = DateTime(2026, 11, 14, 12);
+    final route = RoadRoute.parse({
+      'code': 'Ok',
+      'routes': [
+        {
+          'geometry': {
+            'type': 'LineString',
+            'coordinates': [[73.786899, 18.559249], [73.788521, 18.561326], [73.791632, 18.562685]],
+          },
+          'distance': 1019.819,
+          'duration': 244.698,
+        },
+      ],
+    }, planned)!;
+    expect(route.points, [const LatLng(18.559249, 73.786899), const LatLng(18.561326, 73.788521), const LatLng(18.562685, 73.791632)]);
+    expect(route.time, const Duration(seconds: 245));
+    expect(route.meters, closeTo(1019.8, 0.1));
+    expect(route.arrives, planned.add(const Duration(seconds: 245)));
+    expect(RoadRoute.parse({'code': 'NoRoute', 'routes': []}, planned), isNull);
+    expect(RoadRoute(const [], const Duration(minutes: 6), 1840, DateTime.now()).label, '6 min · 1.8 km');
+    expect(RoadRoute(const [], const Duration(seconds: 50), 437, DateTime.now()).label, '1 min · 440 m');
   });
 }

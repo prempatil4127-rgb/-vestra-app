@@ -191,7 +191,7 @@ class _FleetPageState extends State<FleetPage> {
                         ),
                     ],
                   ),
-                  SimpleAttributionWidget(source: Text(mapCredit)),
+                  const MapCredit(),
                 ],
               ),
               if (incidents.isNotEmpty)
@@ -1042,7 +1042,7 @@ class _IncidentCard extends StatelessWidget {
                 ),
                 children: [
                   const MapTiles(app: 'in.vestra.console', ops: true),
-                  SimpleAttributionWidget(source: Text(mapCredit)),
+                  const MapCredit(),
                   MarkerLayer(
                     markers: [
                       Marker(

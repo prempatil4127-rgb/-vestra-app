@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -668,10 +667,14 @@ class _RouteMap extends StatefulWidget {
 class _RouteMapState extends State<_RouteMap> {
   LatLng? _me;
   Timer? _tick;
+  final _roads = RoadPlanner(); // the way by road to the stop, with its time and distance
+
+  LatLng get _stop => LatLng((widget.to['lat'] as num).toDouble(), (widget.to['lng'] as num).toDouble());
 
   @override
   void initState() {
     super.initState();
+    _roads.addListener(_changed);
     _locate();
     _tick = Timer.periodic(const Duration(seconds: 8), (_) => _locate());
   }
@@ -679,64 +682,41 @@ class _RouteMapState extends State<_RouteMap> {
   @override
   void dispose() {
     _tick?.cancel();
+    _roads.dispose();
     super.dispose();
+  }
+
+  void _changed() {
+    if (mounted) setState(() {});
   }
 
   Future<void> _locate() async {
     final p = await riderPosition(widget.job);
-    if (mounted && p != null) setState(() => _me = LatLng(p.$1, p.$2));
+    if (!mounted || p == null) return;
+    setState(() => _me = LatLng(p.$1, p.$2));
+    _roads.plan([_me!, _stop]);
   }
 
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    final stop = LatLng((widget.to['lat'] as num).toDouble(), (widget.to['lng'] as num).toDouble());
+    final stop = _stop;
     final me = _me;
     return ClipRRect(
       borderRadius: BorderRadius.circular(16),
       child: SizedBox(
         height: 220,
-        child: FlutterMap(
-          key: ValueKey(me == null), // fits both points once the rider's position arrives
-          options: MapOptions(
-            initialCameraFit: me == null
-                ? null
-                : CameraFit.bounds(bounds: LatLngBounds.fromPoints([me, stop]), padding: const EdgeInsets.all(48), maxZoom: 16),
-            initialCenter: stop,
-            initialZoom: 15,
-            interactionOptions: const InteractionOptions(flags: InteractiveFlag.all & ~InteractiveFlag.rotate),
-          ),
-          children: [
-            const MapTiles(app: 'in.vestra.partner'),
-            if (me != null) PolylineLayer(polylines: [Polyline(points: [me, stop], strokeWidth: 4, color: c.accent.withValues(alpha: 0.8))]),
-            MarkerLayer(markers: [
-              Marker(
-                point: stop,
-                width: 40,
-                height: 40,
-                child: Semantics(
-                  label: widget.label,
-                  child: Container(
-                    decoration: BoxDecoration(color: c.accent, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 3)),
-                    child: Icon(widget.icon, color: Colors.white, size: 20),
-                  ),
-                ),
-              ),
-              if (me != null)
-                Marker(
-                  point: me,
-                  width: 22,
-                  height: 22,
-                  child: Semantics(
-                    label: 'You',
-                    child: Container(
-                      decoration: BoxDecoration(color: c.ok, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 3)),
-                    ),
-                  ),
-                ),
-            ]),
-            SimpleAttributionWidget(source: Text(mapCredit)),
+        // 3D on phones, flat on the web.
+        child: VestraMap(
+          app: 'in.vestra.partner',
+          pins: [
+            MapPin(stop, icon: widget.icon, color: c.accent, label: widget.label),
+            if (me != null) MapPin(me, color: c.accent, label: 'You', vehicle: true),
           ],
+          route: [?me, stop],
+          road: _roads.route,
+          routeColor: c.accent.withValues(alpha: 0.8),
+          routeWidth: 4,
         ),
       ),
     );

@@ -1,9 +1,17 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:math' as math;
 
-import 'package:flutter/widgets.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
+import 'package:http/http.dart' as http;
+import 'package:latlong2/latlong.dart' hide Path;
+import 'package:url_launcher/url_launcher.dart';
 
 import 'api.dart';
+import 'theme.dart';
+import 'map3d.dart' if (dart.library.js_interop) 'map3d_web.dart';
 
 /// Vestra's map tiles for a FlutterMap: Vestra Day / Night (or Ops Day / Night for the consoles, [ops]), swapping
 /// at Pune's sunrise and sunset even while the map stays open. [app] is the app id Mapbox and OSM see.
@@ -27,4 +35,434 @@ Timer? _clock;
 ValueNotifier<bool> _daylight() {
   _clock ??= Timer.periodic(const Duration(minutes: 1), (_) => _day.value = isPuneDaytime());
   return _day;
+}
+
+/// One pin on a [VestraMap]: a [color] circle with a white ring and a white [icon] (a plain dot when there's none).
+/// [label] names the pin for screen readers, and keeps it the same pin as it moves.
+/// A [vehicle] pin (a rider) is a Vestra bike seen from above instead, lying on the road and facing where it's going.
+class MapPin {
+  const MapPin(this.point, {this.icon, required this.color, required this.label, this.size = 40, this.vehicle = false, this.heading = 0});
+  final LatLng point;
+  final IconData? icon;
+  final Color color;
+  final String label;
+  final double size;
+  final bool vehicle;
+
+  /// Which way a [vehicle] faces, in degrees clockwise from north. [VestraMap] works it out from the road and moves.
+  final double heading;
+
+  MapPin _facing(double heading) =>
+      MapPin(point, icon: icon, color: color, label: label, size: size, vehicle: vehicle, heading: heading);
+}
+
+/// The Vestra bike seen from above, nose up: a [color] scooter with a dark seat, handlebar and headlight, and the
+/// rider's white helmet. Drawn in a [bikeSize] box. The 3D map turns it into an image; the flat map paints it.
+class BikePainter extends CustomPainter {
+  const BikePainter(this.color);
+  final Color color;
+
+  static const bikeSize = Size(28, 48);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.scale(size.width / bikeSize.width, size.height / bikeSize.height);
+    const dark = Color(0xFF24152B);
+    RRect box(double l, double t, double r, double b, double radius) => RRect.fromLTRBR(l, t, r, b, Radius.circular(radius));
+    final body = Path()
+      ..addRRect(box(8, 4, 20, 17, 6)) // front cowl
+      ..addRRect(box(6, 12, 22, 43, 7)); // deck
+    canvas
+      ..drawPath(body.shift(const Offset(1.5, 2)), Paint()..color = Colors.black38..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.5))
+      ..drawRRect(box(11.5, 0.5, 16.5, 8, 2), Paint()..color = dark) // front wheel
+      ..drawRRect(box(11, 40, 17, 47.5, 2), Paint()..color = dark) // back wheel
+      ..drawPath(body, Paint()..color = color)
+      ..drawRRect(box(1.5, 10.5, 26.5, 13.5, 1.5), Paint()..color = dark) // handlebar
+      ..drawCircle(const Offset(14, 5.5), 2, Paint()..color = Colors.white) // headlight
+      ..drawRRect(box(9, 25, 19, 40, 4), Paint()..color = dark) // seat
+      ..drawOval(const Rect.fromLTRB(7.5, 19, 20.5, 31), Paint()..color = Color.lerp(color, dark, 0.35)!) // rider's shoulders
+      ..drawCircle(const Offset(14, 21.5), 5.5, Paint()..color = Colors.white) // helmet
+      ..drawArc(const Rect.fromLTRB(9.5, 17, 18.5, 26), math.pi * 1.15, math.pi * 0.7, false,
+          Paint()..color = dark..style = PaintingStyle.stroke..strokeWidth = 2..strokeCap = StrokeCap.round); // visor, facing forward
+  }
+
+  @override
+  bool shouldRepaint(BikePainter old) => old.color != color;
+}
+
+/// Which way a bike at [at] faces: toward the spot about 25 m ahead along [road] when there is one, otherwise along
+/// its last move from [from] (when that's over 5 m, so GPS jitter doesn't spin it), otherwise [previous].
+@visibleForTesting
+double bikeHeading(LatLng at, List<LatLng>? road, LatLng? from, double previous) {
+  const d = Distance();
+  double compass(double bearing) => (bearing + 360) % 360;
+  if (road != null && road.length > 1) {
+    var walked = 0.0;
+    for (var i = _nearest(road, at) + 1; i < road.length; i++) {
+      walked += d.distance(road[i - 1], road[i]);
+      if (walked >= 25 || i == road.length - 1) {
+        if (d.distance(at, road[i]) > 2) return compass(d.bearing(at, road[i]));
+        break;
+      }
+    }
+  }
+  if (from != null && d.distance(from, at) > 5) return compass(d.bearing(from, at));
+  return previous;
+}
+
+/// The index of [road]'s point closest to [at], among its first 250 m: a route is re-planned before the rider is 100 m
+/// along it, and a road that comes back past the rider (to the store and back out) mustn't skip the store.
+int _nearest(List<LatLng> road, LatLng at) {
+  const d = Distance();
+  var best = 0, along = 0.0;
+  for (var i = 1; i < road.length && along < 250; i++) {
+    along += d.distance(road[i - 1], road[i]);
+    if (d.distance(at, road[i]) < d.distance(at, road[best])) best = i;
+  }
+  return best;
+}
+
+/// A small Vestra map of a few [pins] and a [route] line. On Android and iOS it's Mapbox's 3D map (tilted, buildings
+/// standing up); on the web and desktop it's the flat FlutterMap. Both follow Pune's day and night.
+/// Rebuild it with moved pins and they move. The camera follows the rider's bike and the road ahead (zoom 13 to 18),
+/// pausing while someone moves the map and coming back 6 seconds after their last touch.
+/// With a [road] (from a [RoadPlanner]) it draws that solid line instead of [route], and a "6 min · 1.8 km" pill.
+class VestraMap extends StatefulWidget {
+  const VestraMap({super.key, required this.app, required this.pins, this.route = const [], this.road, required this.routeColor,
+      this.routeWidth = 3, this.dashed = false});
+  final String app;
+  final List<MapPin> pins;
+  final List<LatLng> route;
+  final RoadRoute? road;
+  final Color routeColor;
+  final double routeWidth;
+  final bool dashed;
+
+  @override
+  State<VestraMap> createState() => _VestraMapState();
+}
+
+class _VestraMapState extends State<VestraMap> {
+  // Kept across rebuilds: the screens around these maps rebuild every few seconds and the tiles must survive that.
+  late final _tiles = MapTiles(app: widget.app);
+  final _flatCamera = MapController();
+  bool _flatReady = false;
+  final _bikes = <String, (LatLng, double)>{}; // per bike: where it last moved from, and which way it faces
+  late List<MapPin> _pins;
+  late List<LatLng> _frame;
+  List<LatLng>? _ahead;
+  DateTime? _touched;
+  Timer? _recenter;
+  int _recenters = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _place();
+  }
+
+  @override
+  void didUpdateWidget(VestraMap old) {
+    super.didUpdateWidget(old);
+    final frame = _frame;
+    _place();
+    if (!listEquals(frame, _frame) && _following) _fitFlat();
+  }
+
+  @override
+  void dispose() {
+    _recenter?.cancel();
+    super.dispose();
+  }
+
+  /// The pins, each bike turned to face where it's going; the road still ahead of the bike (the route was planned
+  /// from up to 100 m back); and what the camera keeps in view: the bike and that road, which passes the next stop,
+  /// or every pin when there's no bike or no road.
+  void _place() {
+    _pins = [for (final p in widget.pins) p.vehicle ? p._facing(_turn(p)) : p];
+    final bike = _pins.where((p) => p.vehicle).firstOrNull;
+    final road = widget.road?.points;
+    _ahead = bike == null || road == null || road.length < 2 ? null : [bike.point, ...road.skip(_nearest(road, bike.point) + 1)];
+    _frame = _ahead ?? [for (final p in _pins) p.point];
+  }
+
+  double _turn(MapPin bike) {
+    final last = _bikes[bike.label];
+    final heading = bikeHeading(bike.point, widget.road?.points, last?.$1, last?.$2 ?? bike.heading);
+    final moved = last == null || const Distance().distance(last.$1, bike.point) > 5;
+    _bikes[bike.label] = (moved ? bike.point : last.$1, heading);
+    return heading;
+  }
+
+  // Following pauses while someone moves the map, and picks up again 6 seconds after their last touch.
+  bool get _following => _touched == null || DateTime.now().difference(_touched!) > const Duration(seconds: 6);
+
+  void _touch(PointerEvent _) {
+    _touched = DateTime.now();
+    _recenter?.cancel();
+    _recenter = Timer(const Duration(milliseconds: 6100), () {
+      if (!mounted) return;
+      setState(() => _recenters++);
+      _fitFlat();
+    });
+  }
+
+  void _fitFlat() {
+    if (_flatReady && _frame.length > 1) _flatCamera.fitCamera(CameraFit.coordinates(coordinates: _frame, padding: const EdgeInsets.all(48), maxZoom: 16));
+  }
+
+  List<LatLng> get _line => _ahead ?? widget.road?.points ?? widget.route;
+  bool get _dashed => widget.road == null && widget.dashed; // roads are solid; only straight (drone) legs are dashed
+  // A road route is full strength, wider and white-edged, so it stands out from the styles' own pink main roads.
+  Color get _color => widget.road == null ? widget.routeColor : widget.routeColor.withValues(alpha: 1);
+  double get _width => widget.road == null ? widget.routeWidth : 5;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final road = widget.road;
+    return Stack(children: [
+      Positioned.fill(
+        child: Listener(
+          onPointerDown: _touch,
+          onPointerMove: _touch,
+          onPointerUp: _touch,
+          child: ValueListenableBuilder(
+            valueListenable: _daylight(),
+            builder: (context, _, _) {
+              final mapbox = mapboxStyle();
+              final phone = defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS;
+              if (!kIsWeb && phone && mapbox != null) {
+                return Map3d(style: mapbox.$1, token: mapbox.$2, pins: _pins, route: _line, routeColor: _color, routeWidth: _width,
+                    dashed: _dashed, edged: widget.road != null, frame: _frame, follow: _following, recenters: _recenters);
+              }
+              return _flat(context);
+            },
+          ),
+        ),
+      ),
+      if (road != null)
+        Positioned(
+          left: 10,
+          top: 10,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            decoration: BoxDecoration(color: c.ink, borderRadius: BorderRadius.circular(99),
+                boxShadow: const [BoxShadow(blurRadius: 6, color: Colors.black26)]),
+            child: Text(road.label, style: mono(context, size: 12, color: c.bg, weight: FontWeight.w700)),
+          ),
+        ),
+    ]);
+  }
+
+  Widget _flat(BuildContext context) {
+    final points = _frame;
+    return FlutterMap(
+      mapController: _flatCamera,
+      options: MapOptions(
+        initialCameraFit:
+            points.length < 2 ? null : CameraFit.coordinates(coordinates: points, padding: const EdgeInsets.all(48), maxZoom: 16),
+        initialCenter: points.first,
+        initialZoom: 15,
+        minZoom: 13, // a customer can't zoom far out of their own delivery
+        maxZoom: 18,
+        onMapReady: () => _flatReady = true,
+        interactionOptions: const InteractionOptions(flags: InteractiveFlag.drag | InteractiveFlag.pinchZoom | InteractiveFlag.doubleTapZoom),
+      ),
+      children: [
+        _tiles,
+        if (_line.length > 1)
+          PolylineLayer(polylines: [
+            Polyline(points: _line, strokeWidth: _width, color: _color, borderStrokeWidth: widget.road == null ? 0 : 2,
+                borderColor: const Color(0xFFFFFFFF),
+                pattern: _dashed ? StrokePattern.dashed(segments: const [8, 8]) : const StrokePattern.solid()),
+          ]),
+        MarkerLayer(markers: [
+          // Bikes first, so the store and home pins sit on top of them.
+          for (final p in _pins.where((p) => p.vehicle))
+            Marker(
+              point: p.point,
+              width: BikePainter.bikeSize.height,
+              height: BikePainter.bikeSize.height,
+              child: Tooltip(
+                message: p.label,
+                child: Transform.rotate(
+                  angle: p.heading * math.pi / 180,
+                  child: Center(child: CustomPaint(size: BikePainter.bikeSize, painter: BikePainter(p.color))),
+                ),
+              ),
+            ),
+          for (final p in _pins.where((p) => !p.vehicle))
+            Marker(
+              point: p.point,
+              width: p.size,
+              height: p.size,
+              child: Tooltip(
+                message: p.label,
+                child: Container(
+                  decoration: BoxDecoration(color: p.color, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 2.5),
+                      boxShadow: const [BoxShadow(blurRadius: 6, color: Colors.black26)]),
+                  child: p.icon == null ? null : Icon(p.icon, size: p.size / 2, color: Colors.white),
+                ),
+              ),
+            ),
+        ]),
+        const MapCredit(),
+      ],
+    );
+  }
+}
+
+/// The Mapbox style behind [mapTiles] (`mapbox://styles/<account>/<style>`) and its token, for the phones' 3D map.
+/// Null when `MAP_TILES` points somewhere else (e.g. offline tiles): then phones show the flat map too.
+@visibleForTesting
+(String, String)? mapboxStyle() {
+  final url = Uri.parse(mapTiles);
+  if (url.host != 'api.mapbox.com') return null;
+  final path = url.pathSegments; // styles/v1/<account>/<style>/tiles/...
+  return ('mapbox://styles/${path[2]}/${path[3]}', url.queryParameters['access_token']!);
+}
+
+/// A way along real roads (Mapbox Directions): its line, how long it takes from when it was planned, and how far.
+class RoadRoute {
+  const RoadRoute(this.points, this.time, this.meters, this.planned);
+  final List<LatLng> points;
+  final Duration time;
+  final double meters;
+  final DateTime planned;
+
+  DateTime get arrives => planned.add(time);
+
+  /// "6 min · 1.8 km", the minutes counting down from when it was planned.
+  String get label {
+    final min = math.max(1, (arrives.difference(DateTime.now()).inSeconds / 60).ceil());
+    return '$min min · ${meters < 1000 ? '${(meters / 10).round() * 10} m' : '${(meters / 1000).toStringAsFixed(1)} km'}';
+  }
+
+  /// Reads a Directions answer (`geometries=geojson`); null when it has no route.
+  static RoadRoute? parse(Map<String, dynamic> json, DateTime planned) {
+    final routes = json['routes'];
+    if (json['code'] != 'Ok' || routes is! List || routes.isEmpty) return null;
+    final r = routes.first as Map<String, dynamic>;
+    final line = (r['geometry'] as Map<String, dynamic>)['coordinates'] as List;
+    final points = [for (final p in line) LatLng(((p as List)[1] as num).toDouble(), (p[0] as num).toDouble())];
+    return RoadRoute(points, Duration(seconds: (r['duration'] as num).round()), (r['distance'] as num).toDouble(), planned);
+  }
+}
+
+/// Plans a [RoadRoute] through some stops (the first one moving, like a rider) and keeps the last answer. It asks
+/// Mapbox again only when [replanNeeded] says so: Directions is free up to 100k requests a month. When there's no
+/// answer (offline, an error), [route] is null and the maps draw their straight line as before.
+class RoadPlanner extends ChangeNotifier {
+  RoadRoute? route;
+  List<LatLng>? _stops;
+  DateTime? _planned;
+  bool _asking = false, _gone = false;
+
+  /// Call on every refresh. Fewer than two stops clears the route.
+  void plan(List<LatLng> stops) {
+    if (stops.length < 2) {
+      _stops = null;
+      if (route != null) {
+        route = null;
+        notifyListeners();
+      }
+      return;
+    }
+    if (_asking || !replanNeeded(_stops, _planned, stops, DateTime.now())) return;
+    _ask(stops);
+  }
+
+  Future<void> _ask(List<LatLng> stops) async {
+    _asking = true;
+    final now = DateTime.now();
+    RoadRoute? found;
+    try {
+      final token = mapboxStyle()?.$2;
+      if (token != null) {
+        final where = stops.map((p) => '${p.longitude},${p.latitude}').join(';');
+        final url = 'https://api.mapbox.com/directions/v5/mapbox/driving-traffic/$where?geometries=geojson&overview=full&access_token=$token';
+        final res = await http.get(Uri.parse(url)).timeout(const Duration(seconds: 10));
+        if (res.statusCode == 200) found = RoadRoute.parse(jsonDecode(res.body) as Map<String, dynamic>, now);
+      }
+    } catch (e) {
+      debugPrint('road route: $e'); // offline or a bad answer: the straight line stays
+    }
+    _asking = false;
+    // On a failed ask the last route stays while it still ends at the same place (its time keeps counting down).
+    final last = _stops;
+    found ??= last != null && const Distance().distance(last.last, stops.last) < 10 ? route : null;
+    // A failure also waits for the next re-plan, so a dead network isn't asked on every refresh.
+    _stops = stops;
+    _planned = now;
+    if (_gone) return;
+    route = found;
+    notifyListeners();
+  }
+
+  /// Whether to ask Mapbox again: the first time, when a later stop (the destination) changed, when the first stop
+  /// moved more than 100 m from where the last route started, or after 60 seconds.
+  @visibleForTesting
+  static bool replanNeeded(List<LatLng>? last, DateTime? planned, List<LatLng> stops, DateTime now) {
+    if (last == null || planned == null || last.length != stops.length) return true;
+    for (var i = 1; i < stops.length; i++) {
+      if (const Distance().distance(last[i], stops[i]) > 10) return true;
+    }
+    return const Distance().distance(last.first, stops.first) > 100 || now.difference(planned) > const Duration(seconds: 60);
+  }
+
+  @override
+  void dispose() {
+    _gone = true;
+    super.dispose();
+  }
+}
+
+/// Who the map comes from, as a small (i) button in the map's bottom-left corner, like Mapbox's own phone maps.
+/// Tapping it shows the credit (Mapbox's and OpenStreetMap's terms require it), and tapping that opens the credits
+/// page, where people can also report a mistake in the map.
+class MapCredit extends StatefulWidget {
+  const MapCredit({super.key});
+
+  @override
+  State<MapCredit> createState() => _MapCreditState();
+}
+
+class _MapCreditState extends State<MapCredit> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) => Align(
+        alignment: Alignment.bottomLeft,
+        child: Padding(
+          padding: const EdgeInsets.all(8),
+          child: _open
+              ? Semantics(
+                  link: true,
+                  child: GestureDetector(
+                    onTap: () => launchUrl(
+                        Uri.parse(mapCredit.contains('Mapbox') ? 'https://www.mapbox.com/about/maps' : 'https://www.openstreetmap.org/copyright'),
+                        mode: LaunchMode.externalApplication),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.55), borderRadius: BorderRadius.circular(99)),
+                      child: Text(mapCredit, style: const TextStyle(fontSize: 10, color: Colors.white, height: 1.2)),
+                    ),
+                  ),
+                )
+              : Semantics(
+                  button: true,
+                  label: 'Map credits',
+                  child: GestureDetector(
+                    onTap: () => setState(() => _open = true),
+                    child: Container(
+                      width: 22,
+                      height: 22,
+                      decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.35), shape: BoxShape.circle),
+                      child: const Icon(Icons.info_outline_rounded, size: 14, color: Colors.white),
+                    ),
+                  ),
+                ),
+        ),
+      );
 }

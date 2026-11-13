@@ -141,8 +141,11 @@ class _AddressPickerState extends State<AddressPicker> {
         title: Text(widget.first ? 'Where should we deliver?' : 'Delivery address'),
       ),
       body: ListView(padding: EdgeInsets.zero, children: [
-        SizedBox(
+        Container(
           height: 300,
+          margin: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+          clipBehavior: Clip.antiAlias, // the map's rounded corners, like the other Vestra maps
+          decoration: BoxDecoration(borderRadius: BorderRadius.circular(24)),
           child: Stack(children: [
             FlutterMap(
               mapController: _map,
@@ -157,7 +160,7 @@ class _AddressPickerState extends State<AddressPicker> {
               children: [
                 _tiles,
                 // Bottom left, clear of the "use my location" button.
-                SimpleAttributionWidget(source: Text(mapCredit), alignment: Alignment.bottomLeft),
+                const MapCredit(),
               ],
             ),
             IgnorePointer(
@@ -451,9 +454,11 @@ Future<void> showAddressSheet(BuildContext context) => showModalBottomSheet(
                   leading: Icon(a['label'] == 'Work' ? Icons.work_outline_rounded : Icons.home_outlined),
                   title: Text(a['label'] as String),
                   subtitle: Text(addressLine(a), maxLines: 2, overflow: TextOverflow.ellipsis),
-                  trailing: a['serviceable'] == true
-                      ? StatusPill('${a['eta_min']} min', color: context.colors.ok)
-                      : StatusPill('Not served', color: context.colors.warn),
+                  trailing: a['serviceable'] != true
+                      ? StatusPill('Not served', color: context.colors.warn)
+                      : a['no_riders'] == true && a['store_open'] == false
+                          ? StatusPill('Closed', color: context.colors.warn)
+                          : StatusPill('${a['eta_min']} min', color: context.colors.ok),
                   onTap: () {
                     app.useAddress(a);
                     Navigator.pop(context);
