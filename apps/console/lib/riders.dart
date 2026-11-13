@@ -77,7 +77,7 @@ class FleetPage extends StatefulWidget {
 
 class _FleetPageState extends State<FleetPage> {
   final _map = MapController();
-  final _tiles = TileLayer(urlTemplate: mapTiles, userAgentPackageName: 'in.vestra.console');
+  final _tiles = const MapTiles(app: 'in.vestra.console', ops: true);
   String? _store;
   String? _fleet;
   String? _selected;
@@ -1041,7 +1041,7 @@ class _IncidentCard extends StatelessWidget {
                   interactionOptions: const InteractionOptions(flags: InteractiveFlag.none),
                 ),
                 children: [
-                  TileLayer(urlTemplate: mapTiles, userAgentPackageName: 'in.vestra.console'),
+                  const MapTiles(app: 'in.vestra.console', ops: true),
                   SimpleAttributionWidget(source: Text(mapCredit)),
                   MarkerLayer(
                     markers: [

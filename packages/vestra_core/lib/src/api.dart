@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -142,17 +143,45 @@ Future<Uint8List> privateFile(String bucket, String path) {
   });
 }
 
-/// Map tiles: Vestra's own "Vestra Night" style on Mapbox (`docs/design/vestra-map-style.json`, uploaded to the
-/// prem4127 Mapbox account). Edit the look in Mapbox Studio and publish; the apps pick it up with no release.
-/// `--dart-define=MAP_TILES=<tile url>` still overrides it, e.g. OpenStreetMap for offline development.
-// The token is a public (pk.) one, made to ship in apps; it is locked to Vestra's domains and app ids at Mapbox.
-const mapTiles = String.fromEnvironment('MAP_TILES',
-    defaultValue: 'https://api.mapbox.com/styles/v1/prem4127/cmwf9bgs4005001qshbwv3e4j/tiles/256/{z}/{x}/{y}@2x'
-        '?access_token=pk.eyJ1IjoicHJlbTQxMjciLCJhIjoiY213Zjh0eXk4MDY4MjMwcjJ2YmFpMW4yZiJ9.YgDV4bOuZJWOv2iEhWJnqg');
+// Vestra's map styles on Mapbox (prem4127 account; style files in `docs/design/`). Edit a look in Mapbox Studio and
+// publish; the apps pick it up with no release. The token is a public (pk.) one, made to ship in apps; it is locked
+// to Vestra's domains and app ids at Mapbox. `--dart-define=MAP_TILES=<tile url>` overrides every map (e.g. offline).
+const _mapOverride = String.fromEnvironment('MAP_TILES');
+const _mapToken = 'pk.eyJ1IjoicHJlbTQxMjciLCJhIjoiY213Zjh0eXk4MDY4MjMwcjJ2YmFpMW4yZiJ9.YgDV4bOuZJWOv2iEhWJnqg';
+String _tiles(String style) =>
+    _mapOverride.isNotEmpty ? _mapOverride : 'https://api.mapbox.com/styles/v1/prem4127/$style/tiles/256/{z}/{x}/{y}@2x?access_token=$_mapToken';
+
+/// Map tiles for the customer and rider apps: Vestra Day from sunrise to sunset in Pune, Vestra Night after.
+// shortcut: a map picks its style when its screen opens, not at the sunset minute; fine for a sub-hour screen.
+String get mapTiles => _tiles(isPuneDaytime() ? 'cmwfbdxn7005b01sd2ys21mol' : 'cmwfbflhg00g801r5ed3g240e');
+
+/// Map tiles for Vestra Console and Store Console: the calmer Ops Day / Ops Night styles, same clock.
+String get opsMapTiles => _tiles(isPuneDaytime() ? 'cmwfbh6vu00k601s89xpu7lta' : 'cmwfbioim00gc01r596bx8z4j');
+
+/// Whether the sun is up in Pune at [now] (default: this moment). Sunrise and sunset come from the date and Pune's
+/// position (NOAA's short formula, within a few minutes), in India time, whatever the device's own time zone.
+bool isPuneDaytime([DateTime? now]) {
+  final ist = (now ?? DateTime.now()).toUtc().add(const Duration(hours: 5, minutes: 30));
+  final (rise, set) = puneSunMinutes(ist);
+  final minute = ist.hour * 60 + ist.minute;
+  return minute >= rise && minute < set;
+}
+
+/// Pune's sunrise and sunset as minutes after midnight, India time, on [istDate]'s day.
+(int, int) puneSunMinutes(DateTime istDate) {
+  const lat = 18.52, lng = 73.86, rad = math.pi / 180;
+  final day = istDate.difference(DateTime.utc(istDate.year)).inDays + 1;
+  final b = 2 * math.pi * (day - 81) / 364;
+  final eot = 9.87 * math.sin(2 * b) - 7.53 * math.cos(b) - 1.5 * math.sin(b); // equation of time, minutes
+  final decl = -23.44 * math.cos(2 * math.pi * (day + 10) / 365) * rad;
+  final hour = math.acos((math.sin(-0.833 * rad) - math.sin(lat * rad) * math.sin(decl)) / (math.cos(lat * rad) * math.cos(decl))) / rad;
+  final noon = 720 - 4 * (lng - 82.5) - eot; // India time runs on 82.5 E
+  return ((noon - 4 * hour).round(), (noon + 4 * hour).round());
+}
 
 /// Who the map comes from, shown on every map. Mapbox's terms require its name whenever its tiles are used.
 // shortcut: text credit only, no Mapbox wordmark image; add the wordmark before a public launch on Mapbox tiles.
-final mapCredit = mapTiles.contains('api.mapbox.com') ? '© Mapbox © OpenStreetMap' : 'OpenStreetMap contributors';
+String get mapCredit => mapTiles.contains('api.mapbox.com') ? '© Mapbox © OpenStreetMap' : 'OpenStreetMap contributors';
 
 /// The signed-in person's profile. (A gone account signs out inside api().)
 Future<Json> loadMe() async {

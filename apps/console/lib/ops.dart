@@ -1301,7 +1301,7 @@ class _Zones extends StatefulWidget {
 }
 
 class _ZonesState extends State<_Zones> {
-  final _tiles = TileLayer(urlTemplate: mapTiles, userAgentPackageName: 'in.vestra.console');
+  final _tiles = const MapTiles(app: 'in.vestra.console', ops: true);
 
   @override
   Widget build(BuildContext context) => Live<List<Json>>(

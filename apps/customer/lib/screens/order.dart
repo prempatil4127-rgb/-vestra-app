@@ -382,7 +382,7 @@ class _TrackMap extends StatefulWidget {
 
 class _TrackMapState extends State<_TrackMap> {
   // Created once: the order screen rebuilds every few seconds and the tiles must survive that.
-  final _tiles = TileLayer(urlTemplate: mapTiles, userAgentPackageName: 'in.vestra.customer');
+  final _tiles = const MapTiles(app: 'in.vestra.customer');
 
   @override
   Widget build(BuildContext context) {

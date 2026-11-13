@@ -753,7 +753,7 @@ class _TrackDialogState extends State<_TrackDialog> {
                       interactionOptions: const InteractionOptions(flags: InteractiveFlag.all & ~InteractiveFlag.rotate),
                     ),
                     children: [
-                      TileLayer(urlTemplate: mapTiles, userAgentPackageName: 'in.vestra.store'),
+                      const MapTiles(app: 'in.vestra.store', ops: true),
                       SimpleAttributionWidget(source: Text(mapCredit)),
                       if (route.length > 1)
                         PolylineLayer(polylines: [Polyline(points: route, strokeWidth: 4, color: c.accent.withValues(alpha: 0.8))]),

@@ -62,7 +62,7 @@ class _Planner extends StatefulWidget {
 
 class _PlannerState extends State<_Planner> {
   final _map = MapController();
-  final _tiles = TileLayer(urlTemplate: mapTiles, userAgentPackageName: 'in.vestra.console');
+  final _tiles = const MapTiles(app: 'in.vestra.console', ops: true);
   final _radius = TextEditingController(text: '3');
 
   String? _storeId;

@@ -296,7 +296,7 @@ class _InventoryPageState extends State<InventoryPage> {
                         interactionOptions: const InteractionOptions(flags: InteractiveFlag.all & ~InteractiveFlag.rotate),
                       ),
                       children: [
-                        TileLayer(urlTemplate: mapTiles, userAgentPackageName: 'in.vestra.console'),
+                        const MapTiles(app: 'in.vestra.console', ops: true),
                         SimpleAttributionWidget(source: Text(mapCredit)),
                         MarkerLayer(markers: [
                           for (final s in stores)

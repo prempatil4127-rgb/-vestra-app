@@ -707,7 +707,7 @@ class _RouteMapState extends State<_RouteMap> {
             interactionOptions: const InteractionOptions(flags: InteractiveFlag.all & ~InteractiveFlag.rotate),
           ),
           children: [
-            TileLayer(urlTemplate: mapTiles, userAgentPackageName: 'in.vestra.partner'),
+            const MapTiles(app: 'in.vestra.partner'),
             if (me != null) PolylineLayer(polylines: [Polyline(points: [me, stop], strokeWidth: 4, color: c.accent.withValues(alpha: 0.8))]),
             MarkerLayer(markers: [
               Marker(

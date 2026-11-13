@@ -8,6 +8,7 @@ export 'src/format.dart';
 export 'src/glow.dart';
 export 'src/invoice_paper.dart';
 export 'src/login.dart';
+export 'src/map.dart';
 export 'src/shell.dart';
 export 'src/store_controls.dart';
 export 'src/theme.dart';

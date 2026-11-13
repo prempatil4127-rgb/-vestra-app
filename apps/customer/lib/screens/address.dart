@@ -31,7 +31,7 @@ class AddressPicker extends StatefulWidget {
 
 class _AddressPickerState extends State<AddressPicker> {
   final _map = MapController();
-  final _tiles = TileLayer(urlTemplate: mapTiles, userAgentPackageName: 'in.vestra.customer');
+  final _tiles = const MapTiles(app: 'in.vestra.customer');
   late LatLng _center;
   Json? _service;
   bool _checking = false;
