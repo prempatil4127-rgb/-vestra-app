@@ -122,3 +122,29 @@ test('the hook reports a Twilio failure without leaking the number', async () =>
   const bad = JSON.stringify({ user: { phone: '' }, sms: { otp: '1' } })
   assert.equal((await handleSendSms(bad, await signed(bad), env, service, twilio().send)).status, 400)
 })
+
+test('with MSG91 keys set, the hook sends through MSG91\'s DLT template instead of Twilio', async () => {
+  const m91 = { ...env, msg91Key: 'm91key', msg91Template: 'tpl123' }
+  const calls = []
+  const reply = (type) => async (url, init) => {
+    calls.push({ url, init })
+    return new Response(JSON.stringify({ type, message: type === 'success' ? 'req-1' : 'Invalid template 919811100013' }), { status: 200 })
+  }
+  const body = JSON.stringify({ user: { phone: '919811100013' }, sms: { otp: '654321' } })
+  assert.deepEqual(await handleSendSms(body, await signed(body), m91, service, reply('success')), { status: 200, body: {} })
+  assert.equal(calls[0].url, 'https://control.msg91.com/api/v5/flow')
+  assert.equal(calls[0].init.headers.authkey, 'm91key')
+  assert.deepEqual(JSON.parse(calls[0].init.body), { template_id: 'tpl123', short_url: '0', recipients: [{ mobiles: '919811100013', otp: '654321' }] })
+
+  // MSG91 answers 200 with type "error" when it refuses: that is a failed send, logged without the number or code.
+  const logged = []
+  const original = console.error
+  console.error = (...a) => logged.push(a.join(' '))
+  try {
+    const r = await handleSendSms(body, await signed(body), m91, service, reply('error'))
+    assert.equal(r.status, 502)
+  } finally {
+    console.error = original
+  }
+  assert.ok(logged.length && logged.every((l) => !l.includes('9811100013') && !l.includes('654321') && !l.includes('m91key')), logged.join('\n'))
+})
