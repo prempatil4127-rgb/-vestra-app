@@ -142,13 +142,12 @@ Future<Uint8List> privateFile(String bucket, String path) {
   });
 }
 
-/// Map tiles. OpenStreetMap's public tiles are fine for development; production builds pass the Vestra map style
-/// on Mapbox (`docs/design/vestra-map-style.json`, uploaded in Mapbox Studio):
-/// `--dart-define=MAP_TILES=https://api.mapbox.com/styles/v1/<user>/<style id>/tiles/256/{z}/{x}/{y}@2x?access_token=pk.…`
-// Mapbox's own dark style until the Vestra style is uploaded; then swap `mapbox/dark-v11` for `prem4127/<style id>`.
+/// Map tiles: Vestra's own "Vestra Night" style on Mapbox (`docs/design/vestra-map-style.json`, uploaded to the
+/// prem4127 Mapbox account). Edit the look in Mapbox Studio and publish; the apps pick it up with no release.
+/// `--dart-define=MAP_TILES=<tile url>` still overrides it, e.g. OpenStreetMap for offline development.
 // The token is a public (pk.) one, made to ship in apps; it is locked to Vestra's domains and app ids at Mapbox.
 const mapTiles = String.fromEnvironment('MAP_TILES',
-    defaultValue: 'https://api.mapbox.com/styles/v1/mapbox/dark-v11/tiles/256/{z}/{x}/{y}@2x'
+    defaultValue: 'https://api.mapbox.com/styles/v1/prem4127/cmwf9bgs4005001qshbwv3e4j/tiles/256/{z}/{x}/{y}@2x'
         '?access_token=pk.eyJ1IjoicHJlbTQxMjciLCJhIjoiY213Zjh0eXk4MDY4MjMwcjJ2YmFpMW4yZiJ9.YgDV4bOuZJWOv2iEhWJnqg');
 
 /// Who the map comes from, shown on every map. Mapbox's terms require its name whenever its tiles are used.
