@@ -35,7 +35,7 @@ test('a store with no rider online pauses, and reopens when one comes online', a
   const l = await load()
   assert.equal(l.pause_reason, 'no_riders')
   assert.ok(l.paused_at)
-  await fails(place(), 'STORE_CLOSED')
+  await fails(place(), 'NO_RIDERS')
   assert.equal((await sql(`select count(*)::int as n from notifications where user_id = $1 and kind = 'store_paused'`, [managerId]))[0].n, 1)
 
   await sam('rider_set_online', { p_online: true, p_lat: 18.5590, p_lng: 73.7868 })
