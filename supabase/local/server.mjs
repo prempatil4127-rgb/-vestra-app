@@ -76,18 +76,43 @@ async function session(user) {
 
 const userById = async (id) => (await db.query('select * from auth.users where id = $1', [id])).rows[0]
 
+// Login code limits per number, like the live send-sms hook (migration 141): app_config otp_sends_per_hour codes in
+// a rolling hour, and otp_wrong_tries wrong codes before a new code must be asked for. Kept in memory: a restart clears them.
+const otpSends = new Map() // phone -> times codes were sent (ms), oldest first
+const otpWrong = new Map() // phone -> wrong codes since the last code was sent
+const otpLimit = async (key) =>
+  Number((await db.query('select value from app_config where key = $1', [key])).rows[0]?.value ?? 3)
+const minutesText = (ms) => {
+  const m = Math.max(1, Math.ceil(ms / 60000))
+  return `${m} minute${m === 1 ? '' : 's'}`
+}
+
 async function auth(req, path, body, url) {
   if (path === '/auth/v1/otp') {
     const phone = phoneDigits(body.phone)
     if (!phone) return [422, { code: 422, error_code: 'validation_failed', msg: 'Enter a valid Indian mobile number.' }]
+    const now = Date.now()
+    const sent = (otpSends.get(phone) ?? []).filter((t) => t > now - 3600000)
+    const max = await otpLimit('otp_sends_per_hour')
+    if (sent.length >= max) {
+      const wait = sent[sent.length - max] + 3600000 - now
+      return [429, { code: 429, error_code: 'over_sms_send_rate_limit', msg: `Too many codes. Try again in ${minutesText(wait)}.` }]
+    }
+    otpSends.set(phone, [...sent, now])
+    otpWrong.delete(phone)
     console.log(`OTP for +${phone}: ${DEV_OTP}`)
     return [200, {}]
   }
   if (path === '/auth/v1/verify') {
     const phone = phoneDigits(body.phone)
+    if (phone && (otpWrong.get(phone) ?? 0) >= await otpLimit('otp_wrong_tries')) {
+      return [429, { code: 429, error_code: 'over_request_rate_limit', msg: 'Too many wrong codes. Ask for a new code.' }]
+    }
     if (!phone || body.token !== DEV_OTP) {
+      if (phone) otpWrong.set(phone, (otpWrong.get(phone) ?? 0) + 1)
       return [403, { code: 403, error_code: 'otp_expired', msg: 'Token has expired or is invalid' }]
     }
+    otpWrong.delete(phone)
     let user = (await db.query('select * from auth.users where phone = $1', [phone])).rows[0]
     user ??= (await db.query('insert into auth.users (phone) values ($1) returning *', [phone])).rows[0]
     return [200, await session(user)]

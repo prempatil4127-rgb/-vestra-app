@@ -12,5 +12,6 @@ export 'src/shell.dart';
 export 'src/store_controls.dart';
 export 'src/theme.dart';
 export 'src/tickets_view.dart';
+export 'src/update.dart';
 export 'src/variance_view.dart';
 export 'src/widgets.dart';

@@ -42,10 +42,19 @@ class Root extends StatelessWidget {
           return Live<Json>(
             key: ValueKey(Supabase.instance.client.auth.currentUser?.id),
             load: loadMe,
-            builder: (context, me, _) => switch (me['role']) {
-              'rider' => RiderHome(me: me),
-              'store_staff' || 'store_manager' => StoreHome(me: me),
-              _ => const NotForYou(),
+            builder: (context, me, _) {
+              final Widget home = switch (me['role']) {
+                'rider' => RiderHome(me: me),
+                'store_staff' || 'store_manager' => StoreHome(me: me),
+                _ => const NotForYou(),
+              };
+              if (home is NotForYou) return home;
+              return UpdatePrompt(
+                settings: asJson(me['settings'] ?? const {}),
+                buildKey: 'partner_latest_build',
+                urlKey: 'partner_update_url',
+                child: home,
+              );
             },
           );
         },

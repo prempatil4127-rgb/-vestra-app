@@ -63,7 +63,8 @@ Future<void> sendOtp(String phone) async {
   try {
     await _db.auth.signInWithOtp(phone: phone);
   } on AuthException catch (e) {
-    throw ApiException('AUTH', e.statusCode == '429' ? 'Too many tries. Wait a minute and try again.' : e.message);
+    // A 429 carries the wait ("Too many codes. Try again in 40 minutes."), from the send-sms hook or the dev API.
+    throw ApiException('AUTH', e.statusCode == '429' && e.message.isEmpty ? 'Too many tries. Wait a minute and try again.' : e.message);
   } catch (_) {
     throw ApiException('NETWORK', 'Can\'t reach Vestra. Check your internet and try again.');
   }
@@ -72,7 +73,9 @@ Future<void> sendOtp(String phone) async {
 Future<void> verifyOtp(String phone, String code) async {
   try {
     await _db.auth.verifyOTP(phone: phone, token: code, type: OtpType.sms);
-  } on AuthException catch (_) {
+  } on AuthException catch (e) {
+    // Too many wrong codes (per number on the dev API, per network on hosted Supabase): fixed words, as hosted text is technical.
+    if (e.statusCode == '429') throw ApiException('AUTH', 'Too many tries. Wait a few minutes, then ask for a new code.');
     throw ApiException('BAD_OTP', 'That code didn\'t work. Check it or send a new one.');
   } catch (_) {
     throw ApiException('NETWORK', 'Can\'t reach Vestra. Check your internet and try again.');

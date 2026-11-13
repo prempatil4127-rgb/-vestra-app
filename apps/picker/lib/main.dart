@@ -52,7 +52,37 @@ class Root extends StatelessWidget {
           subtitle: 'Sign in with the mobile number your store manager added to the team.',
         );
       }
-      return FloorShell(key: ValueKey(Supabase.instance.client.auth.currentUser?.id));
+      final user = Supabase.instance.client.auth.currentUser?.id;
+      return _Updates(
+        key: ValueKey(user),
+        child: FloorShell(key: ValueKey(user)),
+      );
     },
   );
+}
+
+/// The update popup (picker_latest_build in Console > Settings). The floor app opens at once; the settings come from
+/// `me` on the side, and if that call fails there's just no popup.
+class _Updates extends StatefulWidget {
+  const _Updates({super.key, required this.child});
+  final Widget child;
+
+  @override
+  State<_Updates> createState() => _UpdatesState();
+}
+
+class _UpdatesState extends State<_Updates> {
+  Json _settings = const {};
+
+  @override
+  void initState() {
+    super.initState();
+    api<Object?>('me').then((me) {
+      if (mounted) setState(() => _settings = asJson(asJson(me)['settings'] ?? const {}));
+    }, onError: (_) {});
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      UpdatePrompt(settings: _settings, buildKey: 'picker_latest_build', urlKey: 'picker_update_url', child: widget.child);
 }

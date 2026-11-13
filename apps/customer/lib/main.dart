@@ -1,8 +1,6 @@
 import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:url_launcher/url_launcher.dart';
 import 'package:vestra_core/vestra_core.dart';
 
 import 'screens/address.dart';
@@ -183,80 +181,32 @@ class _Ready extends StatelessWidget {
           builder: (context, _) {
             if (app.settings['maintenance'] == true) return const _Maintenance();
             if (app.build > 0 && app.build < ((app.settings['min_app_build'] as num?) ?? 0)) {
-              final link = _updateUrl() != null;
+              final link = updateUrl(app.settings, 'app_update_url');
               return Scaffold(
                 body: MessagePanel(
                   icon: Icons.system_update_rounded,
                   title: 'Time for a quick update',
-                  body: link
+                  body: link != null
                       ? 'This version of Vestra can\'t place orders any more. Tap Update to get the new one. It takes a minute.'
                       : 'This version of Vestra can\'t place orders any more. Update it from the Play Store or App Store. It takes a minute.',
-                  action: link ? 'Update' : null,
-                  onAction: link ? _openUpdate : null,
+                  action: link != null ? 'Update' : null,
+                  onAction: link != null ? () => openUpdate(link) : null,
                 ),
               );
             }
             if ((app.me?['full_name'] as String?)?.isNotEmpty != true) return const ProfileSetup();
             if (app.me?['shop_for'] == null) return const StyleQuiz();
             if (app.addresses.isEmpty) return const AddressPicker(first: true);
-            return const _UpdatePrompt(child: MainTabs());
+            return UpdatePrompt(
+              settings: app.settings,
+              buildKey: 'latest_app_build',
+              urlKey: 'app_update_url',
+              title: 'A new Vestra is here',
+              child: const MainTabs(),
+            );
           },
         ),
       );
-}
-
-/// Where Update goes (app_update_url in Console > Settings, the APK while the app is outside the Play Store); null when
-/// not set or on the web, which is always current.
-String? _updateUrl() {
-  final url = app.settings['app_update_url'];
-  return !kIsWeb && url is String && url.startsWith('https://') ? url : null;
-}
-
-Future<void> _openUpdate() => launchUrl(Uri.parse(_updateUrl()!), mode: LaunchMode.externalApplication);
-
-/// Ops set a newer build in Console > Settings (latest_app_build): offers it once per launch, with Later to carry on.
-class _UpdatePrompt extends StatefulWidget {
-  const _UpdatePrompt({required this.child});
-  final Widget child;
-
-  @override
-  State<_UpdatePrompt> createState() => _UpdatePromptState();
-}
-
-class _UpdatePromptState extends State<_UpdatePrompt> {
-  static bool _asked = false;
-
-  @override
-  void initState() {
-    super.initState();
-    final newer = app.build > 0 && app.build < ((app.settings['latest_app_build'] as num?) ?? 0);
-    if (_asked || !newer || _updateUrl() == null) return;
-    _asked = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      showDialog<void>(
-        context: context,
-        builder: (context) => AlertDialog(
-          icon: const Icon(Icons.system_update_rounded),
-          title: const Text('A new Vestra is here'),
-          content: const Text('Update to get the newest features and fixes. It takes a minute.'),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(context), child: const Text('Later')),
-            FilledButton(
-              onPressed: () {
-                Navigator.pop(context);
-                _openUpdate();
-              },
-              child: const Text('Update'),
-            ),
-          ],
-        ),
-      );
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) => widget.child;
 }
 
 /// Ops switched on maintenance in Console > Settings. Try again reloads the settings.

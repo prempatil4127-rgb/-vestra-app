@@ -110,7 +110,7 @@ class _PhoneLoginState extends State<PhoneLogin> {
                         hintText: '98765 43210',
                         errorText: _error,
                       ),
-                      onSubmitted: (_) => _send(),
+                      onSubmitted: (_) => attempt(context, _send),
                     ),
                     const SizedBox(height: 16),
                     BusyButton(onPressed: _send, child: const Text('Send code')),

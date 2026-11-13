@@ -16,3 +16,8 @@ test('latest build and update link start off and reach the app once ops set them
   s = (await shopper('me', {})).settings
   assert.deepEqual([s.latest_app_build, s.app_update_url], [3, 'https://www.vestranow.com/demo/vestra-demo-v3.apk'])
 })
+
+test('Partner and Picker have their own newest build and link, off until ops set them', async () => {
+  const s = (await shopper('me', {})).settings
+  assert.deepEqual([s.partner_latest_build, s.partner_update_url, s.picker_latest_build, s.picker_update_url], [0, '', 0, ''])
+})

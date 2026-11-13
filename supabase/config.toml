@@ -296,6 +296,14 @@ max_frequency = "5s"
 # enabled = true
 # uri = "pg-functions://<database>/<schema>/<hook_name>"
 
+# Login codes go through the send-sms Edge Function: at most otp_sends_per_hour (app_config) per number, then
+# Twilio. Enabled on the live project in the dashboard (Authentication > Hooks > Send SMS). Off locally: the local
+# dev API (supabase/local/server.mjs) applies the same limits itself and sends no texts.
+[auth.hook.send_sms]
+enabled = false
+uri = "https://pirypgjdmrnohfgloebu.supabase.co/functions/v1/send-sms"
+secrets = "env(SEND_SMS_HOOK_SECRET)"
+
 # Configure one of the supported SMS providers: `twilio`, `twilio_verify`, `messagebird`, `textlocal`, `vonage`.
 [auth.sms.twilio]
 enabled = false
@@ -434,4 +442,8 @@ verify_jwt = false
 
 # Called by the notifications trigger with the service key; the function checks it.
 [functions.send-push]
+verify_jwt = false
+
+# Called by Supabase Auth (Send SMS hook), which signs it itself; the function checks the signature.
+[functions.send-sms]
 verify_jwt = false
