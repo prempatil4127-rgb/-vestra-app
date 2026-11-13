@@ -157,7 +157,7 @@ class _AddressPickerState extends State<AddressPicker> {
               children: [
                 _tiles,
                 // Bottom left, clear of the "use my location" button.
-                const SimpleAttributionWidget(source: Text('OpenStreetMap contributors'), alignment: Alignment.bottomLeft),
+                SimpleAttributionWidget(source: Text(mapCredit), alignment: Alignment.bottomLeft),
               ],
             ),
             IgnorePointer(

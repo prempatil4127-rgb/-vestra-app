@@ -142,9 +142,14 @@ Future<Uint8List> privateFile(String bucket, String path) {
   });
 }
 
-/// Map tiles. OpenStreetMap's public tiles are fine for development; production builds should pass
-/// --dart-define=MAP_TILES=<a paid tile URL> (Mappls, MapTiler or similar).
+/// Map tiles. OpenStreetMap's public tiles are fine for development; production builds pass the Vestra map style
+/// on Mapbox (`docs/design/vestra-map-style.json`, uploaded in Mapbox Studio):
+/// `--dart-define=MAP_TILES=https://api.mapbox.com/styles/v1/<user>/<style id>/tiles/256/{z}/{x}/{y}@2x?access_token=pk.…`
 const mapTiles = String.fromEnvironment('MAP_TILES', defaultValue: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png');
+
+/// Who the map comes from, shown on every map. Mapbox's terms require its name whenever its tiles are used.
+// shortcut: text credit only, no Mapbox wordmark image; add the wordmark before a public launch on Mapbox tiles.
+final mapCredit = mapTiles.contains('api.mapbox.com') ? '© Mapbox © OpenStreetMap' : 'OpenStreetMap contributors';
 
 /// The signed-in person's profile. (A gone account signs out inside api().)
 Future<Json> loadMe() async {

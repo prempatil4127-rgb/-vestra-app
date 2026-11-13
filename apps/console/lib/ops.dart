@@ -1355,7 +1355,7 @@ class _ZonesState extends State<_Zones> {
                           ),
                       ],
                     ),
-                    const SimpleAttributionWidget(source: Text('OpenStreetMap contributors')),
+                    SimpleAttributionWidget(source: Text(mapCredit)),
                   ],
                 ),
               ),

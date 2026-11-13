@@ -754,6 +754,7 @@ class _TrackDialogState extends State<_TrackDialog> {
                     ),
                     children: [
                       TileLayer(urlTemplate: mapTiles, userAgentPackageName: 'in.vestra.store'),
+                      SimpleAttributionWidget(source: Text(mapCredit)),
                       if (route.length > 1)
                         PolylineLayer(polylines: [Polyline(points: route, strokeWidth: 4, color: c.accent.withValues(alpha: 0.8))]),
                       MarkerLayer(markers: [

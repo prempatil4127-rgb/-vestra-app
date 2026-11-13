@@ -191,7 +191,7 @@ class _FleetPageState extends State<FleetPage> {
                         ),
                     ],
                   ),
-                  const SimpleAttributionWidget(source: Text('OpenStreetMap contributors')),
+                  SimpleAttributionWidget(source: Text(mapCredit)),
                 ],
               ),
               if (incidents.isNotEmpty)
@@ -1042,6 +1042,7 @@ class _IncidentCard extends StatelessWidget {
                 ),
                 children: [
                   TileLayer(urlTemplate: mapTiles, userAgentPackageName: 'in.vestra.console'),
+                  SimpleAttributionWidget(source: Text(mapCredit)),
                   MarkerLayer(
                     markers: [
                       Marker(

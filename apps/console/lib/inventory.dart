@@ -297,6 +297,7 @@ class _InventoryPageState extends State<InventoryPage> {
                       ),
                       children: [
                         TileLayer(urlTemplate: mapTiles, userAgentPackageName: 'in.vestra.console'),
+                        SimpleAttributionWidget(source: Text(mapCredit)),
                         MarkerLayer(markers: [
                           for (final s in stores)
                             if (s['lat'] != null)

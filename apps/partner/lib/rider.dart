@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:vestra_core/vestra_core.dart';
 
@@ -584,7 +586,7 @@ class _JobStep extends StatelessWidget {
     }
 
     if (ds == 'assigned' && status != 'packed') {
-      return _StepCard(
+      return _withMap(_RouteMap(job: job, to: store, label: '${store['name']}', icon: Icons.storefront_rounded), _StepCard(
         title: 'Go to ${store['name']}',
         body: '${store['address']}\nThe team is packing it now.',
         action: BusyButton(
@@ -592,7 +594,7 @@ class _JobStep extends StatelessWidget {
           onPressed: () => openDirections((store['lat'] as num).toDouble(), (store['lng'] as num).toDouble()),
           child: const Text('Directions'),
         ),
-      );
+      ));
     }
     if (ds == 'assigned') {
       return _StepCard(
@@ -613,7 +615,7 @@ class _JobStep extends StatelessWidget {
         drop['landmark'],
       ].whereType<String>().where((s) => s.isNotEmpty).join(', ');
       final customer = asJson(job['customer']);
-      return _StepCard(
+      return _withMap(_RouteMap(job: job, to: drop, label: '${customer['name']}', icon: Icons.home_rounded), _StepCard(
         title: 'Deliver to ${customer['name']}',
         body: '$address\nPhone ending ${customer['phone_last4']} · calls go through a masked number.',
         action: Column(children: [
@@ -631,7 +633,7 @@ class _JobStep extends StatelessWidget {
             child: const Text('I\'ve arrived'),
           ),
         ]),
-      );
+      ));
     }
     if (status == 'arrived' && job['try_at_door'] == true) {
       return _StepCard(
@@ -645,6 +647,98 @@ class _JobStep extends StatelessWidget {
       title: 'You\'re at the door',
       body: 'Hand over the bag, then settle the bill.',
       action: BusyButton(onPressed: () => _call('rider_finalize', {'p_returned': []}), child: const Text('Continue')),
+    );
+  }
+}
+
+Widget _withMap(Widget map, Widget step) => Column(mainAxisSize: MainAxisSize.min, children: [map, const SizedBox(height: 12), step]);
+
+/// The way to the next stop: the rider's dot, the stop's pin and a line between them. The dot moves every few seconds.
+class _RouteMap extends StatefulWidget {
+  const _RouteMap({required this.job, required this.to, required this.label, required this.icon});
+  final Json job;
+  final Json to;
+  final String label;
+  final IconData icon;
+
+  @override
+  State<_RouteMap> createState() => _RouteMapState();
+}
+
+class _RouteMapState extends State<_RouteMap> {
+  LatLng? _me;
+  Timer? _tick;
+
+  @override
+  void initState() {
+    super.initState();
+    _locate();
+    _tick = Timer.periodic(const Duration(seconds: 8), (_) => _locate());
+  }
+
+  @override
+  void dispose() {
+    _tick?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _locate() async {
+    final p = await riderPosition(widget.job);
+    if (mounted && p != null) setState(() => _me = LatLng(p.$1, p.$2));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final stop = LatLng((widget.to['lat'] as num).toDouble(), (widget.to['lng'] as num).toDouble());
+    final me = _me;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(16),
+      child: SizedBox(
+        height: 220,
+        child: FlutterMap(
+          key: ValueKey(me == null), // fits both points once the rider's position arrives
+          options: MapOptions(
+            initialCameraFit: me == null
+                ? null
+                : CameraFit.bounds(bounds: LatLngBounds.fromPoints([me, stop]), padding: const EdgeInsets.all(48), maxZoom: 16),
+            initialCenter: stop,
+            initialZoom: 15,
+            interactionOptions: const InteractionOptions(flags: InteractiveFlag.all & ~InteractiveFlag.rotate),
+          ),
+          children: [
+            TileLayer(urlTemplate: mapTiles, userAgentPackageName: 'in.vestra.partner'),
+            if (me != null) PolylineLayer(polylines: [Polyline(points: [me, stop], strokeWidth: 4, color: c.accent.withValues(alpha: 0.8))]),
+            MarkerLayer(markers: [
+              Marker(
+                point: stop,
+                width: 40,
+                height: 40,
+                child: Semantics(
+                  label: widget.label,
+                  child: Container(
+                    decoration: BoxDecoration(color: c.accent, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 3)),
+                    child: Icon(widget.icon, color: Colors.white, size: 20),
+                  ),
+                ),
+              ),
+              if (me != null)
+                Marker(
+                  point: me,
+                  width: 22,
+                  height: 22,
+                  child: Semantics(
+                    label: 'You',
+                    child: Container(
+                      decoration: BoxDecoration(color: c.ok, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 3)),
+                    ),
+                  ),
+                ),
+            ]),
+            SimpleAttributionWidget(source: Text(mapCredit)),
+          ],
+        ),
+      ),
     );
   }
 }

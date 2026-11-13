@@ -623,7 +623,7 @@ class _PlannerState extends State<_Planner> {
                             ),
                       ],
                     ),
-                    const SimpleAttributionWidget(source: Text('OpenStreetMap contributors')),
+                    SimpleAttributionWidget(source: Text(mapCredit)),
                   ],
                 ),
               ),

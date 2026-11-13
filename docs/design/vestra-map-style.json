@@ -1,0 +1,94 @@
+{
+  "version": 8,
+  "name": "Vestra Night",
+  "metadata": {
+    "vestra:about": "Vestra's map look: deep plum land, quiet streets, rose main roads and gold highways, so Vestra's pink pins and rider dots stand out.",
+    "vestra:how-to": "Mapbox Studio > New style > Upload this file. Publish it, copy the style URL (mapbox://styles/<user>/<style id>), then build the apps with --dart-define=MAP_TILES=https://api.mapbox.com/styles/v1/<user>/<style id>/tiles/256/{z}/{x}/{y}@2x?access_token=<public pk. token>. Restrict the token to Vestra's web addresses and app ids in the Mapbox account."
+  },
+  "center": [73.79, 18.562],
+  "zoom": 13,
+  "sources": {
+    "streets": { "type": "vector", "url": "mapbox://mapbox.mapbox-streets-v8" }
+  },
+  "glyphs": "mapbox://fonts/mapbox/{fontstack}/{range}.pbf",
+  "layers": [
+    { "id": "land", "type": "background", "paint": { "background-color": "#1A0F1F" } },
+    {
+      "id": "landuse-green", "type": "fill", "source": "streets", "source-layer": "landuse",
+      "filter": ["match", ["get", "class"], ["park", "grass", "cemetery", "pitch", "wood", "scrub"], true, false],
+      "paint": { "fill-color": "#1F1A22", "fill-opacity": 0.9 }
+    },
+    {
+      "id": "landuse-built", "type": "fill", "source": "streets", "source-layer": "landuse",
+      "filter": ["match", ["get", "class"], ["hospital", "school", "commercial_area", "industrial"], true, false],
+      "paint": { "fill-color": "#21132A", "fill-opacity": 0.8 }
+    },
+    { "id": "water", "type": "fill", "source": "streets", "source-layer": "water", "paint": { "fill-color": "#140F2B" } },
+    {
+      "id": "waterway", "type": "line", "source": "streets", "source-layer": "waterway",
+      "paint": { "line-color": "#140F2B", "line-width": ["interpolate", ["linear"], ["zoom"], 10, 1, 16, 4] }
+    },
+    {
+      "id": "buildings", "type": "fill", "source": "streets", "source-layer": "building", "minzoom": 14,
+      "paint": { "fill-color": "#2A1A30", "fill-outline-color": "#352240", "fill-opacity": ["interpolate", ["linear"], ["zoom"], 14, 0, 15, 0.85] }
+    },
+    {
+      "id": "roads-minor", "type": "line", "source": "streets", "source-layer": "road",
+      "filter": ["match", ["get", "class"], ["street", "street_limited", "service", "track", "path", "pedestrian"], true, false],
+      "layout": { "line-cap": "round", "line-join": "round" },
+      "paint": { "line-color": "#36233D", "line-width": ["interpolate", ["exponential", 1.5], ["zoom"], 12, 0.5, 18, 10] }
+    },
+    {
+      "id": "roads-main", "type": "line", "source": "streets", "source-layer": "road",
+      "filter": ["match", ["get", "class"], ["primary", "secondary", "tertiary", "primary_link", "secondary_link", "tertiary_link"], true, false],
+      "layout": { "line-cap": "round", "line-join": "round" },
+      "paint": { "line-color": "#6E2A52", "line-width": ["interpolate", ["exponential", 1.5], ["zoom"], 8, 0.6, 18, 16] }
+    },
+    {
+      "id": "roads-highway", "type": "line", "source": "streets", "source-layer": "road",
+      "filter": ["match", ["get", "class"], ["motorway", "trunk", "motorway_link", "trunk_link"], true, false],
+      "layout": { "line-cap": "round", "line-join": "round" },
+      "paint": { "line-color": "#B88A3E", "line-opacity": 0.8, "line-width": ["interpolate", ["exponential", 1.5], ["zoom"], 6, 0.8, 18, 20] }
+    },
+    {
+      "id": "rail", "type": "line", "source": "streets", "source-layer": "road",
+      "filter": ["match", ["get", "class"], ["major_rail", "minor_rail"], true, false],
+      "paint": { "line-color": "#3C2A44", "line-width": 1.2, "line-dasharray": [2, 2] }
+    },
+    {
+      "id": "boundaries", "type": "line", "source": "streets", "source-layer": "admin",
+      "filter": ["<=", ["get", "admin_level"], 1],
+      "paint": { "line-color": "#4A3352", "line-width": 1, "line-dasharray": [3, 2] }
+    },
+    {
+      "id": "water-names", "type": "symbol", "source": "streets", "source-layer": "natural_label",
+      "filter": ["match", ["get", "class"], ["sea", "ocean", "river", "lake", "water"], true, false],
+      "layout": { "text-field": ["get", "name_en"], "text-font": ["DIN Pro Italic", "Arial Unicode MS Regular"], "text-size": 12 },
+      "paint": { "text-color": "#6F6290", "text-halo-color": "#140F2B", "text-halo-width": 1 }
+    },
+    {
+      "id": "road-names", "type": "symbol", "source": "streets", "source-layer": "road", "minzoom": 13,
+      "filter": ["match", ["get", "class"], ["primary", "secondary", "tertiary", "street", "motorway", "trunk"], true, false],
+      "layout": { "symbol-placement": "line", "text-field": ["coalesce", ["get", "name_en"], ["get", "name"]], "text-font": ["DIN Pro Medium", "Arial Unicode MS Regular"], "text-size": ["interpolate", ["linear"], ["zoom"], 13, 10, 18, 14] },
+      "paint": { "text-color": "#B9A4B6", "text-halo-color": "#1A0F1F", "text-halo-width": 1.4 }
+    },
+    {
+      "id": "landmarks", "type": "symbol", "source": "streets", "source-layer": "poi_label", "minzoom": 15,
+      "filter": ["<=", ["get", "filterrank"], 2],
+      "layout": { "text-field": ["coalesce", ["get", "name_en"], ["get", "name"]], "text-font": ["DIN Pro Regular", "Arial Unicode MS Regular"], "text-size": 11, "text-max-width": 9 },
+      "paint": { "text-color": "#8E7A92", "text-halo-color": "#1A0F1F", "text-halo-width": 1.2 }
+    },
+    {
+      "id": "areas", "type": "symbol", "source": "streets", "source-layer": "place_label",
+      "filter": ["match", ["get", "class"], ["settlement_subdivision"], true, false],
+      "layout": { "text-field": ["coalesce", ["get", "name_en"], ["get", "name"]], "text-font": ["DIN Pro Medium", "Arial Unicode MS Regular"], "text-size": ["interpolate", ["linear"], ["zoom"], 11, 11, 16, 15], "text-transform": "uppercase", "text-letter-spacing": 0.12 },
+      "paint": { "text-color": "#C9B7C4", "text-halo-color": "#1A0F1F", "text-halo-width": 1.5 }
+    },
+    {
+      "id": "towns", "type": "symbol", "source": "streets", "source-layer": "place_label",
+      "filter": ["match", ["get", "class"], ["settlement"], true, false],
+      "layout": { "text-field": ["coalesce", ["get", "name_en"], ["get", "name"]], "text-font": ["DIN Pro Bold", "Arial Unicode MS Bold"], "text-size": ["interpolate", ["linear"], ["zoom"], 6, 12, 14, 22] },
+      "paint": { "text-color": "#F5ECF2", "text-halo-color": "#1A0F1F", "text-halo-width": 2 }
+    }
+  ]
+}

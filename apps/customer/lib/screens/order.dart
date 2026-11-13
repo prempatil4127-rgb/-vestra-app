@@ -427,7 +427,7 @@ class _TrackMapState extends State<_TrackMap> {
             pin(home, Icons.home_rounded, c.accent, 'You'),
             if (rider != null) pin(rider, Icons.two_wheeler_rounded, c.ok, 'Your rider'),
           ]),
-          const SimpleAttributionWidget(source: Text('OpenStreetMap contributors')),
+          SimpleAttributionWidget(source: Text(mapCredit)),
         ],
       ),
     );
