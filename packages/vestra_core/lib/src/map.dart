@@ -316,8 +316,8 @@ class _VestraMapState extends State<VestraMap> {
 /// The Mapbox style behind [mapTiles] (`mapbox://styles/<account>/<style>`) and its token, for the phones' 3D map.
 /// Null when `MAP_TILES` points somewhere else (e.g. offline tiles): then phones show the flat map too.
 @visibleForTesting
-(String, String)? mapboxStyle() {
-  final url = Uri.parse(mapTiles);
+(String, String)? mapboxStyle([String? tiles]) {
+  final url = Uri.parse(tiles ?? mapTiles);
   if (url.host != 'api.mapbox.com') return null;
   final path = url.pathSegments; // styles/v1/<account>/<style>/tiles/...
   return ('mapbox://styles/${path[2]}/${path[3]}', url.queryParameters['access_token']!);

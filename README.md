@@ -132,12 +132,17 @@ Do these in order. Steps 1–6 take about an hour once your Razorpay account is 
    "Call" in either app makes Exotel ring the caller from the ExoPhone and connect them to the other side. It works only between an order's customer and its assigned rider while the delivery is under way; calls are capped at 10 minutes and not recorded. Accounts outside Exotel's Mumbai cluster also set `EXOTEL_SUBDOMAIN=api.exotel.com`.
 9. **Build the apps** against your project (the publishable key is in *Project Settings → API Keys*):
    ```bash
-   flutter build appbundle --dart-define=SUPABASE_URL=https://<ref>.supabase.co --dart-define=SUPABASE_KEY=<publishable key> \
-     --dart-define=MAP_TILES=<tile url> --dart-define=FIREBASE_APP_ID=<this app's App ID> \
+   flutter build appbundle --dart-define-from-file=../../dart_defines.json \
+     --dart-define=SUPABASE_URL=https://<ref>.supabase.co --dart-define=SUPABASE_KEY=<publishable key> \
+     --dart-define=FIREBASE_APP_ID=<this app's App ID> \
      --dart-define=FIREBASE_API_KEY=... --dart-define=FIREBASE_SENDER_ID=... --dart-define=FIREBASE_PROJECT_ID=...
-   flutter build web --dart-define=SUPABASE_URL=... --dart-define=SUPABASE_KEY=... --dart-define=MAP_TILES=...
+   flutter build web --dart-define-from-file=../../dart_defines.json --dart-define=SUPABASE_URL=... --dart-define=SUPABASE_KEY=...
    ```
-   Use a paid map tile service (Mappls, MapTiler) for `MAP_TILES`; OpenStreetMap's free tiles are for development only. Leave out the `FIREBASE_*` values and the app simply runs without push. Android releases need a signing key (see Flutter's *Build and release an Android app* guide). The iOS app needs a Mac with Xcode to build.
+   Maps use Vestra's Mapbox styles. The Mapbox token is not in the code: copy `dart_defines.example.json` to
+   `dart_defines.json` at the repo root (git ignores it), put the public `pk.` token in it, and pass it as above. Without
+   it the maps fall back to OpenStreetMap's free tiles, which are for development only. In Mapbox, give that token only
+   the public scopes, and use a separate URL-restricted token for websites (URL restrictions don't apply to phone apps).
+   `--dart-define=MAP_TILES=<tile url>` still overrides every map. Leave out the `FIREBASE_*` values and the app simply runs without push. Android releases need a signing key (see Flutter's *Build and release an Android app* guide). The iOS app needs a Mac with Xcode to build.
 
 Before launch: have a security firm test the apps (VAPT), and have a CA confirm the TCS and TDS rates in Settings.
 

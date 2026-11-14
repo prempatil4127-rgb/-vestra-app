@@ -24,16 +24,15 @@ void main() {
     expect(isPuneDaytime(DateTime.utc(2026, 11, 14, 0, 30)), isFalse);
   });
 
-  test('styles swap with the sun', () {
-    expect(mapTiles, contains('api.mapbox.com/styles/v1/prem4127/'));
-    expect(opsMapTiles, isNot(mapTiles));
+  test('Vestra styles with a token, OpenStreetMap without one', () {
+    expect(mapboxTiles('day', 'pk.test'), 'https://api.mapbox.com/styles/v1/prem4127/day/tiles/256/{z}/{x}/{y}@2x?access_token=pk.test');
+    expect(mapboxTiles('day', ''), contains('tile.openstreetmap.org'));
+    expect(mapTiles, isNot(contains('access_token=pk.ey')), reason: 'the token comes from the build, not the source');
   });
 
   test("the phones' 3D map uses the same Mapbox style and token as the tiles", () {
-    final (style, token) = mapboxStyle()!;
-    expect(style, startsWith('mapbox://styles/prem4127/'));
-    expect(mapTiles, contains('/${style.split('/').last}/tiles/'));
-    expect(token, startsWith('pk.'));
+    expect(mapboxStyle(mapboxTiles('cmwfbdxn7005b01sd2ys21mol', 'pk.test')), ('mapbox://styles/prem4127/cmwfbdxn7005b01sd2ys21mol', 'pk.test'));
+    expect(mapboxStyle(mapboxTiles('day', '')), isNull, reason: 'no token: phones show the flat map');
   });
 
   test('road routes are asked for again only when something changed', () {

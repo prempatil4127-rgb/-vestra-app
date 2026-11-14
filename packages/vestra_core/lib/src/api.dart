@@ -144,12 +144,18 @@ Future<Uint8List> privateFile(String bucket, String path) {
 }
 
 // Vestra's map styles on Mapbox (prem4127 account; style files in `docs/design/`). Edit a look in Mapbox Studio and
-// publish; the apps pick it up with no release. The token is a public (pk.) one, made to ship in apps; it is locked
-// to Vestra's domains and app ids at Mapbox. `--dart-define=MAP_TILES=<tile url>` overrides every map (e.g. offline).
+// publish; the apps pick it up with no release. The Mapbox token is not in the source: builds pass it with
+// `--dart-define-from-file=dart_defines.json` (git-ignored; see dart_defines.example.json). It is a public (pk.) token,
+// readable from any shipped app, so its protection is its scopes and restrictions at Mapbox. Without it, maps use
+// OpenStreetMap's own tiles (development only). `--dart-define=MAP_TILES=<tile url>` overrides every map (e.g. offline).
 const _mapOverride = String.fromEnvironment('MAP_TILES');
-const _mapToken = 'pk.eyJ1IjoicHJlbTQxMjciLCJhIjoiY213Zjh0eXk4MDY4MjMwcjJ2YmFpMW4yZiJ9.YgDV4bOuZJWOv2iEhWJnqg';
-String _tiles(String style) =>
-    _mapOverride.isNotEmpty ? _mapOverride : 'https://api.mapbox.com/styles/v1/prem4127/$style/tiles/256/{z}/{x}/{y}@2x?access_token=$_mapToken';
+const _mapToken = String.fromEnvironment('MAPBOX_TOKEN');
+String _tiles(String style) => _mapOverride.isNotEmpty ? _mapOverride : mapboxTiles(style, _mapToken);
+
+/// The tile address for a Vestra Mapbox [style], or OpenStreetMap's tiles when there's no [token].
+String mapboxTiles(String style, String token) => token.isEmpty
+    ? 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
+    : 'https://api.mapbox.com/styles/v1/prem4127/$style/tiles/256/{z}/{x}/{y}@2x?access_token=$token';
 
 /// Map tiles for the customer and rider apps: Vestra Day from sunrise to sunset in Pune, Vestra Night after.
 // shortcut: a map picks its style when its screen opens, not at the sunset minute; fine for a sub-hour screen.
