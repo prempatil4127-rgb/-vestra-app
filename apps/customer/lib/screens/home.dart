@@ -295,7 +295,8 @@ class _Header extends StatelessWidget {
       child: Row(children: [
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
-            Text(app.serviceable && !app.storeBusy ? 'Vestra in' : 'Vestra', style: context.text.titleSmall?.copyWith(color: white, fontWeight: FontWeight.w800)),
+            // Busy (short of riders): the time is a range, and this line says why. The big line has no room for both.
+            Text(app.serviceable && !app.storeBusy ? (busyEta(a) == null ? 'Vestra in' : 'Busy now. Vestra in') : 'Vestra', style: context.text.titleSmall?.copyWith(color: white, fontWeight: FontWeight.w800)),
             // The delivery time is the promise, so it leads; outside hours it says when the store opens.
             Text(
               !app.serviceable
@@ -306,7 +307,7 @@ class _Header extends StatelessWidget {
                           ? 'Busy now'
                           : opens != null
                               ? 'Opens $opens'
-                              : '${a?['eta_min']} minutes',
+                              : busyEta(a) == null ? '${a?['eta_min']} minutes' : '${a!['eta_min']}–${a['eta_max']} min',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(color: white, fontSize: 30, fontWeight: FontWeight.w900, height: 1.1, letterSpacing: -0.5),
@@ -1330,7 +1331,7 @@ class _StoreLine extends StatelessWidget {
     final eta = store['eta_min'], express = store['express_eta_min'];
     final line = !open
         ? '$name is closed right now. You can still look around.'
-        : 'From $name${eta == null ? '' : ' · $eta min'}${express == null || express == eta ? '' : ' (Express $express min)'}';
+        : 'From $name${eta == null ? '' : ' · ${busyEta(store) ?? '$eta min'}'}${express == null || express == eta ? '' : ' (Express $express min)'}';
     return Container(
       color: open ? c.tint : c.warn.withValues(alpha: 0.14),
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),

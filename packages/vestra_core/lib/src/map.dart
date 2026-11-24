@@ -122,9 +122,49 @@ int _nearest(List<LatLng> road, LatLng at) {
   return best;
 }
 
+/// A pin gliding to each new spot in a straight line over [time] (about the gap between live updates) instead of
+/// jumping, turning the short way round to its new heading. A spot that comes mid-glide starts from where the pin is
+/// drawn now. The first spot, a jump over 1 km, or reduced motion (`still`) places it straight away.
+/// Both maps use it: the flat map redraws its bikes each frame, the phones' map moves its pins every 40 ms.
+class BikeGlide {
+  static const time = Duration(seconds: 3);
+  LatLng? _from, _to;
+  double _turnFrom = 0, _turnTo = 0;
+  DateTime _since = DateTime(0);
+
+  LatLng? get to => _to;
+  double get heading => _turnTo;
+
+  /// Sends the pin to [to], facing [heading]. Call it on every update: an unchanged spot does nothing.
+  void go(LatLng to, double heading, {bool still = false, DateTime? now}) {
+    if (to == _to && heading == _turnTo) return;
+    now ??= DateTime.now();
+    final here = _to == null ? null : at(now);
+    final jump = here == null || still || const Distance().distance(here, to) > 1000;
+    _turnFrom = jump ? heading : headingAt(now);
+    _from = jump ? to : here;
+    _to = to;
+    _turnTo = heading;
+    _since = now;
+  }
+
+  double _t(DateTime now) => (now.difference(_since).inMicroseconds / time.inMicroseconds).clamp(0.0, 1.0);
+
+  /// Where the pin is drawn at [now].
+  LatLng at(DateTime now) {
+    final from = _from!, to = _to!, t = _t(now);
+    return LatLng(from.latitude + (to.latitude - from.latitude) * t, from.longitude + (to.longitude - from.longitude) * t);
+  }
+
+  /// Which way it faces at [now], in degrees clockwise from north.
+  double headingAt(DateTime now) => (_turnFrom + ((_turnTo - _turnFrom + 540) % 360 - 180) * _t(now)) % 360;
+
+  bool movingAt(DateTime now) => _t(now) < 1 && (_from != _to || _turnFrom != _turnTo);
+}
+
 /// A small Vestra map of a few [pins] and a [route] line. On Android and iOS it's Mapbox's 3D map (tilted, buildings
 /// standing up); on the web and desktop it's the flat FlutterMap. Both follow Pune's day and night.
-/// Rebuild it with moved pins and they move. The camera follows the rider's bike and the road ahead (zoom 13 to 18),
+/// Rebuild it with moved pins and they glide there ([BikeGlide]). The camera follows the rider's bike and the road ahead (zoom 13 to 18),
 /// pausing while someone moves the map and coming back 6 seconds after their last touch.
 /// With a [road] (from a [RoadPlanner]) it draws that solid line instead of [route], and a "6 min · 1.8 km" pill.
 class VestraMap extends StatefulWidget {
@@ -277,21 +317,9 @@ class _VestraMapState extends State<VestraMap> {
                 borderColor: const Color(0xFFFFFFFF),
                 pattern: _dashed ? StrokePattern.dashed(segments: const [8, 8]) : const StrokePattern.solid()),
           ]),
+        // Bikes first, so the store and home pins sit on top of them.
+        _FlatBikes([for (final p in _pins) if (p.vehicle) p]),
         MarkerLayer(markers: [
-          // Bikes first, so the store and home pins sit on top of them.
-          for (final p in _pins.where((p) => p.vehicle))
-            Marker(
-              point: p.point,
-              width: BikePainter.bikeSize.height,
-              height: BikePainter.bikeSize.height,
-              child: Tooltip(
-                message: p.label,
-                child: Transform.rotate(
-                  angle: p.heading * math.pi / 180,
-                  child: Center(child: CustomPaint(size: BikePainter.bikeSize, painter: BikePainter(p.color))),
-                ),
-              ),
-            ),
           for (final p in _pins.where((p) => !p.vehicle))
             Marker(
               point: p.point,
@@ -310,6 +338,72 @@ class _VestraMapState extends State<VestraMap> {
         const MapCredit(),
       ],
     );
+  }
+}
+
+/// The flat map's bikes, each gliding to its new spot ([BikeGlide]). Only this layer redraws while they move.
+class _FlatBikes extends StatefulWidget {
+  const _FlatBikes(this.bikes);
+  final List<MapPin> bikes;
+
+  @override
+  State<_FlatBikes> createState() => _FlatBikesState();
+}
+
+class _FlatBikesState extends State<_FlatBikes> with SingleTickerProviderStateMixin {
+  final _glides = <String, BikeGlide>{};
+  late final _ticker = createTicker(_tick);
+
+  @override
+  void initState() {
+    super.initState();
+    for (final p in widget.bikes) {
+      _glides[p.label] = BikeGlide()..go(p.point, p.heading);
+    }
+  }
+
+  @override
+  void didUpdateWidget(_FlatBikes old) {
+    super.didUpdateWidget(old);
+    final still = MediaQuery.disableAnimationsOf(context);
+    _glides.removeWhere((label, _) => !widget.bikes.any((p) => p.label == label));
+    for (final p in widget.bikes) {
+      _glides.putIfAbsent(p.label, BikeGlide.new).go(p.point, p.heading, still: still);
+    }
+    final now = DateTime.now();
+    if (!_ticker.isActive && _glides.values.any((g) => g.movingAt(now))) _ticker.start();
+  }
+
+  void _tick(Duration _) {
+    final now = DateTime.now();
+    if (!_glides.values.any((g) => g.movingAt(now))) _ticker.stop(); // this last frame draws them where they stop
+    setState(() {});
+  }
+
+  @override
+  void dispose() {
+    _ticker.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final now = DateTime.now();
+    return MarkerLayer(markers: [
+      for (final p in widget.bikes)
+        Marker(
+          point: _glides[p.label]!.at(now),
+          width: BikePainter.bikeSize.height,
+          height: BikePainter.bikeSize.height,
+          child: Tooltip(
+            message: p.label,
+            child: Transform.rotate(
+              angle: _glides[p.label]!.headingAt(now) * math.pi / 180,
+              child: Center(child: CustomPaint(size: BikePainter.bikeSize, painter: BikePainter(p.color))),
+            ),
+          ),
+        ),
+    ]);
   }
 }
 

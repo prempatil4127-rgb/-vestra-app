@@ -28,8 +28,6 @@ class _PhoneLoginState extends State<PhoneLogin> {
   int _wait = 0;
   Timer? _timer;
 
-  bool get _local => supabaseUrl.contains('localhost') || supabaseUrl.contains('10.0.2.2');
-
   @override
   void dispose() {
     _timer?.cancel();
@@ -113,7 +111,7 @@ class _PhoneLoginState extends State<PhoneLogin> {
                       onSubmitted: (_) => attempt(context, _send),
                     ),
                     // Local test builds only: live builds never show these logins.
-                    if (_local) ...[
+                    if (localBackend) ...[
                       const SizedBox(height: 8),
                       Text('Test logins, code 123456: 9000000001 admin · 9000000002 store manager · 9000000003 picker · '
                           '9000000004 rider · 9000000006 brand · any other number shops.', style: context.text.bodySmall),
@@ -138,7 +136,7 @@ class _PhoneLoginState extends State<PhoneLogin> {
                         if (v.length == 6) _verify();
                       },
                     ),
-                    if (_local) ...[
+                    if (localBackend) ...[
                       const SizedBox(height: 8),
                       Text('Test backend: the code is 123456.', style: context.text.bodySmall),
                     ],

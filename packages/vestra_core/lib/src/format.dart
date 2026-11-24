@@ -39,6 +39,20 @@ String until(dynamic v) {
   return '${d.inMinutes + (d.inSeconds % 60 > 0 ? 1 : 0)} min';
 }
 
+/// While a store is short of riders (`busy`), its delivery time as a range from `eta_min` to `eta_max`:
+/// "12–20 min · busy now". Null otherwise (or without an `eta_max`), so callers keep their usual single number.
+String? busyEta(Map<String, dynamic>? j) {
+  final max = j?['eta_max'];
+  return j?['busy'] == true && max != null ? '${j!['eta_min']}–$max min · busy now' : null;
+}
+
+/// A rider's rating from `{avg, count}`: "4.8★ · 23 ratings". Null when there's none yet.
+String? riderRating(dynamic r) {
+  if (r is! Map || r['avg'] is! num || r['count'] is! num) return null;
+  final n = (r['count'] as num).toInt();
+  return '${(r['avg'] as num).toStringAsFixed(1)}★ · $n rating${n == 1 ? '' : 's'}';
+}
+
 String humanize(String? code) {
   if (code == null || code.isEmpty) return '';
   final s = code.replaceAll('_', ' ');

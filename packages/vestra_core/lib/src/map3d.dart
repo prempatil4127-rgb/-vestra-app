@@ -37,6 +37,9 @@ class _Map3dState extends State<Map3d> {
   mb.PointAnnotationManager? _bikeLayer; // its own layer: bikes lie flat and turn with the map, pins stand upright
   mb.PolylineAnnotationManager? _lineLayer;
   final _drawn = <String, (mb.PointAnnotationManager, mb.PointAnnotation)>{};
+  final _glides = <String, BikeGlide>{}; // per drawn pin: where it's headed
+  final _moving = <BikeGlide>{};
+  bool _still = false; // reduced motion: pins jump to their new spot
   mb.PolylineAnnotation? _line;
   bool _dashed = false;
   mb.MapboxMap? _map;
@@ -102,19 +105,25 @@ class _Map3dState extends State<Map3d> {
     final want = {for (final p in widget.pins) p.label};
     for (final gone in _drawn.keys.where((k) => !want.contains(k)).toList()) {
       final (layer, a) = _drawn.remove(gone)!;
+      _glides.remove(gone);
       await layer.delete(a);
     }
     for (final p in widget.pins) {
       final drawn = _drawn[p.label];
       if (drawn == null) {
         final layer = p.vehicle ? bikes : pins;
+        _glides[p.label] = BikeGlide()..go(p.point, p.heading);
         _drawn[p.label] = (
           layer,
           await layer.create(mb.PointAnnotationOptions(geometry: mb.Point(coordinates: _at(p.point)),
               image: await (p.vehicle ? _bikeImage(p, _dpr) : _pinImage(p, _dpr)), iconRotate: p.vehicle ? p.heading : null)),
         );
-      } else if (drawn.$2.geometry.coordinates != _at(p.point) || (p.vehicle && drawn.$2.iconRotate != p.heading)) {
-        await _glide(drawn.$1, drawn.$2, _at(p.point), p.vehicle ? p.heading : null);
+      } else {
+        final glide = _glides[p.label]!;
+        if (glide.to != p.point || glide.heading != p.heading) {
+          glide.go(p.point, p.heading, still: _still);
+          unawaited(_glide(p.label, drawn.$1, drawn.$2, glide, p.vehicle)); // not awaited: a newer spot can come mid-glide
+        }
       }
     }
     if (_dashed != widget.dashed) {
@@ -140,18 +149,23 @@ class _Map3dState extends State<Map3d> {
     }
   }
 
-  /// Moves a pin to [to] over about a second, instead of jumping; a bike also turns to [heading] the short way round.
-  Future<void> _glide(mb.PointAnnotationManager layer, mb.PointAnnotation a, mb.Position to, double? heading) async {
-    final from = a.geometry.coordinates;
-    final turnFrom = a.iconRotate ?? 0;
-    final turn = heading == null ? 0.0 : (heading - turnFrom + 540) % 360 - 180;
-    for (var i = 1; i <= 20; i++) {
-      if (!mounted || (layer != _pinLayer && layer != _bikeLayer)) return;
-      final t = Curves.easeInOut.transform(i / 20);
-      a.geometry = mb.Point(coordinates: mb.Position(from.lng + (to.lng - from.lng) * t, from.lat + (to.lat - from.lat) * t));
-      if (heading != null) a.iconRotate = (turnFrom + turn * t) % 360;
-      await layer.update(a);
-      await Future<void>.delayed(const Duration(milliseconds: 40));
+  /// Moves a pin along its [glide] a step every 40 ms until it arrives (a bike also turns). One loop per pin: a newer
+  /// spot mid-glide just changes where the running loop is headed.
+  Future<void> _glide(String label, mb.PointAnnotationManager layer, mb.PointAnnotation a, BikeGlide glide, bool vehicle) async {
+    if (!_moving.add(glide)) return;
+    try {
+      while (mounted && _glides[label] == glide && (layer == _pinLayer || layer == _bikeLayer)) {
+        final now = DateTime.now();
+        a.geometry = mb.Point(coordinates: _at(glide.at(now)));
+        if (vehicle) a.iconRotate = glide.headingAt(now);
+        await layer.update(a);
+        if (!glide.movingAt(now)) break;
+        await Future<void>.delayed(const Duration(milliseconds: 40));
+      }
+    } catch (e) {
+      debugPrint('map: $e'); // the map was closed or replaced mid-glide; the next update redraws everything
+    } finally {
+      _moving.remove(glide);
     }
   }
 
@@ -182,6 +196,7 @@ class _Map3dState extends State<Map3d> {
   @override
   Widget build(BuildContext context) {
     _dpr = MediaQuery.devicePixelRatioOf(context);
+    _still = MediaQuery.disableAnimationsOf(context);
     return Semantics(
       label: 'Map: ${widget.pins.map((p) => p.label).join(', ')}',
       child: mb.MapWidget(

@@ -14,6 +14,24 @@ import 'package:vestra_scan/vestra_scan.dart';
 
 Future<Json> _jobs() async => asJson(await api('rider_jobs'));
 
+const _lostSignal = 'This order went to another rider because your app lost signal. Keep Vestra open on trips.';
+
+final _reassignedOrders = <String, bool>{}; // asked once per order that left this rider's list
+
+/// Whether [orderId] was moved to another rider because this rider's app went quiet (a `delivery_reassigned` message).
+Future<bool> _reassigned(String orderId) async => _reassignedOrders[orderId] ??= asList(await api('my_notifications'))
+    .any((n) => n['kind'] == 'delivery_reassigned' && (asJson(n['data'] ?? {})['order_ids'] as List? ?? const []).contains(orderId));
+
+/// The error to show when [orderId] is no longer this rider's: the lost-signal reason when that's why, else [e] itself.
+Future<ApiException> _whyGone(ApiException e, String orderId) async {
+  if (e.code != 'JOB_NOT_FOUND' && e.code != 'OFFER_EXPIRED') return e;
+  try {
+    return await _reassigned(orderId) ? ApiException(e.code, _lostSignal) : e;
+  } catch (_) {
+    return e; // offline: the plain reason is still true
+  }
+}
+
 // Location -------------------------------------------------------------------
 
 bool _devBackend = false;
@@ -161,6 +179,7 @@ class _RiderHomeState extends State<RiderHome> {
         ),
         body: Live<Json>(
           every: const Duration(seconds: 4),
+          topics: const {'delivery_offer', 'delivery', 'order'},
           load: _load,
           builder: (context, jobs, reload) {
             _latest = jobs;
@@ -187,13 +206,24 @@ class _RiderHomeState extends State<RiderHome> {
                     offer: asJson(jobs['offer']),
                     skips: skips,
                     reload: reload,
+                    addToTrip: active.isNotEmpty,
                   ),
-                for (final job in active)
+                if (active.length > 1)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Text('Your trip: ${active.length} drops. Pick up every bag before you leave.',
+                        style: context.text.titleSmall),
+                  ),
+                for (final (n, job) in active.indexed)
                   Card(
                     margin: const EdgeInsets.only(bottom: 10),
                     child: ListTile(
                       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-                      title: Text(job['order_no'] as String, style: mono(context, size: 16, weight: FontWeight.w700)),
+                      leading: active.length > 1
+                          ? CircleAvatar(child: Text('${n + 1}', style: mono(context, weight: FontWeight.w800)))
+                          : null,
+                      title: Text(active.length > 1 ? 'Drop ${n + 1} · ${job['order_no']}' : job['order_no'] as String,
+                          style: mono(context, size: 16, weight: FontWeight.w700)),
                       subtitle: Text(job['together_with'] == null
                           ? _jobLine(job)
                           : '${_jobLine(job)}\nSame customer and address as ${job['together_with']}: pick up both bags.'),
@@ -213,17 +243,19 @@ class _RiderHomeState extends State<RiderHome> {
                             style: context.text.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
                         const SizedBox(height: 2),
                         Text(
-                          active.isNotEmpty
-                              ? 'Locked to ${active.first['order_no']} until it\'s delivered.'
-                              : jobs['offer'] != null
-                                  ? 'Answer the new order first.'
-                                  : cashBlocked
-                                      ? 'Deposit your cash to get new orders.'
-                                      : returning
-                                          ? 'Head back to ${_home?['name'] ?? 'your store'} for your next order.'
-                                          : online
-                                              ? 'Orders near ${_home?['name'] ?? 'your store'} come to you.'
-                                              : 'Go online to get orders.',
+                          active.length > 1
+                              ? 'Locked to your ${active.length} drops until they\'re delivered.'
+                              : active.isNotEmpty
+                                  ? 'Locked to ${active.first['order_no']} until it\'s delivered.'
+                                  : jobs['offer'] != null
+                                      ? 'Answer the new order first.'
+                                      : cashBlocked
+                                          ? 'Deposit your cash to get new orders.'
+                                          : returning
+                                              ? 'Head back to ${_home?['name'] ?? 'your store'} for your next order.'
+                                              : online
+                                                  ? 'Orders near ${_home?['name'] ?? 'your store'} come to you.'
+                                                  : 'Go online to get orders.',
                           style: context.text.bodySmall,
                         ),
                       ]),
@@ -260,7 +292,7 @@ class _RiderHomeState extends State<RiderHome> {
                   BackToStore(home: _home!, maxM: jobs['back_at_store_m'] as num? ?? 200, reload: reload),
                 ],
                 const SizedBox(height: 12),
-                RiderTodayCard(today: today),
+                RiderTodayCard(today: today, rating: riderRating(jobs['rating'])),
                 if (online && !returning && !cashBlocked && jobs['offer'] == null && active.isEmpty)
                   const Padding(
                     padding: EdgeInsets.only(top: 40),
@@ -292,10 +324,13 @@ class _RiderHomeState extends State<RiderHome> {
 }
 
 class _OfferCard extends StatefulWidget {
-  const _OfferCard({super.key, required this.offer, required this.skips, required this.reload});
+  const _OfferCard({super.key, required this.offer, required this.skips, required this.reload, this.addToTrip = false});
   final Json offer;
   final Json skips;
   final Future<void> Function() reload;
+
+  /// Offered while the rider already has an order: it joins the same trip.
+  final bool addToTrip;
 
   @override
   State<_OfferCard> createState() => _OfferCardState();
@@ -335,7 +370,7 @@ class _OfferCardState extends State<_OfferCard> {
         Row(children: [
           const Icon(Icons.notifications_active_rounded),
           const SizedBox(width: 8),
-          Text('New order', style: context.text.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
+          Text(widget.addToTrip ? 'Add to your trip' : 'New order', style: context.text.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
           const Spacer(),
           Text('${_left}s',
               style: mono(context, size: 20, weight: FontWeight.w800, color: _left <= 5 ? const Color(0xFFFFD1D1) : Colors.white)),
@@ -354,7 +389,11 @@ class _OfferCardState extends State<_OfferCard> {
         _Line(icon: Icons.shopping_bag_outlined, text: '${o['items']} item${o['items'] == 1 ? '' : 's'}${o['try_at_door'] == true ? ' · try at the door' : ''}'),
         _Line(icon: Icons.currency_rupee_rounded, text: 'You earn ${rupees((pay['base'] as num) + (pay['distance'] as num))}'),
         const SizedBox(height: 4),
-        Text('Once you accept, you stay online until it\'s delivered.', style: context.text.bodySmall),
+        Text(
+            widget.addToTrip
+                ? 'Same store, drop near your other order. Take both bags in one trip.'
+                : 'Once you accept, you stay online until it\'s delivered.',
+            style: context.text.bodySmall),
         if (widget.skips['limit'] != null)
           Text('Skips today: ${widget.skips['today']} of ${widget.skips['limit']} free', style: context.text.bodySmall),
         const SizedBox(height: 12),
@@ -391,9 +430,18 @@ class _OfferCardState extends State<_OfferCard> {
               onPressed: _left <= 0
                   ? null
                   : () async {
-                      await api('rider_accept', {'p_order': o['order_id']});
+                      try {
+                        await api('rider_accept', {'p_order': o['order_id']});
+                      } on ApiException catch (e) {
+                        if (e.code != 'BATCH_FULL' && e.code != 'OFFER_EXPIRED') rethrow;
+                        final why = await _whyGone(e, o['order_id'] as String);
+                        if (mounted) showError(this.context, why); // before the refresh, which may take this card away
+                        await widget.reload();
+                        return;
+                      }
                       await widget.reload();
-                      if (context.mounted) {
+                      // A trip with more than one drop stays on this list, where every drop shows.
+                      if (context.mounted && !widget.addToTrip) {
                         await Navigator.push(context, MaterialPageRoute(builder: (_) => JobScreen(orderId: o['order_id'] as String)));
                         await widget.reload();
                       }
@@ -435,9 +483,24 @@ class JobScreen extends StatelessWidget {
         appBar: AppBar(title: const Text('Delivery')),
         body: Live<Json>(
           every: const Duration(seconds: 3),
-          load: _jobs,
+          topics: const {'delivery_offer', 'delivery', 'order'},
+          load: () async {
+            final jobs = await _jobs();
+            // Gone from the list: delivered, or moved to another rider while this app was quiet.
+            final gone = !asList(jobs['active']).any((j) => j['order_id'] == orderId);
+            return {...jobs, 'reassigned': gone && await _reassigned(orderId)};
+          },
           builder: (context, jobs, reload) {
             final job = asList(jobs['active']).where((j) => j['order_id'] == orderId).firstOrNull;
+            if (job == null && jobs['reassigned'] == true) {
+              return MessagePanel(
+                icon: Icons.signal_cellular_connected_no_internet_4_bar_rounded,
+                title: 'Order moved',
+                body: _lostSignal,
+                action: 'Back to home',
+                onAction: () => Navigator.pop(context),
+              );
+            }
             if (job == null) {
               return MessagePanel(
                 icon: Icons.check_circle_outline_rounded,
@@ -558,7 +621,13 @@ class _JobStep extends StatelessWidget {
   final Future<void> Function() reload;
 
   Future<void> _call(String fn, [Json? extra]) async {
-    await api(fn, {'p_order': job['order_id'], ...?extra});
+    try {
+      await api(fn, {'p_order': job['order_id'], ...?extra});
+    } on ApiException catch (e) {
+      final why = await _whyGone(e, job['order_id'] as String);
+      if (why.code == 'JOB_NOT_FOUND') await reload(); // no longer ours: the screen says why
+      throw why;
+    }
     await reload();
   }
 

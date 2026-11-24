@@ -63,6 +63,27 @@ void main() {
     expect(near(bikeHeading(const LatLng(18.5600, 73.7900), outAndBack, null, 180), 0), isTrue, reason: 'out and back');
   });
 
+  test('a bike glides to its new spot, unless it is the first, far away or motion is reduced', () {
+    final t0 = DateTime(2026, 11, 24, 12);
+    DateTime at(int ms) => t0.add(Duration(milliseconds: ms));
+    const a = LatLng(18.5600, 73.7900), b = LatLng(18.5610, 73.7900), c = LatLng(18.5610, 73.7910); // about 110 m apart
+    final g = BikeGlide()..go(a, 0, now: t0);
+    expect(g.at(t0), a, reason: 'the first spot is placed');
+    expect(g.movingAt(t0), isFalse);
+    g.go(b, 350, now: t0);
+    expect(g.at(at(1500)).latitude, closeTo(18.5605, 1e-9), reason: 'halfway, in a straight line');
+    expect(g.headingAt(at(1500)), closeTo(355, 1e-9), reason: 'turns the short way round');
+    expect(g.movingAt(at(1500)), isTrue);
+    g.go(c, 350, now: at(1500)); // a new spot mid-glide starts from where the bike is drawn
+    expect(g.at(at(1500)).latitude, closeTo(18.5605, 1e-9));
+    expect(g.at(at(4500)), c);
+    expect(g.movingAt(at(4500)), isFalse);
+    g.go(b, 350, now: at(5000), still: true);
+    expect(g.at(at(5000)), b, reason: 'reduced motion');
+    g.go(const LatLng(18.5800, 73.7900), 350, now: at(6000));
+    expect(g.at(at(6000)), const LatLng(18.5800, 73.7900), reason: 'over 1 km jumps');
+  });
+
   test('reads a Directions answer', () {
     final planned = DateTime(2026, 11, 14, 12);
     final route = RoadRoute.parse({

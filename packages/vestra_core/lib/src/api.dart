@@ -3,12 +3,16 @@ import 'dart:typed_data';
 
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'live.dart';
 import 'push.dart';
 
 /// Backend address. Defaults to the local dev backend (`npm run dev:api`); release builds pass
 /// `--dart-define=SUPABASE_URL=... --dart-define=SUPABASE_KEY=...` with the real project's values.
 const supabaseUrl = String.fromEnvironment('SUPABASE_URL', defaultValue: 'http://localhost:54321');
 const supabaseKey = String.fromEnvironment('SUPABASE_KEY', defaultValue: 'local-dev-key');
+
+/// Whether this build talks to the local dev backend (on this computer, or the Android emulator's view of it).
+bool get localBackend => supabaseUrl.contains('localhost') || supabaseUrl.contains('10.0.2.2');
 
 typedef Json = Map<String, dynamic>;
 
@@ -24,6 +28,7 @@ class ApiException implements Exception {
 Future<void> initBackend() async {
   await Supabase.initialize(url: supabaseUrl, publishableKey: supabaseKey);
   _db.auth.onAuthStateChange.listen((_) => _privateFiles.clear());
+  startLive();
 }
 
 SupabaseClient get _db => Supabase.instance.client;

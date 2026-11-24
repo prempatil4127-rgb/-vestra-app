@@ -7,6 +7,7 @@ import 'package:image_picker/image_picker.dart';
 
 import 'api.dart';
 import 'format.dart';
+import 'live.dart';
 import 'theme.dart';
 
 /// Shows a backend error (or any failure) as a snackbar.
@@ -465,10 +466,13 @@ class MessagePanel extends StatelessWidget {
 /// Loads data and rebuilds with it. With [every], it reloads on a timer (live screens like tracking).
 /// Keeps showing the last good data while reloading; shows a retry panel only if the first load fails.
 class Live<T> extends StatefulWidget {
-  const Live({super.key, required this.load, required this.builder, this.every, this.wrap, this.loadingLabel, this.placeholder});
+  const Live({super.key, required this.load, required this.builder, this.every, this.topics, this.wrap, this.loadingLabel, this.placeholder});
   final Future<T> Function() load;
   final Widget Function(BuildContext context, T data, Future<void> Function() reload) builder;
   final Duration? every;
+
+  /// Live event topics (e.g. {'order'}) that reload at once. While instant updates are on, [every] polls half as often.
+  final Set<String>? topics;
 
   /// A line under the loading animation, e.g. 'Searching for "kurta"…'.
   final String? loadingLabel;
@@ -488,31 +492,42 @@ class _LiveState<T> extends State<Live<T>> {
   Object? _error;
   bool _loaded = false;
   Timer? _timer;
+  StreamSubscription<void>? _live;
+  int _ticks = 0;
+  int _latest = 0; // the newest reload: an older one answering late is dropped
 
   @override
   void initState() {
     super.initState();
     reload();
-    if (widget.every != null) _timer = Timer.periodic(widget.every!, (_) => reload());
+    if (widget.every != null) {
+      _timer = Timer.periodic(widget.every!, (_) {
+        if (widget.topics != null && liveConnected && (_ticks++).isOdd) return;
+        reload();
+      });
+    }
+    if (widget.topics != null) _live = onLive(widget.topics!, reload);
   }
 
   @override
   void dispose() {
     _timer?.cancel();
+    _live?.cancel();
     super.dispose();
   }
 
   Future<void> reload() async {
+    final mine = ++_latest;
     try {
       final data = await widget.load();
-      if (!mounted) return;
+      if (!mounted || mine != _latest) return;
       setState(() {
         _data = data;
         _error = null;
         _loaded = true;
       });
     } catch (e) {
-      if (mounted) setState(() => _error = e);
+      if (mounted && mine == _latest) setState(() => _error = e);
     }
   }
 
@@ -522,6 +537,59 @@ class _LiveState<T> extends State<Live<T>> {
     final wrap = widget.wrap ?? (Widget w) => w;
     if (_error != null) return wrap(RetryPanel(error: _error!, onRetry: reload));
     return wrap(widget.placeholder ?? Loader(label: widget.loadingLabel));
+  }
+}
+
+/// "2:41", counting down [seconds] from when it was given (a new value restarts it). Calls [onEnd] once at zero.
+class Countdown extends StatefulWidget {
+  const Countdown({super.key, required this.seconds, this.onEnd, this.style});
+  final int seconds;
+  final VoidCallback? onEnd;
+  final TextStyle? style;
+
+  @override
+  State<Countdown> createState() => _CountdownState();
+}
+
+class _CountdownState extends State<Countdown> {
+  late DateTime _end;
+  Timer? _tick;
+
+  @override
+  void initState() {
+    super.initState();
+    _start();
+  }
+
+  @override
+  void didUpdateWidget(Countdown old) {
+    super.didUpdateWidget(old);
+    if (old.seconds != widget.seconds) _start();
+  }
+
+  void _start() {
+    _end = DateTime.now().add(Duration(seconds: widget.seconds));
+    _tick?.cancel();
+    _tick = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      setState(() {});
+      if (!DateTime.now().isBefore(_end)) {
+        _tick?.cancel();
+        widget.onEnd?.call();
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _tick?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final left = _end.difference(DateTime.now()).inSeconds.clamp(0, 99999);
+    return Text('${left ~/ 60}:${(left % 60).toString().padLeft(2, '0')}', style: widget.style ?? mono(context, weight: FontWeight.w700));
   }
 }
 

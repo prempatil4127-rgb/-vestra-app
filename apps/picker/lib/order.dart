@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -211,11 +212,113 @@ class _PickingViewState extends State<PickingView> {
   bool _packing = false;
   String? _flash; // last scan message
   bool _flashOk = true;
+  List<Json> _subs = const []; // substitutes offered on this order, newest first
+  final Set<Object?> _told = {}; // answers already shown
+  StreamSubscription<void>? _live;
+  Timer? _subPoll;
+  int _subTicks = 0;
+  int _subLatest = 0; // the newest substitute check: an older one answering late is dropped
 
   List<Json> get _items => asList(widget.order['items']);
   int _need(Json i) => ((i['qty'] as num) - ((i['returned_qty'] as num?) ?? 0)).toInt();
   bool _done(Json i) => (_got[i['sku_id']] ?? 0) >= _need(i);
-  Json? get _current => _items.where((i) => !_done(i)).firstOrNull;
+
+  /// The open substitute offer for an item, waiting for the customer.
+  Json? _waitingFor(Json i) => _subs.where((x) => x['status'] == 'proposed' && asJson(x['from'])['sku_id'] == i['sku_id']).firstOrNull;
+  bool get _anyWaiting => _subs.any((x) => x['status'] == 'proposed');
+  Json? get _current => _items.where((i) => !_done(i) && _waitingFor(i) == null).firstOrNull;
+
+  @override
+  void initState() {
+    super.initState();
+    _subStatus(first: true);
+    _live = onLive({'substitute'}, _subStatus);
+    // Without instant updates (or if one is missed), check every few seconds while the customer is deciding.
+    _subPoll = Timer.periodic(const Duration(seconds: 5), (_) {
+      if (_anyWaiting && !(liveConnected && (_subTicks++).isOdd)) _subStatus();
+    });
+  }
+
+  @override
+  void dispose() {
+    _live?.cancel();
+    _subPoll?.cancel();
+    super.dispose();
+  }
+
+  /// The order's substitute offers. A new answer is shown once, and the order reloaded (the item is swapped or gone).
+  Future<void> _subStatus({bool first = false}) async {
+    final mine = ++_subLatest;
+    final Json r;
+    try {
+      r = asJson(await api('floor_substitute_status', {'p_order': widget.order['id']}));
+    } catch (_) {
+      return; // a background check: the next one, or the floor's own poll, catches up
+    }
+    if (!mounted || mine != _subLatest) return;
+    final subs = asList(r['substitutes']);
+    final answered = [
+      for (final x in subs)
+        if (x['status'] != 'proposed' && _told.add(x['id'])) x,
+    ];
+    setState(() => _subs = subs);
+    if (first || answered.isEmpty) return;
+    for (final x in answered) {
+      final from = asJson(x['from']), to = asJson(x['to']);
+      HapticFeedback.heavyImpact();
+      showNote(context, switch (x['status']) {
+        'accepted' => 'Customer said yes: pick ${to['title']} (${to['size']}, ${to['colour']}).',
+        'declined' => 'Customer said no: ${from['title']} is off the order.',
+        'sold_out' => '${to['title']} sold out: ${from['title']} is off the order.',
+        _ => 'No answer in time: ${from['title']} is off the order.',
+      });
+    }
+    widget.onMe(asJson(r['me']));
+  }
+
+  /// Can't find it anywhere: offer the customer something close instead of dropping it.
+  Future<void> _suggest(Json i) async {
+    final r = await attempt(
+      context,
+      () async => asJson(await api('floor_substitutes', {'p_order': widget.order['id'], 'p_sku': i['sku_id']})),
+    );
+    if (r == null || !mounted) return;
+    final options = asList(r['candidates']);
+    if (options.isEmpty) {
+      showNote(context, 'Nothing close enough is in stock. Mark it not available instead.');
+      return;
+    }
+    final pick = await showModalBottomSheet<Json>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (context) => _SubstituteSheet(item: i, options: options, prepaid: r['prepaid'] == true),
+    );
+    if (pick == null || !mounted) return;
+    final p = await attempt(
+      context,
+      () async => asJson(
+        await api('floor_propose_substitute', {
+          'p_order': widget.order['id'],
+          'p_sku': i['sku_id'],
+          'p_shelf': i['bin_code'],
+          'p_sub_sku': pick['sku_id'],
+        }),
+      ),
+    );
+    if (p == null || !mounted) return;
+    if (p['result'] == 'moved') {
+      showNote(context, 'Another shelf has it: try ${p['shelf']}.');
+    } else {
+      _subLatest++; // a check started before this offer would hide it
+      setState(() => _subs = [asJson(p['substitute']), ..._subs]);
+      showNote(
+        context,
+        _current == null ? 'Asked the customer. Waiting for their answer.' : 'Asked the customer. Pick the other items while you wait.',
+      );
+    }
+    widget.onMe(asJson(p['me']));
+  }
 
   int get _left {
     final o = widget.order;
@@ -250,6 +353,7 @@ class _PickingViewState extends State<PickingView> {
   // pieces still missing (the customer is told and a ticket goes to Vestra).
   Future<void> _pna(Json i) async {
     final missing = _need(i) - (_got[i['sku_id']] ?? 0);
+    final canSwap = (_got[i['sku_id']] ?? 0) == 0;
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -261,11 +365,13 @@ class _PickingViewState extends State<PickingView> {
           'will be cancelled for the customer.',
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('No')),
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('No')),
+          if (canSwap) OutlinedButton(onPressed: () => Navigator.pop(context, false), child: const Text('Suggest a substitute')),
           FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Yes, PNA')),
         ],
       ),
     );
+    if (ok == false && mounted) return _suggest(i);
     if (ok != true || !mounted) return;
     final r = await attempt(
       context,
@@ -362,7 +468,8 @@ class _PickingViewState extends State<PickingView> {
     final late = left <= 20;
     final timerColour = late ? c.danger : c.ok;
     final cur = _current;
-    final allDone = cur == null;
+    final waiting = cur == null && _anyWaiting;
+    final allDone = cur == null && !waiting;
     final total = _items.fold<int>(0, (n, i) => n + _need(i));
     final picked = _items.fold<int>(0, (n, i) => n + math.min(_got[i['sku_id']] ?? 0, _need(i)));
     final allowed = (widget.order['pick_allowed_s'] as num).toInt();
@@ -383,19 +490,21 @@ class _PickingViewState extends State<PickingView> {
                       padding: const EdgeInsets.symmetric(horizontal: 18),
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(18),
-                        gradient: LinearGradient(colors: allDone ? [c.ok, c.ok] : [c.accent, Color.lerp(c.accent, c.drone, 0.45)!]),
+                        gradient: LinearGradient(
+                          colors: allDone ? [c.ok, c.ok] : (waiting ? [c.warn, c.warn] : [c.accent, Color.lerp(c.accent, c.drone, 0.45)!]),
+                        ),
                       ),
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            allDone ? 'ALL PICKED' : 'GO TO SHELF',
+                            allDone ? 'ALL PICKED' : (waiting ? 'WAITING' : 'GO TO SHELF'),
                             style: context.text.labelMedium?.copyWith(color: c.onAccent, letterSpacing: 2, fontWeight: FontWeight.w800),
                           ),
                           Text(
-                            allDone ? 'Pack the order' : '${cur['bin_code'] ?? 'No shelf set'}',
-                            style: allDone
+                            allDone ? 'Pack the order' : (waiting ? 'For the customer' : '${cur!['bin_code'] ?? 'No shelf set'}'),
+                            style: allDone || waiting
                                 ? context.text.headlineSmall?.copyWith(color: c.onAccent, fontWeight: FontWeight.w800)
                                 : mono(context, size: 28, weight: FontWeight.w800, color: c.onAccent),
                             overflow: TextOverflow.ellipsis,
@@ -463,7 +572,24 @@ class _PickingViewState extends State<PickingView> {
           child: ListView(
             padding: const EdgeInsets.fromLTRB(16, 6, 16, 24),
             children: [
-              if (!allDone) ...[
+              if (waiting)
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(color: c.warn.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(20)),
+                  child: Row(
+                    children: [
+                      Icon(Icons.hourglass_top_rounded, color: c.warn, size: 28),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          'Everything else is picked. Waiting for the customer to answer about the substitute.',
+                          style: context.text.titleSmall,
+                        ),
+                      ),
+                    ],
+                  ),
+                )
+              else if (cur != null) ...[
                 // The product, big.
                 Container(
                   decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(22)),
@@ -610,15 +736,24 @@ class _PickingViewState extends State<PickingView> {
                           children: [
                             Text('${i['title']}', style: context.text.titleSmall, overflow: TextOverflow.ellipsis),
                             Text(
-                              '${i['bin_code'] ?? 'No shelf'} · ${i['size']} · ${i['colour']}',
-                              style: context.text.bodySmall?.copyWith(color: c.muted),
+                              _waitingFor(i) != null
+                                  ? 'Waiting for the customer: ${asJson(_waitingFor(i)!['to'])['title']}?'
+                                  : '${i['bin_code'] ?? 'No shelf'} · ${i['size']} · ${i['colour']}',
+                              style: context.text.bodySmall?.copyWith(color: _waitingFor(i) != null ? c.warn : c.muted),
                             ),
                           ],
                         ),
                       ),
-                      _done(i)
-                          ? Icon(Icons.check_circle_rounded, color: c.ok)
-                          : Text('${_got[i['sku_id']] ?? 0}/${_need(i)}', style: mono(context, weight: FontWeight.w800)),
+                      if (_waitingFor(i) case final x?)
+                        Countdown(
+                          seconds: ((x['expires_in'] as num?) ?? 0).toInt(),
+                          onEnd: _subStatus,
+                          style: mono(context, weight: FontWeight.w800, color: c.warn),
+                        )
+                      else if (_done(i))
+                        Icon(Icons.check_circle_rounded, color: c.ok)
+                      else
+                        Text('${_got[i['sku_id']] ?? 0}/${_need(i)}', style: mono(context, weight: FontWeight.w800)),
                     ],
                   ),
                 ),
@@ -629,3 +764,91 @@ class _PickingViewState extends State<PickingView> {
     );
   }
 }
+
+/// Substitutes for an item, best first: the same product in another size or colour, then the same brand, then the
+/// same kind of piece. Tap one to ask the customer.
+class _SubstituteSheet extends StatelessWidget {
+  const _SubstituteSheet({required this.item, required this.options, required this.prepaid});
+  final Json item;
+  final List<Json> options;
+  final bool prepaid;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return DraggableScrollableSheet(
+      expand: false,
+      initialChildSize: 0.8,
+      maxChildSize: 0.95,
+      builder: (context, scroll) => ListView(
+        controller: scroll,
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+        children: [
+          Text('Suggest a substitute', style: context.text.titleLarge),
+          const SizedBox(height: 4),
+          Text(
+            'Instead of ${item['title']} (${item['size']}, ${item['colour']}). The customer has a few minutes to say yes or no.'
+            '${prepaid ? ' This order is paid, so only the same price or less.' : ''}',
+            style: context.text.bodyMedium?.copyWith(color: c.muted),
+          ),
+          const SizedBox(height: 12),
+          for (final o in options)
+            Card(
+              margin: const EdgeInsets.only(bottom: 8),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(16),
+                onTap: () => Navigator.pop(context, o),
+                child: Padding(
+                  padding: const EdgeInsets.all(10),
+                  child: Row(
+                    children: [
+                      SizedBox(
+                        width: 56,
+                        height: 70,
+                        child: ProductSwatch(
+                          hex: o['colour_hex'] as String?,
+                          image: o['image'] as String?,
+                          radius: 10,
+                          fit: BoxFit.contain,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('${o['title']}', style: context.text.titleSmall, maxLines: 1, overflow: TextOverflow.ellipsis),
+                            Text('${o['size']} · ${o['colour']}', style: context.text.bodySmall?.copyWith(color: c.muted)),
+                            const SizedBox(height: 4),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 4,
+                              children: [
+                                StatusPill(switch (o['match']) {
+                                  'same_product' => 'Same product',
+                                  'same_brand' => 'Same brand',
+                                  _ => 'Same category',
+                                }, color: o['match'] == 'same_product' ? c.ok : c.accent),
+                                StatusPill(_priceChange((o['price_change'] as num?) ?? 0), color: c.ink),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        '${o['shelf'] ?? 'No shelf'}',
+                        style: mono(context, size: 15, weight: FontWeight.w800, color: c.accent),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+String _priceChange(num paise) => paise == 0 ? 'Same price' : (paise > 0 ? '+${rupees(paise)}' : '−${rupees(-paise)}');

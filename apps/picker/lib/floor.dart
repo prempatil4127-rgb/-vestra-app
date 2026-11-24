@@ -41,6 +41,8 @@ class _FloorShellState extends State<FloorShell> {
   DateTime _fetched = DateTime.now();
   DateTime _touched = DateTime.now();
   Timer? _beatTimer, _tick, _jobs;
+  StreamSubscription<void>? _live;
+  int _jobTicks = 0;
   int _tab = 0;
   bool _busy = false;
   bool _polling = false;
@@ -55,12 +57,19 @@ class _FloorShellState extends State<FloorShell> {
       if (mounted && _me?['state'] == 'online') setState(() {});
     });
     // While online, check every few seconds for an order: it should ring within seconds of being offered.
-    _jobs = Timer.periodic(const Duration(seconds: 4), (_) async {
-      if (_polling || _me?['state'] != 'online') return;
-      _polling = true;
-      await _load('floor_jobs');
-      _polling = false;
+    // With instant updates on, every other check is skipped: an event brings the change at once.
+    _jobs = Timer.periodic(const Duration(seconds: 4), (_) {
+      if (_me?['state'] != 'online' || (liveConnected && (_jobTicks++).isOdd)) return;
+      _checkJobs();
     });
+    _live = onLive({'pick', 'floor_task', 'substitute', 'order'}, _checkJobs);
+  }
+
+  Future<void> _checkJobs() async {
+    if (_polling) return;
+    _polling = true;
+    await _load(_me?['state'] == 'online' ? 'floor_jobs' : 'floor_me');
+    _polling = false;
   }
 
   @override
@@ -68,6 +77,7 @@ class _FloorShellState extends State<FloorShell> {
     _beatTimer?.cancel();
     _tick?.cancel();
     _jobs?.cancel();
+    _live?.cancel();
     ring(false);
     super.dispose();
   }

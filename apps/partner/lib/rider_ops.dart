@@ -32,8 +32,9 @@ String _span(Json s) => '${clock(s['starts_at'])} to ${clock(s['ends_at'])}';
 /// The home screen's one row: deliveries and earnings today, and the bonus running now (an open SOS alert shows
 /// above it). Shifts, bonuses coming up and messages are under Updates, the bell in the header.
 class RiderTodayCard extends StatelessWidget {
-  const RiderTodayCard({super.key, required this.today});
+  const RiderTodayCard({super.key, required this.today, this.rating});
   final Json today;
+  final String? rating; // "4.8★ · 23 ratings", none until customers rate this rider
 
   @override
   Widget build(BuildContext context) => Live<Json>(
@@ -118,6 +119,11 @@ class RiderTodayCard extends StatelessWidget {
             ),
           ),
         ),
+        if (rating != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text('Your rating: $rating', textAlign: TextAlign.center, style: context.text.bodySmall),
+          ),
       ],
     );
   }
@@ -227,6 +233,7 @@ class UpdatesScreen extends StatelessWidget {
     'shift_topup' => Icons.event_available_rounded,
     'kyc_reviewed' => Icons.badge_outlined,
     'delivery_offer' => Icons.two_wheeler_rounded,
+    'delivery_reassigned' => Icons.signal_cellular_connected_no_internet_4_bar_rounded,
     _ => Icons.notifications_none_rounded,
   };
 

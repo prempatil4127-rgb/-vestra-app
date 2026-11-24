@@ -15,6 +15,7 @@ import 'sla.dart';
 import 'inventory.dart';
 import 'variance.dart';
 import 'planogram.dart';
+import 'restock.dart';
 import 'store_access.dart';
 import 'store_tickets.dart';
 import 'storefront.dart';
@@ -52,6 +53,7 @@ List<ConsolePage> opsPages({required bool admin}) => [
   ConsolePage('Floor team', Icons.badge_outlined, (_) => const FloorTeamPage(), group: 'Stores'),
   ConsolePage('Coverage planner', Icons.grid_on_rounded, (_) => const CoveragePage(), group: 'Stores'),
   ConsolePage('Express shelf', Icons.bolt_rounded, (_) => const ExpressPage(), group: 'Stores'),
+  ConsolePage('Restock', Icons.add_shopping_cart_rounded, (_) => const RestockPage(), group: 'Stores'),
   ConsolePage('Home rails', Icons.view_carousel_outlined, (_) => const HomeRailsPage(), group: 'Catalog'),
   ConsolePage('Inbound trucks', Icons.local_shipping_outlined, (_) => const TrucksPage(), group: 'Stores'),
   // What we sell and who sells it
@@ -727,6 +729,7 @@ class _RidersState extends State<_Riders> {
               'Vehicle',
               'KYC',
               'Online',
+              'Rating',
               'This week',
               'Active order',
               '',
@@ -756,6 +759,7 @@ class _RidersState extends State<_Riders> {
                         color: r['online'] == true ? context.colors.ok : context.colors.line,
                       ),
                     ),
+                    monoCell(context, riderRating(r['rating']) ?? '—'),
                     monoCell(context, '${r['week_deliveries'] ?? 0} · ${rupees(r['week_pay'] as num? ?? 0)}'),
                     monoCell(context, r['active_order'] as String? ?? '—'),
                     DataCell(
@@ -1829,6 +1833,13 @@ const _settingHelp = {
   'return_window_hours': 'Hours after delivery that returns stay open',
   'pay_at_door_max': 'Largest pay-at-door order, in paise',
   'offer_seconds': 'Seconds a rider has to accept an order',
+  'batch_max_orders': 'Most orders a rider takes in one trip when nobody else is free (1 turns trips of several orders off)',
+  'batch_max_drop_km': 'How close (km) a new drop must be to each drop already on a rider\'s trip to join it',
+  'batch_kmph': 'Riding speed (km/h) used to check every order on a shared trip still arrives on time',
+  'substitute_wait_s': 'Seconds a shopper has to say yes or no to a substitute before the item is taken off the order',
+  'rider_silent_s': "Seconds a rider's app can go quiet before an order they haven't picked up yet goes to another rider (120 to 900)",
+  'near_push_m': 'How close (metres) the rider must be before the shopper gets "Your rider is almost there" (100 to 3000)',
+  'restock_cover_days': 'Restock: suggest an order when stock will last fewer days than this at the sales pace of the last 14 days',
   'refund_approval_above': 'Refunds above this (paise) need approval',
   'rider_base_pay': 'Rider pay per delivery, in paise',
   'rider_per_km': 'Rider pay per km, in paise',

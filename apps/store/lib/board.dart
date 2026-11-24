@@ -48,6 +48,7 @@ class BoardPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Live<Json>(
         every: const Duration(seconds: 5),
+        topics: const {'order'},
         load: _board,
         builder: (context, b, _) {
           final c = context.colors;

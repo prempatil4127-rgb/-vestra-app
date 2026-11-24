@@ -257,7 +257,7 @@ class _ServiceBanner extends StatelessWidget {
       _ => (
           Icons.bolt_rounded,
           c.ok,
-          '${s['store_name']} delivers here in ${s['eta_min']} min',
+          '${s['store_name']} delivers here in ${busyEta(s) ?? '${s['eta_min']} min'}',
           s['drone_available'] == true
               ? 'Drone delivery available at ${s['pad_society']} (${s['drone_eta_min']} min).'
               : 'Free delivery on orders above ${rupees(s['free_delivery_above'])}.',
@@ -458,7 +458,7 @@ Future<void> showAddressSheet(BuildContext context) => showModalBottomSheet(
                       ? StatusPill('Not served', color: context.colors.warn)
                       : a['no_riders'] == true && a['store_open'] == false
                           ? StatusPill('Closed', color: context.colors.warn)
-                          : StatusPill('${a['eta_min']} min', color: context.colors.ok),
+                          : StatusPill(busyEta(a) ?? '${a['eta_min']} min', color: context.colors.ok),
                   onTap: () {
                     app.useAddress(a);
                     Navigator.pop(context);

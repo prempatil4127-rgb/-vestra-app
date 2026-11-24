@@ -4,6 +4,7 @@ import 'package:vestra_core/vestra_core.dart';
 import 'board.dart';
 import 'counts.dart';
 import 'reports.dart';
+import 'restock.dart';
 import 'riders.dart';
 import 'settings.dart';
 import 'stock.dart';
@@ -70,6 +71,13 @@ const List<_Entry> _menu = [
     'Stock',
     {_picker, _assistant, _manager},
     'Today\'s shelves to count, blind counts, recounts and approving differences.',
+  ),
+  (
+    'Restock',
+    Icons.add_shopping_cart_rounded,
+    'Stock',
+    {_assistant, _manager},
+    'What to reorder: sales over the last 14 days against the stock left, most urgent first.',
   ),
   (
     'Tickets',
@@ -139,6 +147,7 @@ final _pages = <String, Widget Function(Json me)>{
   'Returns': (_) => const ReturnsPage(),
   'Cycle counts': (_) => const CountsPage(),
   'Store variance': (_) => const VariancePage(),
+  'Restock': (me) => RestockPage(storeName: '${asJson(me['store'])['name']}'),
   'Tickets': (_) => const TicketsPage(),
   'My tickets': (_) => const MyTicketsPage(),
   'Riders': (me) => RidersPage(role: me['role'] as String),

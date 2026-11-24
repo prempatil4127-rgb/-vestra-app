@@ -159,7 +159,9 @@ class _BagScreenState extends State<BagScreen> {
                     selected: !_drone,
                     icon: Icons.two_wheeler_rounded,
                     // The quote knows whether every piece is Express; before it arrives, the store's quick time.
-                    title: 'Rider · ${q != null && q['mode'] != 'drone' ? q['eta_min'] : app.address!['eta_min']} min',
+                    title: switch (q != null && q['mode'] != 'drone' ? q : app.address!) {
+                      final eta => 'Rider · ${busyEta(eta) ?? '${eta['eta_min']} min'}',
+                    },
                     subtitle: q == null || _drone
                         ? 'Free above ${rupees(q?['free_delivery_above'] ?? 99900)}'
                         : '${delivery == 0 ? 'Free delivery' : '${rupees(delivery)} delivery'}'

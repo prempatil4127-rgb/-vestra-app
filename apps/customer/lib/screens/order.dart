@@ -23,10 +23,19 @@ class OrderScreen extends StatelessWidget {
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: const Text('Your order')),
         body: Stack(children: [
-          Live<Json>(
+          Live<(Json, List<Json>)>(
             every: const Duration(seconds: 4),
-            load: () async => asJson(await api('order_detail', {'p_order': id})),
-            builder: (context, o, reload) => OrderRoads(order: o, builder: (road) => _OrderBody(order: o, reload: reload, road: road)),
+            topics: const {'order', 'delivery', 'rider_location', 'substitute', 'rider_near'},
+            load: () async {
+              final o = asJson(await api('order_detail', {'p_order': id}));
+              // Swaps are only asked while the order is being picked.
+              final offers = o['status'] == 'picking' ? asList(await api('substitute_offers', {'p_order': id})) : <Json>[];
+              return (o, offers);
+            },
+            builder: (context, data, reload) => OrderRoads(
+              order: data.$1,
+              builder: (road) => _OrderBody(order: data.$1, offers: data.$2, reload: reload, road: road),
+            ),
           ),
           if (celebrate) const Positioned.fill(child: Confetti()),
         ]),
@@ -83,6 +92,16 @@ LatLng? _riderAt(Json o) {
   return loc == null || DateTime.now().difference(parseTime(loc['at'])!).inMinutes > 2 ? null : _at(asJson(loc));
 }
 
+/// "12–20 min · busy now" while the order waits for a rider at a busy store; null otherwise (the usual single time).
+String? _busyRange(Json o, dynamic eta) {
+  final from = parseTime(eta), to = parseTime(o['eta_max_at']);
+  if (o['busy'] != true || from == null || to == null) return null;
+  final now = DateTime.now();
+  int mins(DateTime t) => (t.difference(now).inSeconds / 60).ceil().clamp(1, 1 << 20);
+  final lo = mins(from), hi = mins(to);
+  return hi <= lo ? null : busyEta({'busy': true, 'eta_min': lo, 'eta_max': hi}); // late or no spread: the single time
+}
+
 /// The rider's way by road: to the store until they've picked up, then to you. None for drone orders (drones fly
 /// straight), once the rider is at the door, or without a fresh rider position.
 List<LatLng> _roadStops(Json o) {
@@ -96,8 +115,9 @@ List<LatLng> _roadStops(Json o) {
 }
 
 class _OrderBody extends StatelessWidget {
-  const _OrderBody({required this.order, required this.reload, this.road});
+  const _OrderBody({required this.order, required this.reload, this.offers = const [], this.road});
   final Json order;
+  final List<Json> offers;
   final Future<void> Function() reload;
   final RoadRoute? road;
 
@@ -112,6 +132,7 @@ class _OrderBody extends StatelessWidget {
     final (title, subtitle) = _headline(o, status, drone, delivery);
     final changeable = status == 'placed' || status == 'confirmed';
     final eta = road?.arrives ?? o['eta_at']; // the rider's live road time when there is one
+    final range = _busyRange(o, eta);
     return RefreshIndicator(
       onRefresh: reload,
       child: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 32), children: [
@@ -120,6 +141,10 @@ class _OrderBody extends StatelessWidget {
         Text(title, style: context.text.headlineMedium),
         const SizedBox(height: 4),
         Text(subtitle, style: context.text.bodyLarge?.copyWith(color: c.muted)),
+        for (final x in offers.where((x) => x['status'] == 'proposed')) ...[
+          const SizedBox(height: 16),
+          _SwapCard(order: o, offer: x, reload: reload),
+        ],
         if (active && status != 'placed') ...[
           const SizedBox(height: 12),
           Row(children: [
@@ -129,7 +154,9 @@ class _OrderBody extends StatelessWidget {
               child: Text(
                 ['arrived', 'trying_on'].contains(status)
                     ? 'Here now'
-                    : (until(eta) == 'any moment' ? 'Arriving any moment' : 'Arriving in ${until(eta)}'),
+                    : range != null
+                        ? 'Arriving in $range'
+                        : (until(eta) == 'any moment' ? 'Arriving any moment' : 'Arriving in ${until(eta)}'),
                 style: mono(context, color: c.bg, weight: FontWeight.w700),
               ),
             ),
@@ -168,6 +195,12 @@ class _OrderBody extends StatelessWidget {
           const SizedBox(height: 16),
           SizedBox(height: 230, child: _TrackMap(order: o, road: road)),
         ],
+        if (delivery['signal_lost'] == true && active)
+          const _InfoRow(
+            icon: Icons.signal_cellular_connected_no_internet_4_bar_rounded,
+            title: 'Your rider\'s phone lost signal',
+            body: 'We\'re on it, your order is safe.',
+          ),
         if (o['together_with'] != null && active)
           _InfoRow(
             icon: Icons.layers_outlined,
@@ -249,6 +282,10 @@ class _OrderBody extends StatelessWidget {
         if (status == 'delivered' || status == 'completed' || status == 'return_requested') ...[
           const SizedBox(height: 18),
           _Rating(order: o, reload: reload),
+          if (o['can_rate_rider'] == true || o['rider_rating'] != null) ...[
+            const SizedBox(height: 12),
+            _RateRider(order: o, reload: reload),
+          ],
           const SizedBox(height: 12),
           _RatePieces(order: o),
         ],
@@ -629,6 +666,69 @@ class _Rating extends StatelessWidget {
             },
           ),
       ]),
+    );
+  }
+}
+
+/// Stars for the rider once the order is delivered, with a short note if they like. Rated once; then it says how.
+class _RateRider extends StatefulWidget {
+  const _RateRider({required this.order, required this.reload});
+  final Json order;
+  final Future<void> Function() reload;
+
+  @override
+  State<_RateRider> createState() => _RateRiderState();
+}
+
+class _RateRiderState extends State<_RateRider> {
+  final _note = TextEditingController();
+  int _stars = 0;
+
+  @override
+  void dispose() {
+    _note.dispose();
+    super.dispose();
+  }
+
+  Future<void> _send() async {
+    final note = _note.text.trim();
+    await attempt(context, () => api('rate_rider', {'p_order': widget.order['id'], 'p_rating': _stars, 'p_note': note.isEmpty ? null : note}));
+    await widget.reload();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final rated = (widget.order['rider_rating'] as num?)?.toInt();
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(16)),
+      child: rated != null
+          ? Text('You rated your rider $rated★', style: context.text.titleSmall)
+          : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Row(children: [
+                Expanded(child: Text('Rate your rider', style: context.text.titleSmall)),
+                for (var s = 1; s <= 5; s++)
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    tooltip: '$s star${s == 1 ? '' : 's'}',
+                    icon: Icon(s <= _stars ? Icons.star_rounded : Icons.star_outline_rounded, color: s <= _stars ? c.drone : c.muted),
+                    onPressed: () => setState(() => _stars = s),
+                  ),
+              ]),
+              if (_stars > 0) ...[
+                const SizedBox(height: 8),
+                TextField(
+                  controller: _note,
+                  maxLength: 200,
+                  maxLines: 2,
+                  minLines: 1,
+                  decoration: const InputDecoration(hintText: 'Anything to add? (optional)'),
+                ),
+                const SizedBox(height: 4),
+                BusyButton(onPressed: _send, child: const Text('Send rating')),
+              ],
+            ]),
     );
   }
 }
@@ -1081,4 +1181,80 @@ Future<void> _changeAddress(BuildContext context, Json order, Future<void> Funct
   if (picked == null || !context.mounted) return;
   await attempt(context, () => api('order_change_address', {'p_order': order['id'], 'p_address': picked['id']}));
   await reload();
+}
+
+/// The picker couldn't find an item and offers another: yes or no before the clock runs out.
+class _SwapCard extends StatelessWidget {
+  const _SwapCard({required this.order, required this.offer, required this.reload});
+  final Json order, offer;
+  final Future<void> Function() reload;
+
+  Future<void> _answer(BuildContext context, bool yes) async {
+    final r = await attempt(context, () async => asJson(await api('respond_substitute', {
+          'p_order': order['id'],
+          'p_item': offer['item_id'],
+          'p_accept': yes,
+        })));
+    if (r == null || !context.mounted) {
+      await reload();
+      return;
+    }
+    final to = asJson(offer['to'])['title'];
+    showNote(context, switch (r['result']) {
+      'accepted' => "Done. We'll send $to instead.",
+      'declined' => "Okay. We've taken it off your order.",
+      'sold_out' => "Sorry, $to just sold out. We've taken the item off your order.",
+      _ => "Too late to answer. We've taken the item off your order.",
+    });
+    await reload();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final from = asJson(offer['from']);
+    final to = asJson(offer['to']);
+    final change = (offer['price_change'] as num?) ?? 0;
+    final prepaid = order['payment_status'] == 'paid';
+    final money = change == 0
+        ? 'Same price'
+        : change > 0
+            ? '+${rupees(change)} at the door'
+            : (prepaid ? '−${rupees(-change)}, refunded to you' : '−${rupees(-change)} off your bill');
+    final details = [to['size'], to['colour']].where((v) => v != null && '$v'.isNotEmpty).join(', ');
+    return Card(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: c.accent, width: 1.5)),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Expanded(child: Text('${from['title']} is out of stock', style: context.text.titleMedium)),
+            Countdown(seconds: ((offer['expires_in'] as num?) ?? 0).toInt(), onEnd: reload),
+          ]),
+          const SizedBox(height: 10),
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            SizedBox(width: 72, height: 90, child: ProductSwatch(hex: to['colour_hex'] as String?, image: to['image'] as String?, radius: 10)),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('Take this instead?', style: context.text.bodySmall?.copyWith(color: c.muted)),
+                Text('${to['title']}', style: context.text.titleSmall, maxLines: 2, overflow: TextOverflow.ellipsis),
+                if (details.isNotEmpty) Text(details, style: context.text.bodySmall),
+                const SizedBox(height: 4),
+                Text('${rupees(to['price'] as num)} · $money', style: context.text.bodyMedium?.copyWith(fontWeight: FontWeight.w700)),
+              ]),
+            ),
+          ]),
+          const SizedBox(height: 12),
+          Row(children: [
+            Expanded(child: BusyButton(outlined: true, onPressed: () => _answer(context, false), child: const Text('No, remove it'))),
+            const SizedBox(width: 10),
+            Expanded(child: BusyButton(onPressed: () => _answer(context, true), child: const Text('Yes, send it'))),
+          ]),
+          const SizedBox(height: 6),
+          Text("If you don't answer in time, we'll take the item off your order.", style: context.text.bodySmall),
+        ]),
+      ),
+    );
+  }
 }
