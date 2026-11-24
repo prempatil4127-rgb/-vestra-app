@@ -8,6 +8,7 @@ import 'package:vestra_core/vestra_core.dart';
 
 import 'coverage.dart';
 import 'creators.dart';
+import 'drops.dart';
 import 'express.dart';
 import 'floor_team.dart';
 import 'riders.dart';
@@ -70,6 +71,7 @@ List<ConsolePage> opsPages({required bool admin}) => [
   ConsolePage('Synonyms & chips', Icons.translate_rounded, (_) => const SynonymsPage(), group: 'Search'),
   // Offers and money
   ConsolePage('Offers & coupons', Icons.local_offer_outlined, (_) => const OffersPage(), group: 'Sales & money'),
+  ConsolePage('Sale drops', Icons.bolt_rounded, (_) => const DropsPage(), group: 'Sales & money'),
   ConsolePage('Payouts', Icons.account_balance_outlined, (_) => const _Payouts(), group: 'Sales & money'),
   ConsolePage('Influencers', Icons.auto_awesome_outlined, (_) => const CreatorsPage(), group: 'Sales & money'),
   // Running the console
@@ -1836,6 +1838,7 @@ const _settingHelp = {
   'batch_max_orders': 'Most orders a rider takes in one trip when nobody else is free (1 turns trips of several orders off)',
   'batch_max_drop_km': 'How close (km) a new drop must be to each drop already on a rider\'s trip to join it',
   'batch_kmph': 'Riding speed (km/h) used to check every order on a shared trip still arrives on time',
+  'bag_hold_min': "Minutes a shopper's bag pieces are held for them (0 = off)",
   'substitute_wait_s': 'Seconds a shopper has to say yes or no to a substitute before the item is taken off the order',
   'rider_silent_s': "Seconds a rider's app can go quiet before an order they haven't picked up yet goes to another rider (120 to 900)",
   'near_push_m': 'How close (metres) the rider must be before the shopper gets "Your rider is almost there" (100 to 3000)',

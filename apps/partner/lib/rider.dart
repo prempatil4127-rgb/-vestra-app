@@ -82,6 +82,7 @@ class RiderHome extends StatefulWidget {
 
 class _RiderHomeState extends State<RiderHome> {
   Timer? _ping;
+  bool _onJob = false; // the pace _ping runs at: holding an offer or a job
   Json? _latest;
   AppLifecycleListener? _life;
   bool _visible = true;
@@ -91,7 +92,6 @@ class _RiderHomeState extends State<RiderHome> {
   void initState() {
     super.initState();
     _devBackend = asJson(widget.me['settings'] ?? {})['env'] == 'dev';
-    _ping = Timer.periodic(const Duration(seconds: 5), (_) => _sendLocation());
     _life = AppLifecycleListener(
       onHide: () {
         _visible = false;
@@ -136,8 +136,21 @@ class _RiderHomeState extends State<RiderHome> {
     if (mounted && _offline) setState(() => _offline = false);
     _latest = jobs;
     _alarms(jobs);
+    _pace(jobs);
     unawaited(stayOnline(jobs));
     return jobs;
+  }
+
+  /// Pings every 5 s while holding an offer or a job (the shopper's map, and the rescue after 2 silent minutes), and
+  /// every 30 s while waiting online, to save battery: dispatch only needs a ping in the last 2 minutes, and offers
+  /// arrive by live updates and the 4 s refresh, not by pings. A switch pings straight away.
+  void _pace(Json jobs) {
+    final onJob = jobs['offer'] != null || asList(jobs['active']).isNotEmpty;
+    if (_ping != null && onJob == _onJob) return;
+    _onJob = onJob;
+    _ping?.cancel();
+    _ping = Timer.periodic(Duration(seconds: onJob ? 5 : 30), (_) => _sendLocation());
+    unawaited(_sendLocation());
   }
 
   Future<void> _sendLocation() async {
@@ -293,6 +306,7 @@ class _RiderHomeState extends State<RiderHome> {
                 ],
                 const SizedBox(height: 12),
                 RiderTodayCard(today: today, rating: riderRating(jobs['rating'])),
+                const BusyMapCard(key: ValueKey('busy-map')), // keyed: keeps its map while cards above it come and go
                 if (online && !returning && !cashBlocked && jobs['offer'] == null && active.isEmpty)
                   const Padding(
                     padding: EdgeInsets.only(top: 40),

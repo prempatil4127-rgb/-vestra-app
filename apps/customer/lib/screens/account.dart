@@ -65,6 +65,7 @@ class AccountScreen extends StatelessWidget {
                 outlined: true,
                 onPressed: () async {
                   if (!await confirm(context, 'Sign out?', 'Your bag will be emptied.', yes: 'Sign out', no: 'Stay')) return;
+                  await api('release_bag_hold').catchError((_) => null); // the held pieces go back on sale; offline, they expire
                   await signOut();
                   if (context.mounted) Navigator.of(context).popUntil((r) => r.isFirst);
                 },

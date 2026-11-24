@@ -47,6 +47,23 @@ class _ProductBodyState extends State<_ProductBody> {
   void initState() {
     super.initState();
     rememberViewed(widget.product['id'] as String);
+    _advice.then(_preselect);
+  }
+
+  // The size this shopper usually keeps here (from their own orders), or null.
+  late final Future<Json?> _advice = _sel.oneSize
+      ? Future.value(null)
+      : api('size_advice', {'p_product': widget.product['id']}).then((a) => a == null ? null : asJson(a)).catchError((_) => null);
+
+  /// Picks the advised size while the shopper hasn't picked one: in the colour shown when it comes in it, else the
+  /// advised size and colour.
+  void _preselect(Json? a) {
+    if (a == null || !mounted || _sel.size != null) return;
+    final sku = _sel.sizes.where((s) => s['size'] == a['size']).firstOrNull ?? _sel.skus.where((s) => s['id'] == a['sku_id']).firstOrNull;
+    if (sku == null) return;
+    setState(() => _sel
+      ..colour = sku['colour'] as String
+      ..size = sku['size'] as String);
   }
 
   late final Future<Json> _looks = api('product_looks', {'p_product': widget.product['id']})
@@ -144,6 +161,23 @@ class _ProductBodyState extends State<_ProductBody> {
             ]),
             Text('Inclusive of all taxes', style: context.text.bodySmall),
             const SizedBox(height: 14),
+            FutureBuilder(
+              future: _advice,
+              builder: (context, a) => a.data == null
+                  ? const SizedBox.shrink()
+                  : Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: Row(children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          decoration: BoxDecoration(color: c.tint, borderRadius: BorderRadius.circular(99)),
+                          child: Text('Your size: ${a.data!['size']}', style: context.text.labelLarge?.copyWith(color: c.accent)),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(child: Text('${a.data!['note'] ?? ''}', style: context.text.bodySmall)),
+                      ]),
+                    ),
+            ),
             SkuPicker(product: p, selection: _sel, onChanged: () => setState(() {})),
             const SizedBox(height: 20),
             Container(

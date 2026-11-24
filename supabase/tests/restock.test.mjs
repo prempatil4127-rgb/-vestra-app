@@ -1,5 +1,5 @@
-// Restock suggestions: 14 days of delivered sales per SKU, daily average, available stock, days of cover and a week's
-// order when cover is under restock_cover_days. Store staff see their store only; ops see every store.
+// Restock suggestions: delivered sales per SKU (28 full days, weekday-weighted since migration 161), daily average,
+// available stock, days of cover and a week's order when cover is short. Store staff see their store only; ops see all.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createDb, rpc } from '../local/pglite.mjs'
@@ -22,6 +22,7 @@ const customer = as(customerId)
 const [baner] = await sql(`select id, code from stores where code = 'PNQ-BAN-01'`)
 const [other] = await sql(`select id from stores where code <> 'PNQ-BAN-01' order by code limit 1`)
 const [zone] = await sql('select id from zones where store_id = $1 limit 1', [baner.id])
+await sql('delete from demand_events') // the seeded sale dates would move the numbers near them
 
 // Four SKUs stocked at Baner with no sales yet.
 const [a, b, c, d] = await sql(`select v.sku_id as id from inventory v where v.store_id = $1
@@ -44,13 +45,14 @@ const stock = (sku, available) => sql('update inventory set on_hand = reserved +
 
 test('setup: fixed sales and stock', async () => {
   assert.ok(d, 'four unsold SKUs')
-  await sell(a, 28)                       // 2 a day
-  await stock(a, 3)                       // 1.5 days of cover: order 14 - 3 = 11
-  await sell(b, 7)                        // 0.5 a day
-  await stock(b, 10)                      // 20 days: no order
-  await sell(c, 10, { returned: 3 })      // 7 kept: 0.5 a day
-  await stock(c, 1)                       // 2 days: order ceil(3.5) - 1 = 3
-  await sell(d, 20, { daysAgo: 15 })      // too old
+  // All sold 2 days ago, so a week's forecast is the pieces sold / 4 (28 days).
+  await sell(a, 28)                       // 1 a day
+  await stock(a, 1)                       // 1 day of cover: order 7 - 1 = 6
+  await sell(b, 7)                        // 0.25 a day
+  await stock(b, 10)                      // 40 days: no order
+  await sell(c, 10, { returned: 3 })      // 7 kept: 0.25 a day
+  await stock(c, 0)                       // none left: order ceil(1.75) = 2
+  await sell(d, 20, { daysAgo: 29 })      // too old
   await sell(d, 5, { status: 'cancelled' })
   await sell(d, 5, { status: 'picking' })  // not delivered yet
 })
@@ -60,9 +62,9 @@ test('the numbers, most urgent first', async () => {
   assert.equal(r.cover_days, 3)
   const mine = r.items.filter((x) => [a.id, b.id, c.id, d.id].includes(x.sku_id))
   assert.deepEqual(mine.map((x) => [x.sku_id, x.units_14d, Number(x.daily_avg), x.available, Number(x.days_cover), x.suggested_qty]), [
-    [a.id, 28, 2, 3, 1.5, 11],
-    [c.id, 7, 0.5, 1, 2, 3],
-    [b.id, 7, 0.5, 10, 20, null],
+    [c.id, 7, 0.25, 0, 0, 2],
+    [a.id, 28, 1, 1, 1, 6],
+    [b.id, 7, 0.25, 10, 40, null],
   ])
   assert.ok(mine[0].title && mine[0].sku_code && mine[0].store.code === baner.code)
   const covers = r.items.map((x) => Number(x.days_cover))
@@ -70,9 +72,9 @@ test('the numbers, most urgent first', async () => {
 })
 
 test('restock_cover_days moves the line', async () => {
-  await sql(`update app_config set value = '25' where key = 'restock_cover_days'`)
+  await sql(`update app_config set value = '45' where key = 'restock_cover_days'`)
   const b2 = (await manager('store_restock_suggestions', { p_store: baner.id })).items.find((x) => x.sku_id === b.id)
-  assert.equal(b2.suggested_qty, 0, 'under 25 days of cover, but a week is already on the shelf')
+  assert.equal(b2.suggested_qty, 0, 'under 45 days of cover, but a week is already on the shelf')
   await sql(`update app_config set value = '3' where key = 'restock_cover_days'`)
 })
 
@@ -83,6 +85,6 @@ test('permissions: store people see their own store only; ops see all', async ()
   await fails(manager('ops_restock_suggestions', {}), 'NOT_ALLOWED')
   await fails(customer('ops_restock_suggestions', {}), 'NOT_ALLOWED')
   const all = await admin('ops_restock_suggestions', {})
-  assert.equal(all.items.find((x) => x.sku_id === a.id).suggested_qty, 11)
+  assert.equal(all.items.find((x) => x.sku_id === a.id).suggested_qty, 6)
   assert.equal((await admin('ops_restock_suggestions', { p_store: other.id })).items.some((x) => x.sku_id === a.id), false)
 })

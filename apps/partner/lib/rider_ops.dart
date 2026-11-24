@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:vestra_core/vestra_core.dart';
 
@@ -129,6 +130,68 @@ class RiderTodayCard extends StatelessWidget {
   }
 }
 
+/// How busy the rider's store is, and where its orders of the last hour went: a soft circle per area, bigger for more
+/// orders. Hidden until the rider's documents are approved and they have a store (and while it can't load).
+class BusyMapCard extends StatelessWidget {
+  const BusyMapCard({super.key});
+
+  @override
+  Widget build(BuildContext context) => Live<Json>(
+    every: const Duration(seconds: 60),
+    load: () async => asJson(await api('rider_demand_heat')),
+    wrap: (_) => const SizedBox.shrink(),
+    builder: (context, heat, _) {
+      final c = context.colors;
+      final store = asJson(heat['store']);
+      final busy = asJson(heat['busy'] ?? {});
+      final waiting = (busy['waiting'] as num? ?? 0).toInt();
+      final cells = asList(heat['cells']);
+      final most = cells.fold<num>(1, (m, x) => (x['orders'] as num) > m ? x['orders'] as num : m);
+      LatLng at(Json j) => LatLng((j['lat'] as num).toDouble(), (j['lng'] as num).toDouble());
+      return Container(
+        margin: const EdgeInsets.only(top: 12),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(18)),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              busy['busy'] == true
+                  ? '${store['name']} · Busy now · $waiting order${waiting == 1 ? '' : 's'} waiting'
+                  : '${store['name']} · Quiet now',
+              style: context.text.titleSmall?.copyWith(color: busy['busy'] == true ? c.accent : null),
+            ),
+            Text('Orders in the last ${heat['minutes'] ?? 60} minutes', style: context.text.bodySmall),
+            if (cells.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(14),
+                child: SizedBox(
+                  height: 180,
+                  child: VestraMap(
+                    app: 'in.vestra.partner',
+                    pins: [
+                      for (final (i, x) in cells.indexed)
+                        MapPin(
+                          at(x),
+                          color: c.accent.withValues(alpha: 0.45),
+                          size: 18 + 30 * (x['orders'] as num) / most,
+                          label: 'Area ${i + 1}: ${x['orders']} order${x['orders'] == 1 ? '' : 's'}',
+                        ),
+                      MapPin(at(store), icon: Icons.storefront_rounded, color: const Color(0xFF24152B), label: '${store['name']}'),
+                    ],
+                    routeColor: c.accent,
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      );
+    },
+  );
+}
+
 class _Stat extends StatelessWidget {
   const _Stat({required this.value, required this.label, this.onTap, this.tone, this.icon});
   final String value;
@@ -234,6 +297,7 @@ class UpdatesScreen extends StatelessWidget {
     'kyc_reviewed' => Icons.badge_outlined,
     'delivery_offer' => Icons.two_wheeler_rounded,
     'delivery_reassigned' => Icons.signal_cellular_connected_no_internet_4_bar_rounded,
+    'store_busy' => Icons.local_fire_department_rounded,
     _ => Icons.notifications_none_rounded,
   };
 

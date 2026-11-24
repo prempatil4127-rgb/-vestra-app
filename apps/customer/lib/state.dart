@@ -230,6 +230,24 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// The sale drop whose pieces are in the bag (their SKUs in [dropSkus]): quote_order and place_order get it as
+  /// p_drop, so they're priced at the drop price while the shopper's turn lasts.
+  String? _drop;
+  final dropSkus = <String>{};
+  String? get bagDrop => _drop != null && bag.keys.any(dropSkus.contains) ? _drop : null;
+
+  /// Adds a drop piece (from drops_live) at its drop price. Pieces of another drop leave the bag.
+  void addDropPiece(String drop, Json item) {
+    if (_drop != drop) {
+      bag.removeWhere((sku, _) => dropSkus.contains(sku));
+      dropSkus.clear();
+      _drop = drop;
+    }
+    dropSkus.add(item['sku_id'] as String);
+    add({'id': item['product_id'], 'title': item['title'], 'brand': item['brand'], 'image': item['image']},
+        {'id': item['sku_id'], 'size': item['size'], 'colour': item['colour'], 'colour_hex': item['colour_hex'], 'price': item['drop_price']});
+  }
+
   void setQty(String skuId, int qty) {
     if (qty <= 0) {
       bag.remove(skuId);
@@ -242,6 +260,8 @@ class AppState extends ChangeNotifier {
 
   void clearBag() {
     bag.clear();
+    dropSkus.clear();
+    _drop = null;
     coupon = null;
     _saveBag();
     notifyListeners();
@@ -253,6 +273,8 @@ class AppState extends ChangeNotifier {
     addresses = [];
     address = null;
     bag.clear();
+    dropSkus.clear();
+    _drop = null;
     storefront = const {};
     coupon = null;
     collections = [];

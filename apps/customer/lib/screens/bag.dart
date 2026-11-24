@@ -63,6 +63,7 @@ class _BagScreenState extends State<BagScreen> {
         'p_items': app.bagItems,
         'p_mode': _mode,
         'p_coupon': app.coupon,
+        'p_drop': app.bagDrop,
       }));
       if (!mounted) return;
       if (_drone && q['drone_available'] != true) {
@@ -102,6 +103,7 @@ class _BagScreenState extends State<BagScreen> {
         'p_when_open': whenOpen,
         'p_gift': _gift,
         'p_gift_note': _gift ? _giftNote.text.trim() : null,
+        'p_drop': app.bagDrop,
       }));
       app.me?['last_payment'] = _payment; // preselected next time, as the server will also say
       if ((order['pay_now'] as num? ?? 0) > 0 && mounted) await payOnline(context, order);
@@ -146,6 +148,9 @@ class _BagScreenState extends State<BagScreen> {
             appBar: AppBar(title: const Text('Your bag')),
             body: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 24), children: [
               for (final line in app.bag.values) _LineTile(line: line, quoted: lines[line.skuId]),
+              if (q?['store_changed'] == true) _Note(Icons.storefront_rounded, 'Coming from ${q!['store_name']}: it has your whole bag'),
+              if (((app.settings['bag_hold_min'] as num?) ?? 0) > 0)
+                _Note(Icons.lock_clock_outlined, "We're holding these for you for ${app.settings['bag_hold_min']} min"),
               const SizedBox(height: 18),
               _Section(
                 title: 'Delivering to',
@@ -418,7 +423,12 @@ class _LineTile extends StatelessWidget {
                 style: context.text.bodySmall),
             const SizedBox(height: 4),
             Text(rupees(now * line.qty), style: mono(context, weight: FontWeight.w700)),
-            if (was != null && was != now)
+            if (quoted?['drop'] == true)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text('Sale drop price', style: context.text.bodySmall?.copyWith(color: c.accent, fontWeight: FontWeight.w700)),
+              )
+            else if (was != null && was != now)
               Padding(
                 padding: const EdgeInsets.only(top: 4),
                 child: Text(
@@ -440,6 +450,23 @@ class _LineTile extends StatelessWidget {
       ]),
     );
   }
+}
+
+/// One quiet line under the bag's pieces.
+class _Note extends StatelessWidget {
+  const _Note(this.icon, this.text);
+  final IconData icon;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(top: 6),
+        child: Row(children: [
+          Icon(icon, size: 16, color: context.colors.muted),
+          const SizedBox(width: 8),
+          Expanded(child: Text(text, style: context.text.bodySmall)),
+        ]),
+      );
 }
 
 class _Stepper extends StatelessWidget {

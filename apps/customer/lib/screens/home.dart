@@ -17,6 +17,7 @@ import 'order.dart';
 import 'product.dart';
 import 'brand.dart';
 import 'discover.dart';
+import 'drops.dart';
 import 'brands.dart';
 import 'effects.dart';
 import 'look.dart';
@@ -154,6 +155,8 @@ class _HomeScreenState extends State<HomeScreen> {
                           const SizedBox(height: 6),
                           const _SurgeBanner(),
                           const _ActiveOrder(),
+                          // A sale drop runs for minutes, so it comes before everything that keeps.
+                          if (_section == null) DropsRail(key: ValueKey('drops-${app.storeId}-$_version')),
                           if (isDiwali && _section == null) const DiwaliHero(),
                           // One edit leads the page; the rest of the offers wait in the carousel behind it.
                           if (offers.isNotEmpty) _OfferCarousel(key: ValueKey(_section), offers: offers, onTap: _openOffer),
@@ -189,6 +192,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       SliverToBoxAdapter(child: _LooksRow(looks: asList(app.storefront['looks']))),
                     if (_section == null)
                       SliverToBoxAdapter(child: _NewAtVestra(key: ValueKey('new-${app.storeId}-$_version'))),
+                    if (_section == null) SliverToBoxAdapter(child: _BuyAgain(key: ValueKey('again-${app.storeId}-$_version'))),
                     if (_section == null) SliverToBoxAdapter(child: RecentlyViewed(key: ValueKey(_version))),
                     // Every section's categories live in Explore; a section tab shows its own here.
                     if (_current != null) SliverToBoxAdapter(child: _CategoryGrid(section: _current)),
@@ -1601,6 +1605,48 @@ class _NewAtVestra extends StatelessWidget {
           heading: Padding(
               padding: const EdgeInsets.fromLTRB(16, 14, 16, 10), child: Text('New at Vestra', style: context.text.titleLarge)),
         ),
+      );
+}
+
+/// What the shopper bought before and kept, still in stock here: one tap puts the same piece back in the bag.
+class _BuyAgain extends StatelessWidget {
+  const _BuyAgain({super.key});
+
+  @override
+  Widget build(BuildContext context) => Live<List<Json>>(
+        load: () async => asList(await api('buy_again', {'p_store': app.storeId, 'p_limit': 12})),
+        wrap: (_) => const SizedBox.shrink(),
+        builder: (context, items, _) => items.isEmpty
+            ? const SizedBox.shrink()
+            : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Padding(padding: const EdgeInsets.fromLTRB(16, 14, 16, 10), child: Text('Buy again', style: context.text.titleLarge)),
+                SizedBox(
+                  height: 380,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                    itemCount: items.length,
+                    separatorBuilder: (_, _) => const SizedBox(width: 12),
+                    itemBuilder: (context, i) {
+                      final p = items[i];
+                      return SizedBox(
+                        width: 168,
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                          Expanded(child: ProductCard(product: p)),
+                          const SizedBox(height: 6),
+                          OutlinedButton(
+                            onPressed: () {
+                              app.add(p, {'id': p['sku_id'], 'size': p['size'], 'colour': p['colour'], 'price': p['price']});
+                              showNote(context, 'Added to your bag');
+                            },
+                            child: Text(p['size'] == 'Free' ? 'Add again' : 'Add again · ${p['size']}'),
+                          ),
+                        ]),
+                      );
+                    },
+                  ),
+                ),
+              ]),
       );
 }
 
