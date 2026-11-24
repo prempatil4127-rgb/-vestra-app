@@ -25,6 +25,9 @@ update app_config set value = '"dev"' where key = 'env';
 update app_config set value = 'true' where key = 'drone_enabled';
 -- Local dev: stores stay open with no rider online, so the customer app works without a rider signed in.
 update app_config set value = 'false' where key = 'load_pause_no_riders';
+-- Local dev and tests: one shopper places many orders a minute (checkout_limit.test.mjs sets the real limits).
+update app_config set value = '1000' where key in ('order_rate_per_min', 'order_rate_per_hour', 'quote_rate_per_min',
+                                                   'drop_rate_per_min');
 
 insert into app_config (key, value, is_public) values
   ('staff_invites', '{

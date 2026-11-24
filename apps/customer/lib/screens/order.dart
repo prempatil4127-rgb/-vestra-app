@@ -164,6 +164,12 @@ class _OrderBody extends StatelessWidget {
             if (drone) StatusPill('By drone', color: c.drone) else if (o['try_at_door'] == true) StatusPill('Try at the door', color: c.accent),
           ]),
         ],
+        // Until it's packed: the store's own pace for this many pieces.
+        if (o['pick_eta_s'] case final num s) ...[
+          const SizedBox(height: 8),
+          Text(s < 60 ? 'Packing · almost packed' : 'Packing · about ${(s / 60).ceil()} min',
+              style: context.text.bodyMedium?.copyWith(color: c.muted, fontWeight: FontWeight.w600)),
+        ],
         if (status != 'cancelled') ...[
           const SizedBox(height: 18),
           _Steps(status: status, drone: drone),

@@ -35,6 +35,7 @@ class _ExpressPageState extends State<ExpressPage> {
                 'p_query': _query.isEmpty ? null : _query,
                 'p_express': _onlyExpress ? true : null,
                 'p_limit': 100,
+                'p_ads': false, // the shelf lists stock, not ads
               }),
             );
       return (products, asJson(await api('ops_express_stock')));

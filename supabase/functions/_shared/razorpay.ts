@@ -92,6 +92,19 @@ export async function handleWebhook(body: string, signature: string | null, secr
         p_amount: payment.amount,
       })
       return 200
+    case 'payment.failed':
+      // Counts towards the payment safety switch (migration 169); nothing else changes, the shopper can retry.
+      // error_source 'customer' (the shopper cancelled, wrong OTP...) is skipped there. Field names follow Razorpay's
+      // docs for the payment entity: confirm them against a real payment.failed payload before relying on the skip.
+      if (payment?.order_id) {
+        await rpc('payment_failed', {
+          p_provider_order: payment.order_id,
+          p_provider_payment: payment.id,
+          p_error_source: payment.error_source ?? null,
+          p_error_reason: payment.error_reason ?? null,
+        })
+      }
+      return 200
     case 'qr_code.credited': {
       const qr = event.payload?.qr_code?.entity
       await rpc('confirm_payment', {

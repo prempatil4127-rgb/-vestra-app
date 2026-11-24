@@ -638,6 +638,8 @@ class _JobStep extends StatelessWidget {
     try {
       await api(fn, {'p_order': job['order_id'], ...?extra});
     } on ApiException catch (e) {
+      // Already moved on (the app marks "arrived" by itself near the door): just show where it is now.
+      if (e.code == 'BAD_STATUS' && fn == 'rider_arrived') return reload();
       final why = await _whyGone(e, job['order_id'] as String);
       if (why.code == 'JOB_NOT_FOUND') await reload(); // no longer ours: the screen says why
       throw why;

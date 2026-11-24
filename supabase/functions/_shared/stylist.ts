@@ -168,6 +168,7 @@ export const browseArgs = (store: string | null, f: Filters) => ({
   p_occasions: f.occasions?.length ? f.occasions : null,
   p_max_price: f.max_price ? f.max_price * 100 : null,
   p_limit: 12,
+  p_ads: false, // the stylist's picks are never ads (migration 171)
 })
 
 /** Fills each idea with up to 6 pieces in stock. When nothing matches, it loosens step by step (the words, then the

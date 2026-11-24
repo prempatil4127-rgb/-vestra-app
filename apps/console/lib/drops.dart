@@ -87,7 +87,6 @@ class _DropDialogState extends State<_DropDialog> {
   late final _limit = TextEditingController(text: '${d['per_customer_limit'] ?? 2}');
   late final _batch = TextEditingController(text: '${d['batch_size'] ?? 50}');
   late final _window = TextEditingController(text: '${d['window_s'] ?? 120}');
-  late final _find = TextEditingController();
   late DateTime _starts = parseTime(d['starts_at']) ?? DateTime.now();
   late DateTime _ends = parseTime(d['ends_at']) ?? DateTime.now().add(const Duration(hours: 2));
   late final Set<String> _stores = {for (final s in d['store_ids'] as List? ?? const []) '$s'}; // empty: every store
@@ -96,20 +95,13 @@ class _DropDialogState extends State<_DropDialog> {
     for (final i in asList(d['items']))
       (i, TextEditingController(text: '${(i['drop_price'] as num) / 100}'), TextEditingController(text: '${i['units']}')),
   ];
-  late final Future<List<Json>> _allStores = api('list_stores').then(asList);
-  List<Json> _found = const [];
 
   @override
   void dispose() {
-    for (final c in [_name, _limit, _batch, _window, _find, for (final (_, p, u) in _items) ...[p, u]]) {
+    for (final c in [_name, _limit, _batch, _window, for (final (_, p, u) in _items) ...[p, u]]) {
       c.dispose();
     }
     super.dispose();
-  }
-
-  Future<void> _search(String q) async {
-    final found = q.trim().length < 2 ? const <Json>[] : asList(await api('search_suggest', {'p_query': q.trim()}));
-    if (mounted) setState(() => _found = [for (final s in found) if (s['kind'] == 'product') s]);
   }
 
   /// Adds every size of a product, at its own price and 10 units a store, to edit from there.
@@ -117,8 +109,6 @@ class _DropDialogState extends State<_DropDialog> {
     final p = asJson(await api('product_detail', {'p_product': s['ref']}));
     if (!mounted) return;
     setState(() {
-      _found = const [];
-      _find.clear();
       for (final k in asList(p['skus']).where((k) => !_items.any((i) => i.$1['sku_id'] == k['id']))) {
         _items.add((
           {'sku_id': k['id'], 'title': p['title'], 'size': k['size'], 'colour': k['colour'], 'price': k['price']},
@@ -198,24 +188,7 @@ class _DropDialogState extends State<_DropDialog> {
               const SizedBox(height: 14),
               Text('Stores (none picked: every store)', style: context.text.titleSmall),
               const SizedBox(height: 6),
-              FutureBuilder(
-                future: _allStores,
-                builder: (context, s) => Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (final st in s.data ?? const <Json>[])
-                      FilterChip(
-                        label: Text('${st['code']}'),
-                        tooltip: '${st['name']}',
-                        selected: _stores.contains(st['id']),
-                        // The theme's selected chip is light: its label needs the dark colour to show.
-                        labelStyle: TextStyle(color: _stores.contains(st['id']) ? context.colors.bg : context.colors.ink),
-                        onSelected: (on) => setState(() => on ? _stores.add(st['id'] as String) : _stores.remove(st['id'])),
-                      ),
-                  ],
-                ),
-              ),
+              StoreChips(picked: _stores),
               const SizedBox(height: 14),
               Text('Pieces: drop price and units at each store', style: context.text.titleSmall),
               for (final (n, (i, price, units)) in _items.indexed)
@@ -244,18 +217,7 @@ class _DropDialogState extends State<_DropDialog> {
                     ),
                   ],
                 ),
-              TextField(
-                controller: _find,
-                decoration: const InputDecoration(labelText: 'Add a product', prefixIcon: Icon(Icons.search_rounded)),
-                onChanged: _search,
-              ),
-              for (final s in _found)
-                ListTile(
-                  dense: true,
-                  leading: const Icon(Icons.add_rounded),
-                  title: Text(s['label'] as String),
-                  onTap: () => attempt(context, () => _addProduct(s)),
-                ),
+              CatalogSearch(label: 'Add a product', onPick: _addProduct),
             ],
           ),
         ),
@@ -266,4 +228,89 @@ class _DropDialogState extends State<_DropDialog> {
       ],
     );
   }
+}
+
+/// Store chips to pick stores from; none picked means every store. Changes [picked] in place.
+class StoreChips extends StatefulWidget {
+  const StoreChips({super.key, required this.picked});
+  final Set<String> picked;
+
+  @override
+  State<StoreChips> createState() => _StoreChipsState();
+}
+
+class _StoreChipsState extends State<StoreChips> {
+  late final Future<List<Json>> _stores = api('list_stores').then(asList);
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder(
+    future: _stores,
+    builder: (context, s) => Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        for (final st in s.data ?? const <Json>[])
+          FilterChip(
+            label: Text('${st['code']}'),
+            tooltip: '${st['name']}',
+            selected: widget.picked.contains(st['id']),
+            // The theme's selected chip is light: its label needs the dark colour to show.
+            labelStyle: TextStyle(color: widget.picked.contains(st['id']) ? context.colors.bg : context.colors.ink),
+            onSelected: (on) => setState(() => on ? widget.picked.add(st['id'] as String) : widget.picked.remove(st['id'])),
+          ),
+      ],
+    ),
+  );
+}
+
+/// A search box over the catalog (search_suggest): matching [kinds] ('product', 'brand') show under it, and tapping one
+/// hands it to [onPick] (`ref` is its id, `label` its name) and clears the box.
+class CatalogSearch extends StatefulWidget {
+  const CatalogSearch({super.key, required this.label, required this.onPick, this.kinds = const {'product'}});
+  final String label;
+  final Future<void> Function(Json) onPick;
+  final Set<String> kinds;
+
+  @override
+  State<CatalogSearch> createState() => _CatalogSearchState();
+}
+
+class _CatalogSearchState extends State<CatalogSearch> {
+  final _find = TextEditingController();
+  List<Json> _found = const [];
+
+  @override
+  void dispose() {
+    _find.dispose();
+    super.dispose();
+  }
+
+  Future<void> _search(String q) async {
+    final found = q.trim().length < 2 ? const <Json>[] : asList(await api('search_suggest', {'p_query': q.trim()}));
+    if (mounted) setState(() => _found = [for (final s in found) if (widget.kinds.contains(s['kind'])) s]);
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      TextField(
+        controller: _find,
+        decoration: InputDecoration(labelText: widget.label, prefixIcon: const Icon(Icons.search_rounded)),
+        onChanged: _search,
+      ),
+      for (final s in _found)
+        ListTile(
+          dense: true,
+          leading: const Icon(Icons.add_rounded),
+          title: Text(widget.kinds.length > 1 ? '${s['label']} · ${humanize(s['kind'] as String)}' : '${s['label']}'),
+          onTap: () async {
+            await attempt(context, () => widget.onPick(s));
+            if (!mounted) return;
+            _find.clear();
+            setState(() => _found = const []);
+          },
+        ),
+    ],
+  );
 }

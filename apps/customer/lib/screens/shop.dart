@@ -112,6 +112,9 @@ class ProductCard extends StatelessWidget {
                 else if (p['is_new'] == true)
                   Positioned(left: 0, top: 10, child: _Ribbon('New in', color: c.ink)),
                 Positioned(right: 4, top: 4, child: WishHeart(product: p['id'] as String)),
+                // Paid placement (search and browse lists): said plainly, under the "New in" ribbon when there is one.
+                if (p['sponsored'] == true)
+                  Positioned(left: 0, top: p['is_new'] == true && inStock ? 34 : 10, child: _Ribbon('Ad', color: c.ink)),
                 if (p['rating'] case final Json r when inStock) Positioned(left: 8, bottom: 8, child: RatingPill(r)),
                 if (inStock) Positioned(right: 6, bottom: 6, child: _AddButton(product: p, onAdd: onAdd)),
               ]),

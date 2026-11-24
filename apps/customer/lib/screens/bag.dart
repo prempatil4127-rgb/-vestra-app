@@ -74,9 +74,18 @@ class _BagScreenState extends State<BagScreen> {
       setState(() {
         _quote = q;
         _error = null;
+        // Online payment is switched off for now: pay at the door instead, when this order allows it.
+        if (q['online_pay_down'] == true && _payment == 'online' && !_drone && (q['total'] as num) <= (q['pay_at_door_max'] as num)) {
+          _payment = 'pay_at_door';
+        }
       });
       app.repriceBag(asList(q['lines']));
     } catch (e) {
+      // Too many quotes in a minute: keep the last price on screen and quietly ask again a little later.
+      if (e is ApiException && e.code == 'TOO_MANY_TRIES') {
+        _debounce = Timer(const Duration(seconds: 15), _quoteNow);
+        return;
+      }
       if (mounted) setState(() => _error = e);
     }
   }
@@ -276,7 +285,12 @@ class _BagScreenState extends State<BagScreen> {
                     selected: _payment == 'online',
                     icon: Icons.account_balance_wallet_outlined,
                     title: 'Pay now',
-                    subtitle: _tryOn && !_drone ? 'UPI, cards or wallets. Returns at the door are refunded in 2 hours.' : 'UPI, cards or wallets.',
+                    subtitle: q?['online_pay_down'] == true
+                        ? '${q!['online_pay_msg'] ?? 'Online payment is down for a few minutes.'}'
+                        : _tryOn && !_drone
+                            ? 'UPI, cards or wallets. Returns at the door are refunded in 2 hours.'
+                            : 'UPI, cards or wallets.',
+                    enabled: q?['online_pay_down'] != true,
                     onTap: () => _set(() => _payment = 'online'),
                   ),
                 ]),

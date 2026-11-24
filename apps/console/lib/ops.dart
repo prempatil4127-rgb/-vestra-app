@@ -26,6 +26,7 @@ import 'brand_account.dart';
 import 'catalog.dart';
 import 'city.dart';
 import 'search.dart';
+import 'sponsored.dart';
 import 'ui.dart';
 
 List<ConsolePage> opsPages({required bool admin}) => [
@@ -72,6 +73,7 @@ List<ConsolePage> opsPages({required bool admin}) => [
   // Offers and money
   ConsolePage('Offers & coupons', Icons.local_offer_outlined, (_) => const OffersPage(), group: 'Sales & money'),
   ConsolePage('Sale drops', Icons.bolt_rounded, (_) => const DropsPage(), group: 'Sales & money'),
+  ConsolePage('Sponsored', Icons.campaign_outlined, (_) => const SponsoredPage(), group: 'Sales & money'),
   ConsolePage('Payouts', Icons.account_balance_outlined, (_) => const _Payouts(), group: 'Sales & money'),
   ConsolePage('Influencers', Icons.auto_awesome_outlined, (_) => const CreatorsPage(), group: 'Sales & money'),
   // Running the console
@@ -139,6 +141,8 @@ class _Dashboard extends StatelessWidget {
               ),
             ],
           ),
+          const SizedBox(height: 16),
+          const PaySwitchCard(),
           const SizedBox(height: 24),
           const SectionLabel('Needs action'),
           const SizedBox(height: 8),
@@ -1838,6 +1842,16 @@ const _settingHelp = {
   'batch_max_orders': 'Most orders a rider takes in one trip when nobody else is free (1 turns trips of several orders off)',
   'batch_max_drop_km': 'How close (km) a new drop must be to each drop already on a rider\'s trip to join it',
   'batch_kmph': 'Riding speed (km/h) used to check every order on a shared trip still arrives on time',
+  'arrive_drop_m': 'How close (metres) a rider must be to the drop, on two pings in a row, to be marked at the door by themselves (0 = off)',
+  'rider_min_battery': 'Riders under this battery % get no new orders (0 = off)',
+  'pick_item_s': 'Seconds a piece takes to pick, for the packing estimate until a store has its own pace',
+  'low_stock_alert_at': 'Tell store managers when a piece that sells is down to this many or fewer',
+  'pay_breaker_min_shoppers': 'How many different shoppers must hit payment failures before online pay is switched off (1 to 100)',
+  'pay_breaker_s': 'Seconds online payment stays off after a spike of failed payments',
+  'order_rate_per_min': 'Most orders a shopper can place in a minute',
+  'order_rate_per_hour': 'Most orders a shopper can place in an hour',
+  'quote_rate_per_min': 'Most bag price checks a shopper can make in a minute',
+  'drop_rate_per_min': 'Most sale-drop queue checks a shopper can make in a minute',
   'bag_hold_min': "Minutes a shopper's bag pieces are held for them (0 = off)",
   'substitute_wait_s': 'Seconds a shopper has to say yes or no to a substitute before the item is taken off the order',
   'rider_silent_s': "Seconds a rider's app can go quiet before an order they haven't picked up yet goes to another rider (120 to 900)",

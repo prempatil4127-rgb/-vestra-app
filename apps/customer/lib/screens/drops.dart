@@ -103,9 +103,32 @@ class _DropCard extends StatelessWidget {
 
 /// One drop: join the line, see your place, and when it's your turn, add drop pieces to the bag and check out before
 /// your time runs out.
-class DropScreen extends StatelessWidget {
+class DropScreen extends StatefulWidget {
   const DropScreen({super.key, required this.drop});
   final Json drop;
+
+  @override
+  State<DropScreen> createState() => _DropScreenState();
+}
+
+class _DropScreenState extends State<DropScreen> {
+  Json? _last;
+  DateTime _quietUntil = DateTime(0);
+
+  Json get drop => widget.drop;
+
+  // Too many checks in a minute (TOO_MANY_TRIES): the last answer stays on screen and the next two polls are skipped.
+  Future<Json> _status() async {
+    final last = _last;
+    if (last != null && DateTime.now().isBefore(_quietUntil)) return last;
+    try {
+      return _last = asJson(await api('drop_status', {'p_drop': drop['id']}));
+    } on ApiException catch (e) {
+      if (e.code != 'TOO_MANY_TRIES' || last == null) rethrow;
+      _quietUntil = DateTime.now().add(const Duration(seconds: 7));
+      return last;
+    }
+  }
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -113,7 +136,7 @@ class DropScreen extends StatelessWidget {
         body: Live<Json>(
           every: const Duration(seconds: 3),
           topics: const {'drop'},
-          load: () async => asJson(await api('drop_status', {'p_drop': drop['id']})),
+          load: _status,
           builder: (context, s, reload) => ListenableBuilder(
             listenable: app,
             builder: (context, _) => ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 24), children: [
