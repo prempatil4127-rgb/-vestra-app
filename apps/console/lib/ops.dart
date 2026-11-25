@@ -1843,6 +1843,8 @@ const _settingHelp = {
   'batch_max_drop_km': 'How close (km) a new drop must be to each drop already on a rider\'s trip to join it',
   'batch_kmph': 'Riding speed (km/h) used to check every order on a shared trip still arrives on time',
   'arrive_drop_m': 'How close (metres) a rider must be to the drop, on two pings in a row, to be marked at the door by themselves (0 = off)',
+  'rider_offline_battery': 'Battery % at which a rider is taken offline, after any trip in hand (0 = off)',
+  'rider_online_battery': 'Battery % a rider needs to go online again (never below the offline %)',
   'rider_min_battery': 'Riders under this battery % get no new orders (0 = off)',
   'pick_item_s': 'Seconds a piece takes to pick, for the packing estimate until a store has its own pace',
   'low_stock_alert_at': 'Tell store managers when a piece that sells is down to this many or fewer',

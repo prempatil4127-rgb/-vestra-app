@@ -178,7 +178,8 @@ class _RiderHomeState extends State<RiderHome> {
 
   Future<void> _setOnline(bool on) async {
     final p = await riderPosition();
-    await api('rider_set_online', {'p_online': on, 'p_lat': p?.$1, 'p_lng': p?.$2});
+    // The battery goes with it: too low and the server says why (BATTERY_LOW), which the switch shows.
+    await api('rider_set_online', {'p_online': on, 'p_lat': p?.$1, 'p_lng': p?.$2, if (on) 'p_battery': await _batteryLevel()});
   }
 
   @override
@@ -223,6 +224,10 @@ class _RiderHomeState extends State<RiderHome> {
                 for (final job in active)
                   if (isLate(job)) LateBanner(job: job),
                 if (_offline) ...[const NoSignal(), const SizedBox(height: 12)],
+                if (jobs['battery_locked'] == true) ...[
+                  _BatteryLock(charge: jobs['online_battery'] as num? ?? 20, midTrip: active.isNotEmpty),
+                  const SizedBox(height: 12),
+                ],
                 if (jobs['offer'] != null && !_offline)
                   _OfferCard(
                     key: ValueKey(asJson(jobs['offer'])['order_id']),
@@ -474,6 +479,37 @@ class _OfferCardState extends State<_OfferCard> {
             ),
           ),
         ]),
+      ]),
+    );
+  }
+}
+
+/// The phone's battery ran low: the rider is offline (or will be after this trip) until it's charged.
+class _BatteryLock extends StatelessWidget {
+  const _BatteryLock({required this.charge, required this.midTrip});
+  final num charge;
+  final bool midTrip;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(color: c.warn.withValues(alpha: 0.16), borderRadius: BorderRadius.circular(16)),
+      child: Row(children: [
+        Icon(Icons.battery_alert_rounded, color: c.warn, size: 30),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('Battery low: charge to $charge% to go online', style: context.text.titleSmall),
+            Text(
+              midTrip
+                  ? "Finish this trip, then you'll go offline until you charge to $charge%."
+                  : 'No new orders until then. Plug in your phone.',
+              style: context.text.bodySmall,
+            ),
+          ]),
+        ),
       ]),
     );
   }

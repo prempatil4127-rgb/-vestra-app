@@ -298,7 +298,7 @@ class UpdatesScreen extends StatelessWidget {
     'delivery_offer' => Icons.two_wheeler_rounded,
     'delivery_reassigned' => Icons.signal_cellular_connected_no_internet_4_bar_rounded,
     'store_busy' => Icons.local_fire_department_rounded,
-    'low_battery' => Icons.battery_alert_rounded,
+    'low_battery' || 'battery_offline' => Icons.battery_alert_rounded,
     _ => Icons.notifications_none_rounded,
   };
 
