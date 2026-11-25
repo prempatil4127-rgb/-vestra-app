@@ -21,6 +21,7 @@ dependencies:
   flutter_local_notifications: ^22.3.2
   vestra_scan:
     path: ../../packages/vestra_scan
+  battery_plus: ^7.1.2
 
 dev_dependencies:
   flutter_lints: ^6.0.0

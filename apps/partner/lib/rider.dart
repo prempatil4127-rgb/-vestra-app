@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:battery_plus/battery_plus.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
@@ -160,9 +161,18 @@ class _RiderHomeState extends State<RiderHome> {
     final p = await riderPosition(active);
     if (p == null) return;
     try {
-      await api('rider_ping', {'p_lat': p.$1, 'p_lng': p.$2});
+      await api('rider_ping', {'p_lat': p.$1, 'p_lng': p.$2, 'p_battery': await _batteryLevel()});
     } catch (_) {
       // The next ping will try again.
+    }
+  }
+
+  /// Phone battery 0-100, or null when the phone won't say (the server then treats it as unknown).
+  static Future<int?> _batteryLevel() async {
+    try {
+      return await Battery().batteryLevel;
+    } catch (_) {
+      return null;
     }
   }
 
