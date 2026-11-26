@@ -41,8 +41,9 @@ test('with one store covering the address, the quote is exactly the old one', as
   const home = await asha('save_address', { p: { lat: 18.5620, lng: 73.7900, flat: '1' } })
   const pad = await asha('save_address', { p: { lat: 18.5802, lng: 73.6932, society: 'Megapolis Sparklet', flat: 'C-1' } })
   for (const [address, mode] of [[home, 'rider'], [pad, 'rider'], [pad, 'drone']]) {
-    // Migration 170's payment switch keys (online_pay_down, online_pay_msg) are new for every quote: left out here.
-    const [r] = await sql(`select (_quote($1, $2, $3, $4, null) - 'online_pay_down' - 'online_pay_msg')::text as now,
+    // Keys new for every quote are left out here: the payment switch's (migration 170) and the geofence's (175).
+    const [r] = await sql(`select (_quote($1, $2, $3, $4, null) - array['online_pay_down', 'online_pay_msg', 'area_reason',
+                                    'area_msg', 'ring_min', 'area_fee', 'rain_fee', 'cod_allowed', 'drone_reason'])::text as now,
                                   _quote_v154($1, $2, $3, $4, null)::text as before`,
                           [ashaId, address.id, JSON.stringify(bag), mode])
     assert.equal(r.now, r.before, `${mode} quote changed`)

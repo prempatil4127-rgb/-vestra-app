@@ -512,6 +512,25 @@ class RoadPlanner extends ChangeNotifier {
   }
 }
 
+/// Ride-time areas around [at] (Mapbox Isochrone): for each of [minutes], the GeoJSON polygon a [profile] ('cycling'
+/// or 'driving') reaches in that time, smallest first. Ops ask for these by pressing a button, never on their own.
+Future<List<(int, Json)>> isochrones(LatLng at, List<int> minutes, {String profile = 'driving'}) async {
+  final token = mapboxStyle()?.$2;
+  if (token == null) throw ApiException('NO_MAPBOX', 'Ride-time rings need the Mapbox map, which isn\'t set up here.');
+  final url = 'https://api.mapbox.com/isochrone/v1/mapbox/$profile/${at.longitude},${at.latitude}'
+      '?contours_minutes=${minutes.join(',')}&polygons=true&access_token=$token';
+  final http.Response res;
+  try {
+    res = await http.get(Uri.parse(url)).timeout(const Duration(seconds: 15));
+  } catch (_) {
+    throw ApiException('NETWORK', 'Can\'t reach the map service. Check your internet and try again.');
+  }
+  if (res.statusCode != 200) throw ApiException('ISOCHRONE', 'The map service couldn\'t work out the rings (${res.statusCode}).');
+  final features = asList((jsonDecode(res.body) as Map<String, dynamic>)['features']);
+  return [for (final f in features) ((asJson(f['properties'])['contour'] as num).toInt(), asJson(f['geometry']))]
+    ..sort((a, b) => a.$1.compareTo(b.$1));
+}
+
 /// Who the map comes from, as a small (i) button in the map's bottom-left corner, like Mapbox's own phone maps.
 /// Tapping it shows the credit (Mapbox's and OpenStreetMap's terms require it), and tapping that opens the credits
 /// page, where people can also report a mistake in the map.

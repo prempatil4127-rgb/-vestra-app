@@ -75,9 +75,12 @@ class _BagScreenState extends State<BagScreen> {
         _quote = q;
         _error = null;
         // Online payment is switched off for now: pay at the door instead, when this order allows it.
-        if (q['online_pay_down'] == true && _payment == 'online' && !_drone && (q['total'] as num) <= (q['pay_at_door_max'] as num)) {
+        if (q['online_pay_down'] == true && _payment == 'online' && !_drone && q['cod_allowed'] != false &&
+            (q['total'] as num) <= (q['pay_at_door_max'] as num)) {
           _payment = 'pay_at_door';
         }
+        // Some addresses take online payment only.
+        if (q['cod_allowed'] == false && _payment == 'pay_at_door' && q['online_pay_down'] != true) _payment = 'online';
       });
       app.repriceBag(asList(q['lines']));
     } catch (e) {
@@ -182,7 +185,16 @@ class _BagScreenState extends State<BagScreen> {
                             '${surge > 0 ? ' + ${rupees(surge)} high demand fee' : ''}',
                     onTap: () => _set(() => _mode = 'rider'),
                   ),
-                  if (app.address!['drone_available'] == true)
+                  if ((q ?? app.address!)['drone_reason'] == 'no_fly')
+                    const _Option(
+                      selected: false,
+                      icon: Icons.flight_rounded,
+                      title: 'Drone',
+                      subtitle: "Drones can't fly here",
+                      enabled: false,
+                      onTap: _noop,
+                    )
+                  else if (app.address!['drone_available'] == true)
                     _Option(
                       selected: _drone,
                       icon: Icons.flight_rounded,
@@ -275,10 +287,12 @@ class _BagScreenState extends State<BagScreen> {
                       selected: _payment == 'pay_at_door',
                       icon: Icons.qr_code_2_rounded,
                       title: 'Pay at the door',
-                      subtitle: _tryOn
-                          ? 'Pay the ${rupees(tryFee())} try-at-door fee online now, the rest by UPI or cash after you try on.'
-                          : 'UPI or cash when your order arrives.',
-                      enabled: q == null || (q['total'] as num) <= (q['pay_at_door_max'] as num),
+                      subtitle: q?['cod_allowed'] == false
+                          ? 'Pay online for this address'
+                          : _tryOn
+                              ? 'Pay the ${rupees(tryFee())} try-at-door fee online now, the rest by UPI or cash after you try on.'
+                              : 'UPI or cash when your order arrives.',
+                      enabled: q == null || (q['cod_allowed'] != false && (q['total'] as num) <= (q['pay_at_door_max'] as num)),
                       onTap: () => _set(() => _payment = 'pay_at_door'),
                     ),
                   _Option(
@@ -483,6 +497,8 @@ class _Note extends StatelessWidget {
       );
 }
 
+void _noop() {}
+
 class _Stepper extends StatelessWidget {
   const _Stepper({required this.qty, required this.max, required this.onChanged});
   final int qty;
@@ -603,8 +619,9 @@ class _Bill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final q = quote;
-    final surge = (q['surge_fee'] as num?) ?? 0; // already inside delivery_fee
-    final delivery = (q['delivery_fee'] as num) - surge;
+    // The high demand, rain and distance fees are already inside delivery_fee: shown on their own lines instead.
+    final surge = (q['surge_fee'] as num?) ?? 0, rain = (q['rain_fee'] as num?) ?? 0, area = (q['area_fee'] as num?) ?? 0;
+    final delivery = (q['delivery_fee'] as num) - surge - rain - area;
     Widget row(String label, String value, {bool strong = false, Color? color}) => Padding(
           padding: const EdgeInsets.symmetric(vertical: 3),
           child: Row(children: [
@@ -626,6 +643,8 @@ class _Bill extends StatelessWidget {
             child: Text('Riders are busy near you right now.', style: context.text.bodySmall),
           ),
         ],
+        if (rain > 0) row('Rain fee', rupees(rain)),
+        if (area > 0) row('Distance fee', rupees(area)),
         if (tryFee > 0) row('Try at the door', rupees(tryFee)),
         if (gift > 0) row('Gift wrap', rupees(gift)),
         if ((q['discount'] as num) > 0) row('Coupon', '−${rupees(q['discount'] as num)}', color: context.colors.ok),

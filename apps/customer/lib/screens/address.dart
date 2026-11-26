@@ -227,8 +227,9 @@ class _AddressPickerState extends State<AddressPicker> {
             TextField(controller: _landmark, decoration: const InputDecoration(labelText: 'Landmark (helps the rider)')),
             const SizedBox(height: 20),
             BusyButton(
-              onPressed: s?['serviceable'] == true || !widget.first ? _save : null,
-              child: Text(s?['serviceable'] == true || !widget.first ? 'Save address' : 'Move the pin to a delivery area'),
+              // A spot closed only for now (rain, night, a busy edge, an event) can still be saved.
+              onPressed: s?['serviceable'] == true || closedForNow(s) || !widget.first ? _save : null,
+              child: Text(s?['serviceable'] == true || closedForNow(s) || !widget.first ? 'Save address' : 'Move the pin to a delivery area'),
             ),
           ]),
         ),
@@ -236,6 +237,10 @@ class _AddressPickerState extends State<AddressPicker> {
     );
   }
 }
+
+/// Not served right now for a reason that passes (rain, night, a busy edge or an event closure), unlike a spot outside
+/// every zone or a no-delivery area.
+bool closedForNow(Json? s) => s?['serviceable'] != true && const {'rain', 'night', 'busy_edge', 'closed_area'}.contains(s?['area_reason']);
 
 class _ServiceBanner extends StatelessWidget {
   const _ServiceBanner({required this.service, required this.checking});
@@ -248,17 +253,25 @@ class _ServiceBanner extends StatelessWidget {
     final s = service;
     final (icon, color, title, body) = switch (s) {
       null => (Icons.search_rounded, c.muted, 'Checking this spot…', ''),
+      _ when closedForNow(s) => (
+          Icons.schedule_rounded,
+          c.warn,
+          'Closed here for now',
+          s['area_msg'] as String? ?? 'We deliver here, just not right now. You can still save this address.',
+        ),
       _ when s['serviceable'] != true => (
           Icons.location_off_rounded,
           c.warn,
           'We don\'t deliver here yet',
-          'Vestra is in Baner, Balewadi, Hinjewadi and Wakad for now. More of Pune soon.',
+          s['area_msg'] as String? ?? 'Vestra is in Baner, Balewadi, Hinjewadi and Wakad for now. More of Pune soon.',
         ),
       _ => (
           Icons.bolt_rounded,
           c.ok,
           '${s['store_name']} delivers here in ${busyEta(s) ?? '${s['eta_min']} min'}',
-          s['drone_available'] == true
+          s['drone_reason'] == 'no_fly'
+              ? "Drones can't fly here. A rider brings it."
+              : s['drone_available'] == true
               ? 'Drone delivery available at ${s['pad_society']} (${s['drone_eta_min']} min).'
               : 'Free delivery on orders above ${rupees(s['free_delivery_above'])}.',
         ),
@@ -455,7 +468,7 @@ Future<void> showAddressSheet(BuildContext context) => showModalBottomSheet(
                   title: Text(a['label'] as String),
                   subtitle: Text(addressLine(a), maxLines: 2, overflow: TextOverflow.ellipsis),
                   trailing: a['serviceable'] != true
-                      ? StatusPill('Not served', color: context.colors.warn)
+                      ? StatusPill(closedForNow(a) ? 'Closed for now' : 'Not served', color: context.colors.warn)
                       : a['no_riders'] == true && a['store_open'] == false
                           ? StatusPill('Closed', color: context.colors.warn)
                           : StatusPill(busyEta(a) ?? '${a['eta_min']} min', color: context.colors.ok),

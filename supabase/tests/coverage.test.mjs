@@ -39,7 +39,7 @@ test('the heatmap counts customers per cell, including where we don\'t deliver y
 
 test('a circle zone lists the cells inside it', async () => {
   const zone = (await admin('ops_zones')).find((z) => z.store === 'PNQ-BAN-01' && z.rider_eta_min === 12)
-  const cells = await admin('ops_zone_cells', { p_zone: zone.id })
+  const cells = (await admin('ops_zone_cells', { p_zone: zone.id })).cells
   // A 3 km circle is about 28 km², and a precision 7 cell about 0.022 km².
   assert.ok(cells.length > 1100 && cells.length < 1400, `${cells.length} cells`)
   assert.ok(cells.includes(await ghAt(18.5590, 73.7868)))
@@ -54,13 +54,13 @@ test('painted cells save as one zone, and customers there become served', async 
   assert.ok(saved.area_km2 > 0.15 && saved.area_km2 < 0.25, `${saved.area_km2} km²`)
   const s = await customer('serviceability', { p_lat: 18.5679, p_lng: 73.9143 })
   assert.equal(s.serviceable, true)
-  assert.deepEqual((await admin('ops_zone_cells', { p_zone: saved.id })).sort(), [...cells].sort())
+  assert.deepEqual((await admin('ops_zone_cells', { p_zone: saved.id })).cells.sort(), [...cells].sort())
 
   // Repainting replaces the area; switching the zone off keeps the cells; drawing it any other way drops them.
   const smaller = await admin('ops_save_zone_cells', { p: { id: saved.id, cells: cells.slice(0, 3) } })
   assert.equal(smaller.cells, 3)
   await admin('ops_save_zone', { p: { ...smaller, is_active: false } })
-  assert.equal((await admin('ops_zone_cells', { p_zone: saved.id })).length, 3)
+  assert.equal((await admin('ops_zone_cells', { p_zone: saved.id })).cells.length, 3)
   await sql(`update zones set area = st_buffer(area, 50) where id = $1`, [saved.id])
   assert.equal((await sql('select geohashes from zones where id = $1', [saved.id]))[0].geohashes, null)
 })

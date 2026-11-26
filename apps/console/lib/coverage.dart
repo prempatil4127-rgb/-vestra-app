@@ -3,98 +3,116 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
+import 'package:h3_flutter/h3_flutter.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:vestra_core/vestra_core.dart';
 
-import 'geohash.dart';
-import 'hex.dart';
+import 'h3_area.dart';
 import 'ui.dart';
 
-/// Coverage planner: a demand heatmap on map squares (geohash cells about 150 m wide), where ops paint the exact
-/// streets each dark store delivers to and save them as a delivery zone.
+/// Coverage planner: a demand heatmap on H3 hexagons (about 0.7 km² each, or 0.1 km² zoomed in), where ops paint the
+/// hexagons each dark store delivers to and save them as a delivery zone. Ride-time rings around a store come from
+/// Mapbox Isochrone, only when asked for.
 class CoveragePage extends StatelessWidget {
   const CoveragePage({super.key});
 
   @override
-  Widget build(BuildContext context) => Live<(List<Json>, List<Json>, Json)>(
+  Widget build(BuildContext context) => Live<(List<Json>, List<Json>, List<Json>, H3, Json)>(
     load: () async => (
       asList(await api('list_stores')),
       asList(await api('ops_zones')),
-      asJson(await api('ops_coverage_heat', {'p_precision': 7, 'p_days': 30})),
+      asList(await api('ops_heat_points', {'p_days': 30})),
+      await h3Ready,
+      // Settings, for the night zone line; the planner works without them.
+      {for (final r in asList(await api('ops_config').catchError((_) => const []))) r['key'] as String: r['value']},
     ),
-    builder: (context, data, reload) => _Planner(stores: data.$1, zones: data.$2, heat: data.$3, reload: reload),
+    builder: (context, data, reload) =>
+        _Planner(stores: data.$1, zones: data.$2, points: data.$3, h3: data.$4, config: data.$5, reload: reload),
   );
+}
+
+/// "23:00" as "11 PM", "06:30" as "6:30 AM".
+String _clock12(String hhmm) {
+  final parts = hhmm.split(':');
+  final h = int.tryParse(parts.first) ?? 0, m = parts.length > 1 ? parts[1] : '00';
+  return '${h % 12 == 0 ? 12 : h % 12}${m == '00' ? '' : ':$m'} ${h < 12 ? 'AM' : 'PM'}';
 }
 
 enum _Metric { customers, unserved, orders }
 
-enum _Tool { move, paint, erase, lines, hexagons }
+enum _Tool { move, paint, erase, lines }
 
-const _metricLabels = {
-  _Metric.customers: 'Customers',
-  _Metric.unserved: 'Not served yet',
-  _Metric.orders: 'Orders (30 days)',
-};
+const _metricLabels = {_Metric.customers: 'Customers', _Metric.unserved: 'Not served yet', _Metric.orders: 'Orders (30 days)'};
 
-/// Brush widths in squares, with what that is on the ground.
-const _brushes = {1: '150 m', 5: '750 m', 11: '1.6 km'};
+/// Hexagon sizes: H3 resolution and what one is on the ground.
+const _resolutions = {8: '0.7 km²', 9: '0.1 km²'};
 
-/// Hexagon brush sizes, centre to corner in km, with their width on the ground.
-final _hexBrushes = <double, String>{0.12: '240 m', 0.45: '900 m', 1.6: '3.2 km'};
+/// Brush sizes: rings of hexagons around the one under the pointer.
+const _brushes = {0: '1 hexagon', 1: '7', 2: '19'};
 
 /// Minutes to pack a bag before the rider leaves, and the rider's average speed in town.
 const _packMin = 4.5;
 const _riderKmh = 20.0;
 
 /// How far around each customer counts as their area.
-const _customerAreaM = 500.0;
+const _customerAreaKm = 0.5;
+
+/// Ride-time ring minutes asked from Mapbox, and their colours on the map.
+const _ringMinutes = [8, 10, 12];
+const _ringColours = [Color(0xFF2EC4B6), Color(0xFFFFB703), Color(0xFFE63946)];
 
 class _Planner extends StatefulWidget {
-  const _Planner({required this.stores, required this.zones, required this.heat, required this.reload});
+  const _Planner(
+      {required this.stores, required this.zones, required this.points, required this.h3, required this.config, required this.reload});
   final List<Json> stores;
   final List<Json> zones;
-  final Json heat;
+  final List<Json> points;
+  final H3 h3;
+  final Json config;
   final Future<void> Function() reload;
 
   @override
   State<_Planner> createState() => _PlannerState();
 }
 
+/// One ride-time ring being edited: its minutes, area, and the extra fee (₹) and minutes typed for it.
+typedef _Ring = ({int minutes, Json area, TextEditingController fee, TextEditingController eta});
+
 class _PlannerState extends State<_Planner> {
   final _map = MapController();
   final _tiles = const MapTiles(app: 'in.vestra.console', ops: true);
   final _radius = TextEditingController(text: '3');
 
+  H3 get h3 => widget.h3;
   String? _storeId;
   Json? _zone; // the saved zone being edited, or null for a new one
   _Metric _metric = _Metric.unserved;
   _Tool _tool = _Tool.move;
-  int _brush = 5;
-  double _hexSize = 0.45;
-  bool _adding = true; // lines and hexagons add squares, or cut them out
+  int _res = 8;
+  int _brush = 0;
+  bool _adding = true; // lines add hexagons, or cut them out
   List<LatLng> _points = []; // corners of the shape being drawn with straight lines
   LatLng? _hover;
-  int _heatPrecision = 6;
-  bool _hexagons = true;
-  Set<Cell> _cells = {};
+  Set<String> _cells = {};
   bool _dirty = false;
-
-  // Demand per precision 7 square.
-  late Map<String, Json> _heat7;
-  late Map<Cell, Json> _heatByCell;
-
-  // Everywhere within 500 m of a customer, and its outline.
-  late Set<Cell> _customerArea;
-  late List<List<LatLng>> _customerOutline;
   bool _showCustomerArea = true;
   bool _showRiderReach = true;
   int _reachMin = 15;
+  String _profile = 'cycling';
+  List<_Ring> _rings = [];
+  bool _ringsDirty = false;
+
+  // Heat per hexagon at [_res]: customers, not served yet, orders.
+  late Map<String, (num, num, num)> _heat;
+  late Set<String> _customerArea;
+  late List<List<List<LatLng>>> _customerOutline;
 
   @override
   void initState() {
     super.initState();
     _storeId = widget.stores.isEmpty ? null : widget.stores.first['id'] as String;
     _indexHeat();
+    _loadRings();
   }
 
   @override
@@ -106,46 +124,43 @@ class _PlannerState extends State<_Planner> {
   @override
   void dispose() {
     _radius.dispose();
+    _disposeRings(_rings);
     super.dispose();
   }
 
   void _indexHeat() {
-    _heat7 = {for (final c in asList(widget.heat['cells'])) c['gh'] as String: c};
-    _heatByCell = {for (final e in _heat7.entries) ghCell(e.key): e.value};
-    // Grow every square with a customer by 500 m in every direction.
-    final wM = cellW * 111320 * math.cos(18.52 * math.pi / 180), hM = cellH * 110570;
-    final di = (_customerAreaM / wM).ceil(), dj = (_customerAreaM / hM).ceil();
-    final disk = [
-      for (var x = -di; x <= di; x++)
-        for (var y = -dj; y <= dj; y++)
-          if (math.pow(x * wM, 2) + math.pow(y * hM, 2) <= _customerAreaM * _customerAreaM) (x, y),
-    ];
+    final heat = <String, (num, num, num)>{};
+    for (final p in widget.points) {
+      final cell = cellAt(h3, LatLng((p['lat'] as num).toDouble(), (p['lng'] as num).toDouble()), _res);
+      final w = (p['w'] as num?) ?? 1;
+      final (a, u, o) = heat[cell] ?? (0, 0, 0);
+      heat[cell] = switch (p['kind']) {
+        'address' => (a + w, u, o),
+        'outside' => (a, u + w, o),
+        'order' => (a, u, o + w),
+        _ => (a, u, o),
+      };
+    }
+    _heat = heat;
+    // Grow every hexagon with a customer by 500 m: rings of neighbours, as many as span 500 m.
+    final step = h3.getHexagonEdgeLengthAvg(_res, H3MetricUnits.km) * math.sqrt(3);
+    final k = (_customerAreaKm / step).ceil();
     _customerArea = {
-      for (final e in _heatByCell.entries)
-        if ((e.value['customers'] as num) > 0)
-          for (final (x, y) in disk) (e.key.$1 + x, e.key.$2 + y),
+      for (final e in heat.entries)
+        if (e.value.$1 > 0)
+          for (final c in h3.gridDisk(cellOf(e.key), k)) cellId(c),
     };
-    _customerOutline = cellOutline(_customerArea);
+    _customerOutline = _customerArea.isEmpty ? const [] : cellPieces(h3, _customerArea);
   }
+
+  num _value((num, num, num) h) => switch (_metric) {
+    _Metric.customers => h.$1,
+    _Metric.unserved => h.$2,
+    _Metric.orders => h.$3,
+  };
 
   /// How far a rider gets in [_reachMin] minutes, after the bag is packed.
   double get _reachKm => math.max(0, (_reachMin - _packMin) / 60 * _riderKmh);
-
-  /// Adds every customer area square that a rider reaches in time from the store.
-  void _fillCustomerReach() {
-    final at = _storeAt;
-    if (at == null) return;
-    final reach = _reachKm;
-    final cells = [for (final c in _customerArea) if (km(cellCentre(c), at) <= reach) c];
-    if (cells.isEmpty) {
-      showNote(context, 'No customers within $_reachMin minutes of this store.');
-      return;
-    }
-    setState(() {
-      _cells = {..._cells, ...cells};
-      _dirty = true;
-    });
-  }
 
   Json? get _store => widget.stores.where((s) => s['id'] == _storeId).firstOrNull;
   LatLng? get _storeAt {
@@ -155,69 +170,33 @@ class _PlannerState extends State<_Planner> {
 
   List<Json> get _storeZones => widget.zones.where((z) => z['store_id'] == _storeId).toList();
 
-  num _value(Json c) => switch (_metric) {
-    _Metric.customers => c['customers'] as num,
-    _Metric.unserved => c['unserved'] as num,
-    _Metric.orders => c['orders'] as num,
-  };
-
   // Painting ------------------------------------------------------------------
 
-  void _brushAt(Offset screen) {
-    final centre = cellAt(_map.camera.screenOffsetToLatLng(screen));
-    final r = _brush ~/ 2;
-    final next = {..._cells};
-    for (var di = -r; di <= r; di++) {
-      for (var dj = -r; dj <= r; dj++) {
-        if (di * di + dj * dj > r * (r + 1)) continue;
-        final cell = (centre.$1 + di, centre.$2 + dj);
-        _tool == _Tool.paint ? next.add(cell) : next.remove(cell);
-      }
-    }
-    if (next.length != _cells.length) {
-      setState(() {
-        _cells = next;
-        _dirty = true;
-      });
-    }
+  void _change(Set<String> next) {
+    if (next.length == _cells.length && next.containsAll(_cells)) return;
+    setState(() {
+      _cells = next;
+      _dirty = true;
+    });
   }
 
-  void _setCells(Iterable<Cell> cells) {
-    final next = {..._cells};
-    _adding ? next.addAll(cells) : next.removeAll(cells);
-    if (next.length != _cells.length) {
-      setState(() {
-        _cells = next;
-        _dirty = true;
-      });
-    }
+  void _brushAt(Offset screen) {
+    final centre = h3.geoToCell(toGeo(_map.camera.screenOffsetToLatLng(screen)), _res);
+    final under = [for (final c in h3.gridDisk(centre, _brush)) cellId(c)];
+    // The cascade needs its brackets: unbracketed it would apply to the whole condition and erase while painting.
+    _change(_tool == _Tool.paint ? {..._cells, ...under} : ({..._cells}..removeAll(under)));
   }
+
+  void _setCells(Iterable<String> cells) => _change(_adding ? {..._cells, ...cells} : ({..._cells}..removeAll(cells)));
 
   void _pointerDown(Offset screen) => switch (_tool) {
     _Tool.paint || _Tool.erase => _brushAt(screen),
-    _Tool.hexagons => _hexAt(screen),
     _Tool.lines => _addPoint(screen),
     _Tool.move => null,
   };
 
-  void _pointerDrag(Offset screen) => switch (_tool) {
-    _Tool.paint || _Tool.erase => _brushAt(screen),
-    _Tool.hexagons => _hexAt(screen),
-    _ => null,
-  };
-
-  /// Fills the whole hexagon under the pointer: every square whose centre is inside it.
-  void _hexAt(Offset screen) {
-    final grid = HexGrid(_hexSize);
-    final h = grid.hexAt(_map.camera.screenOffsetToLatLng(screen));
-    final c = cellAt(grid.centre(h));
-    final di = (_hexSize / (cellW * 111.32 * math.cos(18.52 * math.pi / 180))).ceil() + 1;
-    final dj = (_hexSize / (cellH * 110.57)).ceil() + 1;
-    _setCells([
-      for (var i = c.$1 - di; i <= c.$1 + di; i++)
-        for (var j = c.$2 - dj; j <= c.$2 + dj; j++)
-          if (grid.hexAt(cellCentre((i, j))) == h) (i, j),
-    ]);
+  void _pointerDrag(Offset screen) {
+    if (_tool == _Tool.paint || _tool == _Tool.erase) _brushAt(screen);
   }
 
   /// Adds a corner to the straight-line shape. Clicking the first corner again closes it.
@@ -232,45 +211,8 @@ class _PlannerState extends State<_Planner> {
   void _finishShape() {
     final shape = _points;
     if (shape.length < 3) return;
-    final lats = shape.map((p) => p.latitude), lngs = shape.map((p) => p.longitude);
-    final lo = cellAt(LatLng(lats.reduce(math.min), lngs.reduce(math.min)));
-    final hi = cellAt(LatLng(lats.reduce(math.max), lngs.reduce(math.max)));
     setState(() => _points = []);
-    _setCells([
-      for (var i = lo.$1; i <= hi.$1; i++)
-        for (var j = lo.$2; j <= hi.$2; j++)
-          if (_inside(cellCentre((i, j)), shape)) (i, j),
-    ]);
-  }
-
-  static bool _inside(LatLng p, List<LatLng> shape) {
-    var inside = false;
-    for (var a = 0, b = shape.length - 1; a < shape.length; b = a++) {
-      final pa = shape[a], pb = shape[b];
-      if ((pa.latitude > p.latitude) != (pb.latitude > p.latitude) &&
-          p.longitude <
-              (pb.longitude - pa.longitude) * (p.latitude - pa.latitude) / (pb.latitude - pa.latitude) + pa.longitude) {
-        inside = !inside;
-      }
-    }
-    return inside;
-  }
-
-  /// Outlines of the hexagons in view, as a guide for the hexagon tool. Empty when there would be too many to see.
-  List<Polygon> _hexGuide(Color colour) {
-    final grid = HexGrid(_hexSize);
-    final b = _map.camera.visibleBounds;
-    final top = grid.hexAt(b.northWest).$2, bottom = grid.hexAt(b.southWest).$2;
-    final out = <Polygon>[];
-    for (var r = math.min(top, bottom) - 1; r <= math.max(top, bottom) + 1; r++) {
-      final lat = grid.centre((0, r)).latitude;
-      final q0 = grid.hexAt(LatLng(lat, b.west)).$1 - 1, q1 = grid.hexAt(LatLng(lat, b.east)).$1 + 1;
-      for (var q = q0; q <= q1; q++) {
-        out.add(Polygon(points: grid.corners((q, r)), color: Colors.transparent, borderColor: colour, borderStrokeWidth: 1));
-        if (out.length > 2500) return [];
-      }
-    }
-    return out;
+    _setCells([for (final c in h3.polygonToCells(perimeter: [for (final p in shape) toGeo(p)], resolution: _res)) cellId(c)]);
   }
 
   void _fillCircle() {
@@ -280,16 +222,29 @@ class _PlannerState extends State<_Planner> {
       showNote(context, 'Enter a radius between 0.1 and 15 km.');
       return;
     }
-    final c = cellAt(at);
-    final di = (r / (cellW * 111.32 * math.cos(at.latitude * math.pi / 180))).ceil() + 1;
-    final dj = (r / (cellH * 110.57)).ceil() + 1;
+    _change({for (final c in h3.polygonToCells(perimeter: [for (final p in circle(at, r)) toGeo(p)], resolution: _res)) cellId(c)});
+  }
+
+  /// Adds every customer-area hexagon a rider reaches in time from the store.
+  void _fillCustomerReach() {
+    final at = _storeAt;
+    if (at == null) return;
+    final cells = [for (final c in _customerArea) if (km(cellMiddle(h3, c), at) <= _reachKm) c];
+    if (cells.isEmpty) {
+      showNote(context, 'No customers within $_reachMin minutes of this store.');
+      return;
+    }
+    _change({..._cells, ...cells});
+  }
+
+  /// Bigger or smaller hexagons: the painted area is kept, redrawn in the new size.
+  void _setRes(int res) {
+    if (res == _res) return;
+    final area = _cells.isEmpty ? null : geoJson(cellPieces(h3, _cells));
     setState(() {
-      _cells = {
-        for (var i = c.$1 - di; i <= c.$1 + di; i++)
-          for (var j = c.$2 - dj; j <= c.$2 + dj; j++)
-            if (km(cellCentre((i, j)), at) <= r) (i, j),
-      };
-      _dirty = true;
+      _res = res;
+      if (area != null) _cells = cellsIn(h3, area, res);
+      _indexHeat();
     });
   }
 
@@ -302,12 +257,23 @@ class _PlannerState extends State<_Planner> {
       });
       return;
     }
-    final cells = await attempt(context, () => api('ops_zone_cells', {'p_zone': zone['id']}));
-    if (cells == null || !mounted) return;
+    final saved = await attempt(context, () => api('ops_zone_cells', {'p_zone': zone['id']}));
+    if (!mounted) return;
+    final hexes = [for (final c in saved is Map ? saved['h3'] as List? ?? const [] : const []) '$c'];
     setState(() {
       _zone = zone;
-      _cells = {for (final gh in asList(cells).cast<String>()) ghCell(gh)};
-      _dirty = false;
+      if (hexes.isNotEmpty) {
+        final res = h3.getResolution(cellOf(hexes.first));
+        if (res != _res) {
+          _res = res;
+          _indexHeat();
+        }
+        _cells = hexes.toSet();
+      } else {
+        // A zone drawn before hexagons: its area, converted to hexagons.
+        _cells = cellsIn(h3, asJson(zone['area']), _res);
+      }
+      _dirty = hexes.isEmpty;
     });
   }
 
@@ -368,12 +334,13 @@ class _PlannerState extends State<_Planner> {
     if (ok != true || !mounted) return;
     final saved = await attempt(
       context,
-      () => api('ops_save_zone_cells', {
+      () => api('ops_save_zone_hex', {
         'p': {
-          'id': ?z?['id'],
+          'zone_id': ?z?['id'],
           'store_id': _storeId,
           'name': name.text,
-          'cells': [for (final c in _cells) cellGh(c)],
+          'h3': _cells.toList(),
+          'area': geoJson(cellPieces(h3, _cells)),
           'delivery_fee': paiseFrom(fee.text),
           'free_delivery_above': paiseFrom(free.text),
           'rider_eta_min': int.tryParse(eta.text),
@@ -383,37 +350,106 @@ class _PlannerState extends State<_Planner> {
       }),
     );
     if (saved == null || !mounted) return;
-    showNote(context, '${saved['name']} saved: ${saved['cells']} squares, ${saved['area_km2']} km².');
+    final s = asJson(saved);
+    showNote(context, '${s['name'] ?? 'Zone'} saved: ${_cells.length} hexagons.');
     setState(() {
-      _zone = asJson(saved);
+      _zone = s;
       _dirty = false;
     });
     await widget.reload();
   }
 
+  // Ride-time rings --------------------------------------------------------------
+
+  void _disposeRings(List<_Ring> rings) {
+    for (final r in rings) {
+      r.fee.dispose();
+      r.eta.dispose();
+    }
+  }
+
+  _Ring _ring(int minutes, Json area, num fee, num eta) => (
+    minutes: minutes,
+    area: area,
+    fee: TextEditingController(text: '${fee / 100}'),
+    eta: TextEditingController(text: '$eta'),
+  );
+
+  void _setRings(List<_Ring> rings, {required bool dirty}) {
+    final old = _rings;
+    setState(() {
+      _rings = rings;
+      _ringsDirty = dirty;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) => _disposeRings(old));
+  }
+
+  Future<void> _loadRings() async {
+    final store = _storeId;
+    if (store == null) return;
+    try {
+      final rings = asList(await api('ops_store_rings', {'p_store': store}));
+      if (!mounted || store != _storeId) return;
+      _setRings([
+        for (final r in rings)
+          _ring((r['minutes'] as num).toInt(), asJson(r['area']), (r['fee_add'] as num?) ?? 0, (r['eta_add'] as num?) ?? 0),
+      ], dirty: false);
+    } catch (_) {
+      // No rings saved (or not available yet): the button below asks Mapbox for them.
+    }
+  }
+
+  /// Asks Mapbox for the store's ride-time rings. Fees and minutes already typed for the same minutes are kept.
+  Future<void> _askRings() async {
+    final at = _storeAt;
+    if (at == null) return;
+    final got = await attempt(context, () => isochrones(at, _ringMinutes, profile: _profile));
+    if (got == null || !mounted) return;
+    final typed = {for (final r in _rings) r.minutes: r};
+    _setRings([
+      for (final (minutes, area) in got)
+        _ring(minutes, area, paiseFrom(typed[minutes]?.fee.text ?? '') ?? 0, int.tryParse(typed[minutes]?.eta.text ?? '') ?? 0),
+    ], dirty: true);
+  }
+
+  Future<void> _saveRings() async {
+    final ok = await attempt(
+      context,
+      () => api('ops_save_store_rings', {
+        'p_store': _storeId,
+        'p_rings': [
+          for (final r in _rings)
+            {'minutes': r.minutes, 'area': r.area, 'fee_add': paiseFrom(r.fee.text) ?? 0, 'eta_add': int.tryParse(r.eta.text.trim()) ?? 0},
+        ],
+      }),
+    );
+    if (ok == null || !mounted) return;
+    setState(() => _ringsDirty = false);
+    showNote(context, 'Ride-time rings saved for ${_store?['code']}.');
+  }
+
   // Numbers -------------------------------------------------------------------
 
-  ({double km2, int customers, int unserved, int orders, double farthest, double inner}) get _stats {
+  ({double km2, num customers, num unserved, num orders, double farthest, double inner}) get _stats {
     final at = _storeAt;
-    var km2 = 0.0, farthest = 0.0;
-    var customers = 0, unserved = 0, orders = 0, inner = 0;
+    var farthest = 0.0;
+    num customers = 0, unserved = 0, orders = 0;
+    var inner = 0;
     for (final c in _cells) {
-      final p = cellCentre(c);
-      km2 += cellKm2(p.latitude);
-      final h = _heatByCell[c];
+      final h = _heat[c];
       if (h != null) {
-        customers += h['customers'] as int;
-        unserved += h['unserved'] as int;
-        orders += h['orders'] as int;
+        customers += h.$1;
+        unserved += h.$2;
+        orders += h.$3;
       }
       if (at != null) {
-        final d = km(p, at);
+        final d = km(cellMiddle(h3, c), at);
         farthest = math.max(farthest, d);
         if (d <= 3) inner++;
       }
     }
     return (
-      km2: km2,
+      km2: _cells.length * h3.getHexagonAreaAvg(_res, H3MetricUnits.km),
       customers: customers,
       unserved: unserved,
       orders: orders,
@@ -427,40 +463,13 @@ class _PlannerState extends State<_Planner> {
   // Drawing -------------------------------------------------------------------
 
   List<Polygon> _heatPolygons() {
-    final byCell = <String, num>{};
-    for (final e in _heat7.entries) {
-      final v = _value(e.value);
-      if (v <= 0) continue;
-      final key = e.key.substring(0, _heatPrecision);
-      byCell[key] = (byCell[key] ?? 0) + v;
-    }
-    if (byCell.isEmpty) return [];
-    if (_hexagons) return _hexPolygons();
-    final top = byCell.values.reduce(math.max);
+    final values = {for (final e in _heat.entries) e.key: _value(e.value)}..removeWhere((_, v) => v <= 0);
+    if (values.isEmpty) return [];
+    final top = values.values.reduce(math.max);
     return [
-      for (final e in byCell.entries)
-        Polygon(points: ghSquare(e.key), color: _heatColour(math.sqrt(e.value / top)), borderStrokeWidth: 0),
-    ];
-  }
-
-  /// Hexagon sizes (centre to corner) that match each zoom level's squares.
-  static const _hexKm = {7: 0.12, 6: 0.45, 5: 1.6};
-
-  List<Polygon> _hexPolygons() {
-    // With the hexagon tool on, the heat uses the tool's hexagons so what you see is what you fill.
-    final grid = HexGrid(_tool == _Tool.hexagons ? _hexSize : _hexKm[_heatPrecision]!);
-    final byHex = <(int, int), num>{};
-    for (final e in _heatByCell.entries) {
-      final v = _value(e.value);
-      if (v <= 0) continue;
-      final h = grid.hexAt(cellCentre(e.key));
-      byHex[h] = (byHex[h] ?? 0) + v;
-    }
-    final top = byHex.values.reduce(math.max);
-    return [
-      for (final e in byHex.entries)
+      for (final e in values.entries)
         Polygon(
-          points: grid.corners(e.key),
+          points: cellCorners(h3, e.key),
           color: _heatColour(math.sqrt(e.value / top)),
           borderColor: Colors.white.withValues(alpha: 0.55),
           borderStrokeWidth: 0.8,
@@ -471,11 +480,10 @@ class _PlannerState extends State<_Planner> {
   static Color _heatColour(double t) =>
       Color.lerp(const Color(0xFFFFD166), const Color(0xFFD62246), t)!.withValues(alpha: 0.22 + 0.5 * t);
 
-  void _onMove(MapCamera camera) {
-    final p = camera.zoom >= 14.5 ? 7 : (camera.zoom >= 11.5 ? 6 : 5);
-    // The hexagon guide lines follow the view, so redraw on every move while that tool is on.
-    if (p != _heatPrecision || _tool == _Tool.hexagons) setState(() => _heatPrecision = p);
-  }
+  List<Polyline> _outline(List<List<List<LatLng>>> pieces, Color colour, double width) => [
+    for (final piece in pieces)
+      for (final ring in piece) Polyline(points: [...ring, if (ring.isNotEmpty) ring.first], color: colour, strokeWidth: width),
+  ];
 
   @override
   Widget build(BuildContext context) {
@@ -485,7 +493,8 @@ class _PlannerState extends State<_Planner> {
     }
     final at = _storeAt;
     final stats = _stats;
-    final pieces = cellPieces(_cells);
+    final painted = _cells.isEmpty ? <List<List<LatLng>>>[] : cellPieces(h3, _cells);
+    final pieces = painted.length;
     final painting = _tool != _Tool.move;
     final map = SizedBox(
       height: 640,
@@ -496,9 +505,7 @@ class _PlannerState extends State<_Planner> {
             Listener(
               onPointerDown: painting ? (e) => _pointerDown(e.localPosition) : null,
               onPointerMove: painting ? (e) => e.buttons != 0 ? _pointerDrag(e.localPosition) : null : null,
-              onPointerHover: _tool == _Tool.lines || _tool == _Tool.hexagons
-                  ? (e) => setState(() => _hover = _map.camera.screenOffsetToLatLng(e.localPosition))
-                  : null,
+              onPointerHover: painting ? (e) => setState(() => _hover = _map.camera.screenOffsetToLatLng(e.localPosition)) : null,
               child: MouseRegion(
                 cursor: painting ? SystemMouseCursors.precise : MouseCursor.defer,
                 child: FlutterMap(
@@ -506,7 +513,6 @@ class _PlannerState extends State<_Planner> {
                   options: MapOptions(
                     initialCenter: at ?? const LatLng(18.5204, 73.8567),
                     initialZoom: 12,
-                    onPositionChanged: (camera, _) => _onMove(camera),
                     interactionOptions: InteractionOptions(
                       flags: painting
                           ? InteractiveFlag.scrollWheelZoom | InteractiveFlag.pinchZoom
@@ -516,13 +522,7 @@ class _PlannerState extends State<_Planner> {
                   children: [
                     _tiles,
                     PolygonLayer(polygons: _heatPolygons()),
-                    if (_showCustomerArea)
-                      PolylineLayer(
-                        polylines: [
-                          for (final run in _customerOutline)
-                            Polyline(points: run, color: c.drone.withValues(alpha: 0.85), strokeWidth: 1.5),
-                        ],
-                      ),
+                    if (_showCustomerArea) PolylineLayer(polylines: _outline(_customerOutline, c.drone.withValues(alpha: 0.85), 1.5)),
                     if (_showRiderReach && at != null)
                       CircleLayer(
                         circles: [
@@ -538,43 +538,49 @@ class _PlannerState extends State<_Planner> {
                       ),
                     PolygonLayer(
                       polygons: [
-                        for (final z in widget.zones)
-                          if (z['id'] != _zone?['id'])
+                        for (final (i, r) in _rings.indexed)
+                          for (final piece in geoPieces(r.area))
                             Polygon(
-                              points: _ring(z),
-                              color: Colors.transparent,
-                              borderColor: (z['store_id'] == _storeId ? c.accent : c.muted).withValues(alpha: 0.8),
-                              borderStrokeWidth: 1.5,
-                              pattern: StrokePattern.dashed(segments: const [8, 6]),
+                              points: piece.first,
+                              holePointsList: piece.skip(1).toList(),
+                              color: _ringColours[i % 3].withValues(alpha: 0.06),
+                              borderColor: _ringColours[i % 3],
+                              borderStrokeWidth: 2,
                             ),
                       ],
                     ),
                     PolygonLayer(
                       polygons: [
-                        for (final gh in ghCompress(_cells.map(cellGh)))
-                          Polygon(points: ghSquare(gh), color: c.accent.withValues(alpha: 0.28), borderStrokeWidth: 0),
+                        for (final z in widget.zones)
+                          if (z['id'] != _zone?['id'])
+                            for (final piece in geoPieces(asJson(z['area'] ?? {})))
+                              Polygon(
+                                points: piece.first,
+                                color: Colors.transparent,
+                                borderColor: (z['store_id'] == _storeId ? c.accent : c.muted).withValues(alpha: 0.8),
+                                borderStrokeWidth: 1.5,
+                                pattern: StrokePattern.dashed(segments: const [8, 6]),
+                              ),
                       ],
                     ),
-                    PolylineLayer(
-                      polylines: [
-                        for (final run in cellOutline(_cells))
-                          Polyline(points: run, color: pieces > 1 ? c.danger : c.accent, strokeWidth: 2.5),
+                    PolygonLayer(
+                      polygons: [
+                        for (final cell in _cells) Polygon(points: cellCorners(h3, cell), color: c.accent.withValues(alpha: 0.28), borderStrokeWidth: 0),
                       ],
                     ),
-                    if (_tool == _Tool.hexagons) ...[
-                      PolygonLayer(polygons: _hexGuide(c.ink.withValues(alpha: 0.25))),
-                      if (_hover != null)
-                        PolygonLayer(
-                          polygons: [
+                    PolylineLayer(polylines: _outline(painted, pieces > 1 ? c.danger : c.accent, 2.5)),
+                    if ((_tool == _Tool.paint || _tool == _Tool.erase) && _hover != null)
+                      PolygonLayer(
+                        polygons: [
+                          for (final cell in h3.gridDisk(h3.geoToCell(toGeo(_hover!), _res), _brush))
                             Polygon(
-                              points: HexGrid(_hexSize).corners(HexGrid(_hexSize).hexAt(_hover!)),
-                              color: (_adding ? c.accent : c.danger).withValues(alpha: 0.2),
-                              borderColor: _adding ? c.accent : c.danger,
-                              borderStrokeWidth: 2,
+                              points: cellCorners(h3, cellId(cell)),
+                              color: (_tool == _Tool.paint ? c.accent : c.danger).withValues(alpha: 0.2),
+                              borderColor: _tool == _Tool.paint ? c.accent : c.danger,
+                              borderStrokeWidth: 1.5,
                             ),
-                          ],
-                        ),
-                    ],
+                        ],
+                      ),
                     if (_tool == _Tool.lines && _points.isNotEmpty) ...[
                       PolylineLayer(
                         polylines: [
@@ -629,16 +635,6 @@ class _PlannerState extends State<_Planner> {
               ),
             ),
             Positioned(left: 12, top: 12, child: _legend(context)),
-            Positioned(
-              right: 12,
-              top: 12,
-              child: FilledButton.tonalIcon(
-                style: FilledButton.styleFrom(minimumSize: const Size(0, 40)),
-                onPressed: () => setState(() => _hexagons = !_hexagons),
-                icon: Icon(_hexagons ? Icons.grid_view_rounded : Icons.hexagon_outlined, size: 18),
-                label: Text(_hexagons ? 'Show squares' : 'Show hexagons'),
-              ),
-            ),
           ],
         ),
       ),
@@ -648,8 +644,8 @@ class _PlannerState extends State<_Planner> {
     return PageFrame(
       title: 'Coverage planner',
       subtitle:
-          'See where demand is, then paint the squares each dark store delivers to. Each square is about 150 m '
-          'across. Saving turns the painted area into that store\'s delivery zone.',
+          'See where demand is, then paint the hexagons each dark store delivers to. Saving turns the painted area into '
+          'that store\'s delivery zone. Zones drawn before hexagons open converted to hexagons.',
       children: [
         LayoutBuilder(
           builder: (context, box) => box.maxWidth >= 1000
@@ -667,11 +663,6 @@ class _PlannerState extends State<_Planner> {
     );
   }
 
-  List<LatLng> _ring(Json z) => [
-    for (final p in (asJson(z['area'])['coordinates'] as List).first as List)
-      LatLng(((p as List)[1] as num).toDouble(), (p[0] as num).toDouble()),
-  ];
-
   Widget _legend(BuildContext context) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
     decoration: BoxDecoration(color: context.colors.surface.withValues(alpha: 0.92), borderRadius: BorderRadius.circular(10)),
@@ -682,16 +673,18 @@ class _PlannerState extends State<_Planner> {
         const SizedBox(width: 10),
         Text('few', style: context.text.bodySmall),
         const SizedBox(width: 4),
-        for (final t in [0.15, 0.4, 0.65, 1.0])
-          Container(width: 16, height: 10, color: _heatColour(t)),
+        for (final t in [0.15, 0.4, 0.65, 1.0]) Container(width: 16, height: 10, color: _heatColour(t)),
         const SizedBox(width: 4),
         Text('many', style: context.text.bodySmall),
       ],
     ),
   );
 
-  Widget _panel(BuildContext context, ({double km2, int customers, int unserved, int orders, double farthest, double inner}) s,
-      int pieces) {
+  Widget _panel(
+    BuildContext context,
+    ({double km2, num customers, num unserved, num orders, double farthest, double inner}) s,
+    int pieces,
+  ) {
     final c = context.colors;
     final zones = _storeZones;
     Widget row(String label, String value, {Color? tone}) => Padding(
@@ -703,6 +696,13 @@ class _PlannerState extends State<_Planner> {
         ],
       ),
     );
+    Widget chips<T>(Map<T, String> options, T selected, ValueChanged<T> pick) => Wrap(
+      spacing: 6,
+      runSpacing: 6,
+      children: [
+        for (final o in options.entries) ChoiceChip(label: Text(o.value), selected: selected == o.key, onSelected: (_) => pick(o.key)),
+      ],
+    );
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(16)),
@@ -713,8 +713,7 @@ class _PlannerState extends State<_Planner> {
             initialValue: _storeId,
             decoration: const InputDecoration(labelText: 'Dark store'),
             items: [
-              for (final s in widget.stores)
-                DropdownMenuItem(value: s['id'] as String, child: Text('${s['code']} · ${s['name']}')),
+              for (final s in widget.stores) DropdownMenuItem(value: s['id'] as String, child: Text('${s['code']} · ${s['name']}')),
             ],
             onChanged: (v) {
               setState(() {
@@ -723,6 +722,8 @@ class _PlannerState extends State<_Planner> {
                 _cells = {};
                 _dirty = false;
               });
+              _setRings([], dirty: false);
+              _loadRings();
               final at = _storeAt;
               if (at != null) _map.move(at, 12);
             },
@@ -743,23 +744,11 @@ class _PlannerState extends State<_Planner> {
           const SizedBox(height: 18),
           const SectionLabel('Heatmap'),
           const SizedBox(height: 6),
-          SegmentedButton<bool>(
-            segments: const [
-              ButtonSegment(value: true, icon: Icon(Icons.hexagon_outlined), label: Text('Hexagons')),
-              ButtonSegment(value: false, icon: Icon(Icons.grid_view_rounded), label: Text('Squares')),
-            ],
-            selected: {_hexagons},
-            onSelectionChanged: (v) => setState(() => _hexagons = v.first),
-          ),
+          chips(_metricLabels, _metric, (m) => setState(() => _metric = m)),
           const SizedBox(height: 8),
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: [
-              for (final m in _Metric.values)
-                ChoiceChip(label: Text(_metricLabels[m]!), selected: _metric == m, onSelected: (_) => setState(() => _metric = m)),
-            ],
-          ),
+          Text('Hexagon size', style: context.text.bodySmall?.copyWith(color: c.muted)),
+          const SizedBox(height: 4),
+          chips(_resolutions, _res, _setRes),
           const SizedBox(height: 18),
           const SectionLabel('Draw'),
           const SizedBox(height: 6),
@@ -772,7 +761,6 @@ class _PlannerState extends State<_Planner> {
                 (_Tool.paint, Icons.brush_rounded, 'Paint'),
                 (_Tool.erase, Icons.auto_fix_normal_rounded, 'Erase'),
                 (_Tool.lines, Icons.polyline_outlined, 'Straight lines'),
-                (_Tool.hexagons, Icons.hexagon_outlined, 'Hexagons'),
               ])
                 ChoiceChip(
                   avatar: Icon(icon, size: 18),
@@ -787,35 +775,14 @@ class _PlannerState extends State<_Planner> {
             ],
           ),
           const SizedBox(height: 8),
-          if (_tool == _Tool.paint || _tool == _Tool.erase)
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                for (final b in _brushes.entries)
-                  ChoiceChip(label: Text('Brush ${b.value}'), selected: _brush == b.key, onSelected: (_) => setState(() => _brush = b.key)),
-              ],
-            ),
-          if (_tool == _Tool.lines || _tool == _Tool.hexagons)
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                ChoiceChip(label: const Text('Add'), selected: _adding, onSelected: (_) => setState(() => _adding = true)),
-                ChoiceChip(label: const Text('Cut out'), selected: !_adding, onSelected: (_) => setState(() => _adding = false)),
-                if (_tool == _Tool.hexagons)
-                  for (final h in _hexBrushes.entries)
-                    ChoiceChip(label: Text(h.value), selected: _hexSize == h.key, onSelected: (_) => setState(() => _hexSize = h.key)),
-              ],
-            ),
+          if (_tool == _Tool.paint || _tool == _Tool.erase) chips(_brushes, _brush, (b) => setState(() => _brush = b)),
+          if (_tool == _Tool.lines) chips({true: 'Add', false: 'Cut out'}, _adding, (a) => setState(() => _adding = a)),
           if (_tool != _Tool.move) ...[
             const SizedBox(height: 6),
             Text(
-              switch (_tool) {
-                _Tool.lines => 'Click to place corners. Click the first corner, or Finish, to fill the shape.',
-                _Tool.hexagons => 'Click or drag to fill whole hexagons. Zoom in to see the grid.',
-                _ => 'Drag over the map. Scroll to zoom; switch to Move to pan.',
-              },
+              _tool == _Tool.lines
+                  ? 'Click to place corners. Click the first corner, or Finish, to fill the shape with hexagons.'
+                  : 'Click or drag over the map. Scroll to zoom; switch to Move to pan.',
               style: context.text.bodySmall?.copyWith(color: c.muted),
             ),
           ],
@@ -823,15 +790,9 @@ class _PlannerState extends State<_Planner> {
             const SizedBox(height: 6),
             Row(
               children: [
-                FilledButton.tonal(
-                  onPressed: _points.length >= 3 ? _finishShape : null,
-                  child: Text('Finish (${_points.length} corners)'),
-                ),
+                FilledButton.tonal(onPressed: _points.length >= 3 ? _finishShape : null, child: Text('Finish (${_points.length} corners)')),
                 const SizedBox(width: 6),
-                TextButton(
-                  onPressed: () => setState(() => _points = _points.sublist(0, _points.length - 1)),
-                  child: const Text('Undo'),
-                ),
+                TextButton(onPressed: () => setState(() => _points = _points.sublist(0, _points.length - 1)), child: const Text('Undo')),
                 TextButton(onPressed: () => setState(() => _points = []), child: const Text('Cancel')),
               ],
             ),
@@ -857,14 +818,7 @@ class _PlannerState extends State<_Planner> {
                 ),
               ),
               const SizedBox(width: 6),
-              IconButton(
-                tooltip: 'Clear',
-                onPressed: _cells.isEmpty ? null : () => setState(() {
-                  _cells = {};
-                  _dirty = true;
-                }),
-                icon: const Icon(Icons.layers_clear_outlined),
-              ),
+              IconButton(tooltip: 'Clear', onPressed: _cells.isEmpty ? null : () => _change({}), icon: const Icon(Icons.layers_clear_outlined)),
             ],
           ),
           const SizedBox(height: 18),
@@ -877,13 +831,7 @@ class _PlannerState extends State<_Planner> {
             value: _showRiderReach,
             onChanged: (v) => setState(() => _showRiderReach = v),
           ),
-          Wrap(
-            spacing: 6,
-            children: [
-              for (final m in [10, 15, 20, 25])
-                ChoiceChip(label: Text('$m min'), selected: _reachMin == m, onSelected: (_) => setState(() => _reachMin = m)),
-            ],
-          ),
+          chips({for (final m in [10, 15, 20, 25]) m: '$m min'}, _reachMin, (m) => setState(() => _reachMin = m)),
           SwitchListTile(
             dense: true,
             contentPadding: EdgeInsets.zero,
@@ -900,9 +848,67 @@ class _PlannerState extends State<_Planner> {
             label: const Text('Fill customers in rider reach'),
           ),
           const SizedBox(height: 18),
+          const SectionLabel('Ride-time rings'),
+          const SizedBox(height: 6),
+          Text(
+            'How far a rider gets from the store in 8, 10 and 12 minutes by road. Each ring can add a fee and minutes '
+            'for the doors in it.',
+            style: context.text.bodySmall?.copyWith(color: c.muted),
+          ),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              chips({'cycling': 'Bike', 'driving': 'Car'}, _profile, (p) => setState(() => _profile = p)),
+              const SizedBox(width: 8),
+              Expanded(
+                child: OutlinedButton(
+                  style: OutlinedButton.styleFrom(minimumSize: const Size(0, 44)),
+                  onPressed: _storeAt == null ? null : _askRings,
+                  child: Text(_rings.isEmpty ? 'Ride-time rings' : 'Ask again'),
+                ),
+              ),
+            ],
+          ),
+          for (final (i, r) in _rings.indexed)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Row(
+                children: [
+                  Icon(Icons.circle, size: 12, color: _ringColours[i % 3]),
+                  const SizedBox(width: 6),
+                  SizedBox(width: 54, child: Text('${r.minutes} min', style: mono(context, weight: FontWeight.w600))),
+                  Expanded(
+                    child: TextField(
+                      controller: r.fee,
+                      onChanged: (_) => setState(() => _ringsDirty = true),
+                      decoration: const InputDecoration(labelText: 'Fee +₹', isDense: true),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: TextField(
+                      controller: r.eta,
+                      onChanged: (_) => setState(() => _ringsDirty = true),
+                      decoration: const InputDecoration(labelText: 'Time +min', isDense: true),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          if (_rings.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(
+              'Night zone ${_clock12('${widget.config['night_from'] ?? '23:00'}')}–${_clock12('${widget.config['night_to'] ?? '06:00'}')}: '
+              'only the ${widget.config['night_ring_min'] ?? 8}-min ring is served',
+              style: context.text.bodySmall?.copyWith(color: c.muted),
+            ),
+            const SizedBox(height: 8),
+            FilledButton.tonal(onPressed: _ringsDirty ? _saveRings : null, child: const Text('Save rings')),
+          ],
+          const SizedBox(height: 18),
           const SectionLabel('Painted area'),
           const SizedBox(height: 6),
-          row('Squares', '${_cells.length}'),
+          row('Hexagons', '${_cells.length}'),
           row('Area', '${s.km2.toStringAsFixed(1)} km²'),
           row('Customers inside', '${s.customers}'),
           row('Newly served', '${s.unserved}', tone: s.unserved > 0 ? c.ok : null),
@@ -927,10 +933,7 @@ class _PlannerState extends State<_Planner> {
           ),
           if (_zone != null) ...[
             const SizedBox(height: 6),
-            TextButton(
-              onPressed: _cells.isEmpty || pieces > 1 ? null : () => _save(asNew: true),
-              child: const Text('Save as a new zone instead'),
-            ),
+            TextButton(onPressed: _cells.isEmpty || pieces > 1 ? null : () => _save(asNew: true), child: const Text('Save as a new zone instead')),
           ],
         ],
       ),

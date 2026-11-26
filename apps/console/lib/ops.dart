@@ -26,6 +26,7 @@ import 'brand_account.dart';
 import 'catalog.dart';
 import 'city.dart';
 import 'search.dart';
+import 'special_areas.dart';
 import 'sponsored.dart';
 import 'ui.dart';
 
@@ -47,6 +48,7 @@ List<ConsolePage> opsPages({required bool admin}) => [
   // Stores and where they deliver
   ConsolePage('Stores', Icons.store_mall_directory_outlined, (_) => const _Stores(), group: 'Stores'),
   ConsolePage('Zones', Icons.map_outlined, (_) => const _Zones(), group: 'Stores'),
+  ConsolePage('Special areas', Icons.pentagon_outlined, (_) => const SpecialAreasPage(), group: 'Stores'),
   ConsolePage('Store access', Icons.admin_panel_settings_outlined, (_) => const StoreAccessPage(), group: 'Stores'),
   ConsolePage('Planogram', Icons.view_module_outlined, (_) => const PlanogramPage(), group: 'Stores'),
   ConsolePage('Inventory & performance', Icons.inventory_2_outlined, (_) => const InventoryPage(), group: 'Stores'),
@@ -103,7 +105,7 @@ class _Dashboard extends StatelessWidget {
   Widget build(BuildContext context) => Live<Json>(
     every: const Duration(seconds: 15),
     load: () async => asJson(await api('ops_dashboard')),
-    builder: (context, d, _) {
+    builder: (context, d, reload) {
       final t = asJson(d['today']);
       final todo = asJson(d['needs_action']);
       final c = context.colors;
@@ -174,7 +176,8 @@ class _Dashboard extends StatelessWidget {
           TableCard(
             // Kept narrow enough to fit a 1280 px window beside the sidebar: riders as "free / online" (as in the store
             // card), the store's code in its tooltip.
-            columns: const ['Store', 'Open', 'In queue', 'On the way', 'Late', 'Riders free / online', 'Demand'],
+            // "Riders" (free / online) keeps room for the Rain switch inside 1280 px.
+            columns: const ['Store', 'Open', 'In queue', 'On the way', 'Late', 'Riders', 'Demand', 'Rain'],
             rows: [
               for (final s in asList(d['stores']))
                 DataRow(
@@ -185,7 +188,10 @@ class _Dashboard extends StatelessWidget {
                     monoCell(context, '${s['queue']}'),
                     monoCell(context, '${s['on_the_way']}'),
                     monoCell(context, '${s['late']}', color: (s['late'] as num) > 0 ? c.danger : null),
-                    monoCell(context, '${s['riders_free'] ?? '–'} / ${s['riders_online']}'),
+                    DataCell(Tooltip(
+                      message: 'Free / online',
+                      child: Text('${s['riders_free'] ?? '–'} / ${s['riders_online']}', style: mono(context)),
+                    )),
                     // Surge: not enough free riders for the orders waiting, so new rider orders pay the surge fee.
                     DataCell(((s['surge_fee'] as num?) ?? 0) > 0
                         ? Tooltip(
@@ -193,6 +199,17 @@ class _Dashboard extends StatelessWidget {
                             child: StatusPill('High · +${rupees(s['surge_fee'] as num)}', color: c.warn),
                           )
                         : StatusPill('Normal', color: c.ok)),
+                    // Rain mode: a smaller delivery ring, more minutes and the rain fee, until it's switched off.
+                    DataCell(Tooltip(
+                      message: 'Rain mode: deliver closer, add time and the rain fee',
+                      child: Switch(
+                        value: s['rain_mode'] == true,
+                        onChanged: (on) async {
+                          await attempt(context, () => api('ops_set_rain_mode', {'p_store': s['id'], 'p_on': on}));
+                          await reload();
+                        },
+                      ),
+                    )),
                   ],
                 ),
             ],
@@ -1854,6 +1871,14 @@ const _settingHelp = {
   'order_rate_per_hour': 'Most orders a shopper can place in an hour',
   'quote_rate_per_min': 'Most bag price checks a shopper can make in a minute',
   'drop_rate_per_min': 'Most sale-drop queue checks a shopper can make in a minute',
+  'rain_ring_min': 'Rain mode: the delivery ring shrinks to doors this many riding minutes from the store',
+  'rain_eta_add': 'Rain mode: minutes added to the delivery time',
+  'rain_fee': 'Rain mode: fee added to each rider order, in paise (1000 = ₹10)',
+  'night_from': 'Night hours start (HH:MM), when the delivery ring shrinks',
+  'night_to': 'Night hours end (HH:MM)',
+  'night_ring_min': 'At night: deliver only to doors this many riding minutes from the store',
+  'peak_shrink_pressure': 'At peak: when orders waiting for a rider outnumber free riders by this much, the ring shrinks',
+  'peak_ring_min': 'At peak: deliver only to doors this many riding minutes from the store',
   'bag_hold_min': "Minutes a shopper's bag pieces are held for them (0 = off)",
   'substitute_wait_s': 'Seconds a shopper has to say yes or no to a substitute before the item is taken off the order',
   'rider_silent_s': "Seconds a rider's app can go quiet before an order they haven't picked up yet goes to another rider (120 to 900)",

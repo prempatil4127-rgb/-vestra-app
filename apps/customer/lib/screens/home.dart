@@ -137,8 +137,10 @@ class _HomeScreenState extends State<HomeScreen> {
                       hasScrollBody: false,
                       child: MessagePanel(
                         icon: Icons.location_off_rounded,
-                        title: 'We\'re not in this area yet',
-                        body: 'Vestra delivers in Baner, Balewadi, Hinjewadi and Wakad for now. Pick another address.',
+                        title: closedForNow(app.address) ? 'Closed here for now' : 'We\'re not in this area yet',
+                        // Why, when it's this spot rather than the city (a closed area, rain, night): in plain words.
+                        body: app.address?['area_msg'] as String? ??
+                            'Vestra delivers in Baner, Balewadi, Hinjewadi and Wakad for now. Pick another address.',
                         action: 'Change address',
                         onAction: () => showAddressSheet(context),
                       ),
@@ -304,7 +306,10 @@ class _Header extends StatelessWidget {
             // The delivery time is the promise, so it leads; outside hours it says when the store opens.
             Text(
               !app.serviceable
-                  ? 'Not here yet'
+                  // Rain, night, a busy edge or an event closure only last a while.
+                  ? closedForNow(a)
+                      ? 'Not right now'
+                      : 'Not here yet'
                   : app.noRiders
                       ? 'Closed now'
                       : app.storeBusy
@@ -334,7 +339,7 @@ class _Header extends StatelessWidget {
                     ),
                   ),
                   const Icon(Icons.arrow_drop_down_rounded, size: 24, color: white),
-                  if (drone && a?['drone_available'] == true) Text('Drone ${a!['drone_eta_min']} min', style: context.text.labelSmall?.copyWith(color: white)),
+                  if (drone && a?['drone_available'] == true && a?['drone_reason'] != 'no_fly') Text('Drone ${a!['drone_eta_min']} min', style: context.text.labelSmall?.copyWith(color: white)),
                 ]),
               ),
             ),
