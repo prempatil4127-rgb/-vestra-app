@@ -745,14 +745,27 @@ class _JobStep extends StatelessWidget {
         drop['landmark'],
       ].whereType<String>().where((s) => s.isNotEmpty).join(', ');
       final customer = asJson(job['customer']);
-      return _withMap(_RouteMap(job: job, to: drop, label: '${customer['name']}', icon: Icons.home_rounded), _StepCard(
+      // In a gated society: its rules, and the way goes to its main gate until the rider has reached a gate.
+      final soc = job['society_info'] == null ? null : asJson(job['society_info']);
+      final gate = job['main_gate'] == null || job['gate_at'] != null ? null : asJson(job['main_gate']);
+      final to = gate ?? drop;
+      return _withMap(
+          _RouteMap(
+              job: job,
+              to: to,
+              label: gate == null ? '${customer['name']}' : '${gate['name'] ?? 'Main gate'}',
+              icon: gate == null ? Icons.home_rounded : Icons.door_front_door_rounded), _StepCard(
         title: 'Deliver to ${customer['name']}',
         body: '$address\nPhone ending ${customer['phone_last4']} · calls go through a masked number.',
         action: Column(children: [
+          if (soc != null) ...[
+            _SocietyRules(society: soc),
+            const SizedBox(height: 12),
+          ],
           BusyButton(
             outlined: true,
-            onPressed: () => openDirections((drop['lat'] as num).toDouble(), (drop['lng'] as num).toDouble()),
-            child: const Text('Directions'),
+            onPressed: () => openDirections((to['lat'] as num).toDouble(), (to['lng'] as num).toDouble()),
+            child: Text(gate == null ? 'Directions' : 'Directions to ${gate['name'] ?? 'the main gate'}'),
           ),
           const SizedBox(height: 10),
           BusyButton(
@@ -777,6 +790,35 @@ class _JobStep extends StatelessWidget {
       title: 'You\'re at the door',
       body: 'Hand over the bag, then settle the bill.',
       action: BusyButton(onPressed: () => _call('rider_finalize', {'p_returned': []}), child: const Text('Continue')),
+    );
+  }
+}
+
+/// How to get into a gated society, before the rider arrives: its name and rule, and the note ops left.
+class _SocietyRules extends StatelessWidget {
+  const _SocietyRules({required this.society});
+  final Json society;
+
+  static const _rules = {'riders_inside': 'Riders go inside', 'meet_at_gate': 'Meet at the gate', 'security_call': 'Security calls'};
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final note = society['rules_note'] as String?;
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(color: c.tint, borderRadius: BorderRadius.circular(14)),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Icon(Icons.apartment_rounded, color: c.accent),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('${society['name']} · ${_rules[society['rules']] ?? 'Riders go inside'}',
+                style: context.text.titleSmall?.copyWith(fontWeight: FontWeight.w800)),
+            if (note != null && note.isNotEmpty) Text(note, style: context.text.bodyMedium),
+          ]),
+        ),
+      ]),
     );
   }
 }

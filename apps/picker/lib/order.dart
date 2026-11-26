@@ -60,6 +60,7 @@ class _NewOrderViewState extends State<NewOrderView> with SingleTickerProviderSt
             style: context.text.labelLarge?.copyWith(color: ring, letterSpacing: 3, fontWeight: FontWeight.w800),
           ),
           Text('${o['order_no']}', style: mono(context, size: 28, weight: FontWeight.w800)),
+          if (o['rider_at_store_at'] != null) RiderHere(since: o['rider_at_store_at']),
           const SizedBox(height: 18),
           // Countdown ring around a pulsing bell: how long is left, at a glance.
           AnimatedBuilder(
@@ -546,6 +547,11 @@ class _PickingViewState extends State<PickingView> {
                     : '${widget.order['order_no']} · $picked of $total pieces',
                 style: context.text.bodySmall?.copyWith(color: late ? c.danger : c.muted),
               ),
+              // The rider is already at the store, waiting for this bag.
+              if (widget.order['rider_at_store_at'] != null) ...[
+                const SizedBox(height: 4),
+                RiderHere(since: widget.order['rider_at_store_at']),
+              ],
               if (widget.order['gift'] == true)
                 Container(
                   margin: const EdgeInsets.only(top: 8),

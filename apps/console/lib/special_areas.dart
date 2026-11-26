@@ -156,8 +156,6 @@ class _AreaDialogState extends State<_AreaDialog> {
   late DateTime? _starts = parseTime(a['starts_at']);
   late DateTime? _ends = parseTime(a['ends_at']);
   // The shape's corners, in order; an area saved as several pieces opens with its first one.
-  final _map = MapController();
-  Offset? _down; // where the pointer went down on the map
   late List<LatLng> _corners = [...geoPieces(asJson(a['area'] ?? {})).firstOrNull?.first ?? const <LatLng>[]];
 
   @override
@@ -310,62 +308,30 @@ class _AreaDialogState extends State<_AreaDialog> {
                 height: 360,
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(14),
-                  // A click (pressed and let go without moving) places a corner; a drag moves the map. Watched with a
-                  // Listener: inside this scrolling dialog the map's own tap handler never fires.
-                  child: Listener(
-                    onPointerDown: (e) => _down = e.localPosition,
-                    onPointerUp: (e) {
-                      final at = _down;
-                      _down = null;
-                      if (at != null && (e.localPosition - at).distance < 6) {
-                        setState(() => _corners = [..._corners, _map.camera.screenOffsetToLatLng(e.localPosition)]);
-                      }
-                    },
-                    child: FlutterMap(
-                      mapController: _map,
-                      options: MapOptions(
-                        initialCenter: start,
-                        initialZoom: 14,
-                        // No double-tap zoom: quick clicks are corners, not zooms.
-                        interactionOptions:
-                            const InteractionOptions(flags: InteractiveFlag.all & ~InteractiveFlag.rotate & ~InteractiveFlag.doubleTapZoom),
+                  child: ClickableMap(
+                    center: start,
+                    zoom: 14,
+                    onClick: (p) => setState(() => _corners = [..._corners, p]),
+                    children: [
+                      PolygonLayer(
+                        polygons: [
+                          for (final o in widget.others)
+                            if (o['id'] != a['id'])
+                              for (final piece in geoPieces(asJson(o['area'] ?? {})))
+                                Polygon(points: piece.first, color: Colors.transparent, borderColor: _colour(o).withValues(alpha: 0.6), borderStrokeWidth: 1),
+                          if (_corners.length >= 3)
+                            Polygon(points: _corners, color: colour.withValues(alpha: 0.25), borderColor: colour, borderStrokeWidth: 2.5),
+                        ],
                       ),
-                      children: [
-                        const MapTiles(app: 'in.vestra.console', ops: true),
-                        PolygonLayer(
-                          polygons: [
-                            for (final o in widget.others)
-                              if (o['id'] != a['id'])
-                                for (final piece in geoPieces(asJson(o['area'] ?? {})))
-                                  Polygon(points: piece.first, color: Colors.transparent, borderColor: _colour(o).withValues(alpha: 0.6), borderStrokeWidth: 1),
-                            if (_corners.length >= 3)
-                              Polygon(points: _corners, color: colour.withValues(alpha: 0.25), borderColor: colour, borderStrokeWidth: 2.5),
-                          ],
-                        ),
-                        if (_corners.length == 2) PolylineLayer(polylines: [Polyline(points: _corners, color: colour, strokeWidth: 2.5)]),
-                        // The stores, to find your way on the map.
-                        CircleLayer(
-                          circles: [
-                            for (final s in widget.stores)
-                              if (s['lat'] != null)
-                                CircleMarker(
-                                  point: LatLng((s['lat'] as num).toDouble(), (s['lng'] as num).toDouble()),
-                                  radius: 6,
-                                  color: c.accent,
-                                  borderColor: Colors.white,
-                                  borderStrokeWidth: 2,
-                                ),
-                          ],
-                        ),
-                        CircleLayer(
-                          circles: [
-                            for (final (i, p) in _corners.indexed)
-                              CircleMarker(point: p, radius: i == 0 ? 7 : 5, color: Colors.white, borderColor: colour, borderStrokeWidth: 2.5),
-                          ],
-                        ),
-                        const MapCredit(),
-                      ],
-                    ),
+                      if (_corners.length == 2) PolylineLayer(polylines: [Polyline(points: _corners, color: colour, strokeWidth: 2.5)]),
+                      StoreDots(stores: widget.stores),
+                      CircleLayer(
+                        circles: [
+                          for (final (i, p) in _corners.indexed)
+                            CircleMarker(point: p, radius: i == 0 ? 7 : 5, color: Colors.white, borderColor: colour, borderStrokeWidth: 2.5),
+                        ],
+                      ),
+                    ],
                   ),
                 ),
               ),
@@ -379,4 +345,63 @@ class _AreaDialogState extends State<_AreaDialog> {
       ],
     );
   }
+}
+
+/// A map that reports plain clicks (pressed and let go without moving) with where they landed; drags still move it.
+/// Watched with a Listener: inside a scrolling dialog the map's own tap handler never fires on the web. No double-click
+/// zoom, so quick clicks are points, not zooms.
+class ClickableMap extends StatefulWidget {
+  const ClickableMap({super.key, required this.center, required this.onClick, required this.children, this.zoom = 15});
+  final LatLng center;
+  final double zoom;
+  final ValueChanged<LatLng> onClick;
+  final List<Widget> children;
+
+  @override
+  State<ClickableMap> createState() => _ClickableMapState();
+}
+
+class _ClickableMapState extends State<ClickableMap> {
+  final _map = MapController();
+  Offset? _down; // where the pointer went down
+
+  @override
+  Widget build(BuildContext context) => Listener(
+        onPointerDown: (e) => _down = e.localPosition,
+        onPointerUp: (e) {
+          final at = _down;
+          _down = null;
+          if (at != null && (e.localPosition - at).distance < 6) widget.onClick(_map.camera.screenOffsetToLatLng(e.localPosition));
+        },
+        child: FlutterMap(
+          mapController: _map,
+          options: MapOptions(
+            initialCenter: widget.center,
+            initialZoom: widget.zoom,
+            interactionOptions: const InteractionOptions(flags: InteractiveFlag.all & ~InteractiveFlag.rotate & ~InteractiveFlag.doubleTapZoom),
+          ),
+          children: [const MapTiles(app: 'in.vestra.console', ops: true), ...widget.children, const MapCredit()],
+        ),
+      );
+}
+
+/// The stores as small dots, to find your way on a drawing map.
+class StoreDots extends StatelessWidget {
+  const StoreDots({super.key, required this.stores});
+  final List<Json> stores;
+
+  @override
+  Widget build(BuildContext context) => CircleLayer(
+        circles: [
+          for (final s in stores)
+            if (s['lat'] != null)
+              CircleMarker(
+                point: LatLng((s['lat'] as num).toDouble(), (s['lng'] as num).toDouble()),
+                radius: 6,
+                color: context.colors.accent,
+                borderColor: Colors.white,
+                borderStrokeWidth: 2,
+              ),
+        ],
+      );
 }

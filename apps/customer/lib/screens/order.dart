@@ -201,6 +201,13 @@ class _OrderBody extends StatelessWidget {
           const SizedBox(height: 16),
           SizedBox(height: 230, child: _TrackMap(order: o, road: road)),
         ],
+        // At the society's gate and not at the door yet.
+        if (delivery['gate_at'] != null && status == 'out_for_delivery')
+          _InfoRow(
+            icon: Icons.door_front_door_outlined,
+            title: 'Rider at ${delivery['gate_name'] ?? 'the gate'}',
+            body: 'Almost at your door.',
+          ),
         if (delivery['signal_lost'] == true && active)
           const _InfoRow(
             icon: Icons.signal_cellular_connected_no_internet_4_bar_rounded,

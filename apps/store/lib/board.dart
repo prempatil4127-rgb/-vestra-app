@@ -196,7 +196,9 @@ class OrdersPage extends StatelessWidget {
                             : Text(_late(o) ? 'Late · ${clock(o['eta_at'])}' : clock(o['eta_at']),
                                 style: _late(o) ? TextStyle(color: c.danger, fontWeight: FontWeight.w700) : null)),
                         DataCell(Text('${o['items']}')),
-                        DataCell(Text(o['rider'] == null ? '—' : '${asJson(o['rider'])['name']}')),
+                        DataCell(o['rider_at_store_at'] != null
+                            ? Tooltip(message: '${asJson(o['rider'] ?? {})['name'] ?? 'Rider'}', child: RiderHere(since: o['rider_at_store_at']))
+                            : Text(o['rider'] == null ? '—' : '${asJson(o['rider'])['name']}')),
                         DataCell(['confirmed', 'picking'].contains(o['status'])
                             ? TextButton(onPressed: () => move(o), child: const Text('Move'))
                             : const SizedBox.shrink()),

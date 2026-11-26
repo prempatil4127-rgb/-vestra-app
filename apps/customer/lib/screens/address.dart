@@ -44,6 +44,12 @@ class _AddressPickerState extends State<AddressPicker> {
   late final _landmark = TextEditingController(text: widget.existing?['landmark']);
   late String _label = widget.existing?['label'] as String? ?? 'Home';
   String? _flatError;
+  // The approved society around the pin (society_at): its outline, gates and towers. Null outside one.
+  Json? _soc;
+  late String? _towerId = widget.existing?['tower_id'] as String?;
+  // A saved address starts confirmed; moving the map asks again ("This is my building").
+  late bool _confirmed = widget.existing != null;
+  String? _farNote; // when the phone's location is far from the pin
 
   @override
   void initState() {
@@ -66,8 +72,20 @@ class _AddressPickerState extends State<AddressPicker> {
     setState(() => _checking = true);
     final at = _center;
     try {
-      final s = asJson(await api('serviceability', {'p_lat': at.latitude, 'p_lng': at.longitude}));
-      if (mounted && at == _center) setState(() => _service = s);
+      final (s, soc) = await (
+        api('serviceability', {'p_lat': at.latitude, 'p_lng': at.longitude}).then(asJson),
+        api('society_at', {'p_lat': at.latitude, 'p_lng': at.longitude}).then((v) => v == null ? null : asJson(v)),
+      ).wait;
+      if (mounted && at == _center) {
+        setState(() {
+          _service = s;
+          final was = _soc;
+          _soc = soc;
+          // Fill the society's name while the field is empty or still holds the last one we filled in.
+          if (soc != null && (_society.text.trim().isEmpty || _society.text == was?['name'])) _society.text = '${soc['name']}';
+          if (soc?['id'] != was?['id'] && was != null) _towerId = null;
+        });
+      }
     } catch (e) {
       if (mounted) showError(context, e);
     } finally {
@@ -75,8 +93,14 @@ class _AddressPickerState extends State<AddressPicker> {
     }
   }
 
-  void _moved(MapCamera camera, bool _) {
+  void _moved(MapCamera camera, bool byHand) {
     _center = camera.center;
+    if (byHand && _confirmed) {
+      setState(() {
+        _confirmed = false;
+        _farNote = null;
+      });
+    }
     _debounce?.cancel();
     _debounce = Timer(const Duration(milliseconds: 450), _check);
   }
@@ -84,6 +108,7 @@ class _AddressPickerState extends State<AddressPicker> {
   void _goTo(LatLng p) {
     _map.move(p, 17);
     _center = p;
+    _confirmed = false;
     _check();
   }
 
@@ -106,7 +131,32 @@ class _AddressPickerState extends State<AddressPicker> {
     }
   }
 
+  /// "This is my building": the shopper confirms the pin. When the phone already allows location and it's more than
+  /// 300 m from the pin, say so (they may be setting up an address elsewhere, so it only warns).
+  Future<void> _confirm() async {
+    setState(() {
+      _confirmed = true;
+      _farNote = null;
+    });
+    try {
+      final permission = await Geolocator.checkPermission();
+      if (permission != LocationPermission.whileInUse && permission != LocationPermission.always) return;
+      final p = await Geolocator.getCurrentPosition(locationSettings: const LocationSettings(timeLimit: Duration(seconds: 6)));
+      final m = const Distance().as(LengthUnit.Meter, LatLng(p.latitude, p.longitude), _center);
+      if (m > 300 && mounted) {
+        setState(() => _farNote = 'Your phone is about ${m >= 1000 ? '${(m / 1000).toStringAsFixed(1)} km' : '${(m / 10).round() * 10} m'} '
+            'from this pin. If you\'re at home, move the pin onto your building.');
+      }
+    } catch (_) {
+      // No location: nothing to compare with.
+    }
+  }
+
   Future<void> _save() async {
+    if (!_confirmed) {
+      showNote(context, 'Check the pin is on your building, then tap "This is my building".');
+      return;
+    }
     if (_flat.text.trim().isEmpty) {
       setState(() => _flatError = 'Add your flat or house number.');
       return;
@@ -124,7 +174,8 @@ class _AddressPickerState extends State<AddressPicker> {
         'floor': _floor.text,
         'landmark': _landmark.text,
         'is_default': widget.first,
-      }
+      },
+      'p_tower_id': _towerId,
     }));
     await app.loadAddresses();
     app.useAddress(app.addresses.firstWhere((a) => a['id'] == saved['id'], orElse: () => saved));
@@ -159,10 +210,43 @@ class _AddressPickerState extends State<AddressPicker> {
               ),
               children: [
                 _tiles,
+                // The society around the pin, and its main gate (the gates come main gate first).
+                if (_soc case final soc?) ...[
+                  PolygonLayer(polygons: [
+                    for (final ring in outerRings(asJson(soc['area'] ?? {})))
+                      Polygon(points: ring, color: c.accent.withValues(alpha: 0.08), borderColor: c.accent, borderStrokeWidth: 2),
+                  ]),
+                  if (asList(soc['gates']).firstOrNull case final g?)
+                    MarkerLayer(markers: [
+                      Marker(
+                        point: LatLng((g['lat'] as num).toDouble(), (g['lng'] as num).toDouble()),
+                        width: 30,
+                        height: 30,
+                        child: Tooltip(
+                          message: '${g['name']}',
+                          child: Container(
+                            decoration: BoxDecoration(color: c.ink, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 2)),
+                            child: Icon(Icons.door_front_door_rounded, size: 16, color: c.bg),
+                          ),
+                        ),
+                      ),
+                    ]),
+                ],
                 // Bottom left, clear of the "use my location" button.
                 const MapCredit(),
               ],
             ),
+            // The society outline came from OpenStreetMap: its licence asks for the credit.
+            if (_soc?['credit'] case final String credit)
+              Positioned(
+                left: 36,
+                bottom: 10,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.5), borderRadius: BorderRadius.circular(99)),
+                  child: Text(credit, style: const TextStyle(fontSize: 10, color: Colors.white)),
+                ),
+              ),
             IgnorePointer(
               child: Center(
                 child: Transform.translate(
@@ -187,6 +271,25 @@ class _AddressPickerState extends State<AddressPicker> {
             ),
           ]),
         ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+          child: _confirmed
+              ? Row(children: [
+                  Icon(Icons.check_circle_rounded, color: c.ok, size: 20),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text('Pin confirmed. Move the map to change it.', style: context.text.bodySmall)),
+                ])
+              : OutlinedButton.icon(
+                  icon: const Icon(Icons.home_work_outlined),
+                  label: const Text('This is my building'),
+                  onPressed: _confirm,
+                ),
+        ),
+        if (_farNote != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
+            child: Text(_farNote!, style: context.text.bodySmall?.copyWith(color: c.warn)),
+          ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
           child: _ServiceBanner(service: s, checking: _checking),
@@ -217,7 +320,25 @@ class _AddressPickerState extends State<AddressPicker> {
             ),
             const SizedBox(height: 10),
             Row(children: [
-              Expanded(child: TextField(controller: _tower, decoration: const InputDecoration(labelText: 'Tower / wing'))),
+              // Inside a society with towers on record, pick one; otherwise type it.
+              Expanded(
+                child: asList(_soc?['towers']).isEmpty
+                    ? TextField(controller: _tower, decoration: const InputDecoration(labelText: 'Tower / wing'))
+                    : DropdownButtonFormField<String?>(
+                        key: ValueKey(_soc?['id']),
+                        initialValue: asList(_soc?['towers']).any((t) => t['id'] == _towerId) ? _towerId : null,
+                        isExpanded: true,
+                        decoration: const InputDecoration(labelText: 'Tower / wing'),
+                        items: [
+                          for (final t in asList(_soc?['towers']))
+                            DropdownMenuItem(value: t['id'] as String, child: Text('${t['name']}', overflow: TextOverflow.ellipsis)),
+                        ],
+                        onChanged: (v) => setState(() {
+                          _towerId = v;
+                          _tower.text = '${asList(_soc?['towers']).firstWhere((t) => t['id'] == v)['name']}';
+                        }),
+                      ),
+              ),
               const SizedBox(width: 10),
               Expanded(child: TextField(controller: _floor, decoration: const InputDecoration(labelText: 'Floor'))),
             ]),
@@ -491,3 +612,110 @@ Future<void> showAddressSheet(BuildContext context) => showModalBottomSheet(
         ),
       ),
     );
+
+/// The outside rings of a GeoJSON Polygon or MultiPolygon, as map points.
+List<List<LatLng>> outerRings(Json area) {
+  List<LatLng> ring(dynamic r) => [for (final p in r as List) LatLng(((p as List)[1] as num).toDouble(), (p[0] as num).toDouble())];
+  final c = area['coordinates'] as List? ?? const [];
+  return switch (area['type']) {
+    'Polygon' => [if (c.isNotEmpty) ring(c.first)],
+    'MultiPolygon' => [for (final poly in c) if ((poly as List).isNotEmpty) ring(poly.first)],
+    _ => const [],
+  };
+}
+
+/// For an address whose riders keep finishing a little away from its pin (`pin_hint`): offers to move the pin to where
+/// they actually deliver, with a small map of both spots.
+class PinHintCard extends StatelessWidget {
+  const PinHintCard({super.key, required this.address});
+  final Json address;
+
+  Future<void> _open(BuildContext context) async {
+    final hint = await attempt(context, () => api('pin_suggestion', {'p_address': address['id']}));
+    if (!context.mounted) return;
+    if (hint == null) {
+      showNote(context, 'Your pin looks right now. Nothing to move.');
+      await app.loadAddresses();
+      return;
+    }
+    final h = asJson(hint);
+    final now = LatLng((address['lat'] as num).toDouble(), (address['lng'] as num).toDouble());
+    final better = LatLng((h['lat'] as num).toDouble(), (h['lng'] as num).toDouble());
+    final c = context.colors;
+    Marker dot(LatLng p, Color colour, String tip) => Marker(
+          point: p,
+          width: 22,
+          height: 22,
+          child: Tooltip(
+            message: tip,
+            child: Container(decoration: BoxDecoration(color: colour, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 3))),
+          ),
+        );
+    final move = await showModalBottomSheet<bool>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text('Move your pin?', style: context.text.titleLarge),
+            const SizedBox(height: 4),
+            Text('Your last ${h['deliveries']} deliveries were handed over at the green spot. Your pin is the pink one.',
+                style: context.text.bodyMedium),
+            const SizedBox(height: 12),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(16),
+              child: SizedBox(
+                height: 200,
+                child: FlutterMap(
+                  options: MapOptions(
+                    initialCameraFit: CameraFit.coordinates(coordinates: [now, better], padding: const EdgeInsets.all(48), maxZoom: 18),
+                    interactionOptions: const InteractionOptions(flags: InteractiveFlag.none),
+                  ),
+                  children: [
+                    const MapTiles(app: 'in.vestra.customer'),
+                    MarkerLayer(markers: [dot(now, c.accent, 'Your pin'), dot(better, c.ok, 'Where riders deliver')]),
+                    const MapCredit(),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+            BusyButton(onPressed: () async => Navigator.pop(context, true), child: const Text('Move my pin there')),
+            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Keep my pin')),
+          ]),
+        ),
+      ),
+    );
+    if (move != true || !context.mounted) return;
+    final ok = await attempt(context, () => api('accept_pin_suggestion', {'p_address': address['id']}));
+    if (ok == null || !context.mounted) return;
+    await app.loadAddresses();
+    if (context.mounted) showNote(context, 'Pin moved. Riders will find you more easily.');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Material(
+      color: c.surface,
+      borderRadius: BorderRadius.circular(16),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => _open(context),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Row(children: [
+            Icon(Icons.wrong_location_outlined, color: c.accent),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text('Riders often find you a little away from your pin. Move it?',
+                  style: context.text.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
+            ),
+            const Icon(Icons.chevron_right_rounded),
+          ]),
+        ),
+      ),
+    );
+  }
+}

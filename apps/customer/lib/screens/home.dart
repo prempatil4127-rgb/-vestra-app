@@ -157,6 +157,8 @@ class _HomeScreenState extends State<HomeScreen> {
                           const SizedBox(height: 6),
                           const _SurgeBanner(),
                           const _ActiveOrder(),
+                          if (app.address?['pin_hint'] == true)
+                            Padding(padding: const EdgeInsets.fromLTRB(16, 4, 16, 8), child: PinHintCard(address: app.address!)),
                           // A sale drop runs for minutes, so it comes before everything that keeps.
                           if (_section == null) DropsRail(key: ValueKey('drops-${app.storeId}-$_version')),
                           if (isDiwali && _section == null) const DiwaliHero(),

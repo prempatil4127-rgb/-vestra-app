@@ -26,6 +26,7 @@ import 'brand_account.dart';
 import 'catalog.dart';
 import 'city.dart';
 import 'search.dart';
+import 'societies.dart';
 import 'special_areas.dart';
 import 'sponsored.dart';
 import 'ui.dart';
@@ -49,6 +50,7 @@ List<ConsolePage> opsPages({required bool admin}) => [
   ConsolePage('Stores', Icons.store_mall_directory_outlined, (_) => const _Stores(), group: 'Stores'),
   ConsolePage('Zones', Icons.map_outlined, (_) => const _Zones(), group: 'Stores'),
   ConsolePage('Special areas', Icons.pentagon_outlined, (_) => const SpecialAreasPage(), group: 'Stores'),
+  ConsolePage('Societies', Icons.apartment_rounded, (_) => const SocietiesPage(), group: 'Stores'),
   ConsolePage('Store access', Icons.admin_panel_settings_outlined, (_) => const StoreAccessPage(), group: 'Stores'),
   ConsolePage('Planogram', Icons.view_module_outlined, (_) => const PlanogramPage(), group: 'Stores'),
   ConsolePage('Inventory & performance', Icons.inventory_2_outlined, (_) => const InventoryPage(), group: 'Stores'),
@@ -98,6 +100,67 @@ Widget _pill(BuildContext context, String s) => StatusPill(humanize(s), color: _
 
 // Dashboard ------------------------------------------------------------------
 
+/// Ops alerts sent to this account: riders far from the pin or out of the zone, riders gone quiet, online payment
+/// switched off. Hidden while there are none.
+class _Alerts extends StatelessWidget {
+  const _Alerts();
+
+  static const _icons = {
+    'wrong_spot': Icons.wrong_location_outlined,
+    'rider_left_zone': Icons.moving_rounded,
+    'rider_silent': Icons.signal_cellular_connected_no_internet_4_bar_rounded,
+    'pay_breaker': Icons.credit_card_off_rounded,
+    'low_stock': Icons.inventory_2_outlined,
+  };
+
+  static String _ago(dynamic at) {
+    final d = DateTime.now().difference(parseTime(at) ?? DateTime.now());
+    return d.inMinutes < 1 ? 'just now' : d.inHours < 1 ? '${d.inMinutes} min ago' : d.inDays < 1 ? '${d.inHours} h ago' : dayAndTime(at);
+  }
+
+  @override
+  Widget build(BuildContext context) => Live<List<Json>>(
+    every: const Duration(seconds: 60),
+    load: () async => [
+      for (final n in asList(await api('my_notifications'))) if (_icons.containsKey(n['kind'])) n,
+    ].take(20).toList(),
+    wrap: (_) => const SizedBox.shrink(),
+    builder: (context, alerts, _) {
+      if (alerts.isEmpty) return const SizedBox.shrink();
+      final c = context.colors;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const SectionLabel('Alerts'),
+          const SizedBox(height: 8),
+          Material(
+            color: c.surface,
+            borderRadius: BorderRadius.circular(14),
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              children: [
+                for (final n in alerts)
+                  ListTile(
+                    dense: true,
+                    leading: Icon(_icons[n['kind']], color: n['kind'] == 'pay_breaker' ? c.danger : c.warn),
+                    title: Text('${n['title']}', style: context.text.titleSmall),
+                    subtitle: Text('${n['body']}', maxLines: 2, overflow: TextOverflow.ellipsis),
+                    trailing: Text(_ago(n['created_at']), style: context.text.bodySmall),
+                    // Alerts about an order open it; the rest have nothing more to show.
+                    onTap: switch (asJson(n['data'] ?? {})['order_id']) {
+                      final String id => () => showOrder(context, id),
+                      _ => null,
+                    },
+                  ),
+              ],
+            ),
+          ),
+        ],
+      );
+    },
+  );
+}
+
 class _Dashboard extends StatelessWidget {
   const _Dashboard();
 
@@ -145,6 +208,8 @@ class _Dashboard extends StatelessWidget {
           ),
           const SizedBox(height: 16),
           const PaySwitchCard(),
+          const SizedBox(height: 16),
+          const _Alerts(),
           const SizedBox(height: 24),
           const SectionLabel('Needs action'),
           const SizedBox(height: 8),
@@ -1871,6 +1936,11 @@ const _settingHelp = {
   'order_rate_per_hour': 'Most orders a shopper can place in an hour',
   'quote_rate_per_min': 'Most bag price checks a shopper can make in a minute',
   'drop_rate_per_min': 'Most sale-drop queue checks a shopper can make in a minute',
+  'arrive_store_m': 'How close (metres) a rider must be to the store, on two pings in a row, to count as here for pickup',
+  'gate_m': 'How close (metres) a rider must be to a society gate to count as at the gate',
+  'wrong_spot_m': 'Tell ops when a delivery is finished this many metres or more from the pin, outside its society',
+  'left_zone_m': "Tell ops when a rider holding an order is this many metres outside the store's zones",
+  'society_suggest_min': 'How many saved addresses close together make a society suggestion',
   'rain_ring_min': 'Rain mode: the delivery ring shrinks to doors this many riding minutes from the store',
   'rain_eta_add': 'Rain mode: minutes added to the delivery time',
   'rain_fee': 'Rain mode: fee added to each rider order, in paise (1000 = ₹10)',

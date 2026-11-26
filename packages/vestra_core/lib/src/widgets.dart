@@ -540,6 +540,23 @@ class _LiveState<T> extends State<Live<T>> {
   }
 }
 
+/// "Rider is here · 2:15", counting up from [since] (when the rider reached the store) every second.
+class RiderHere extends StatelessWidget {
+  const RiderHere({super.key, required this.since, this.style});
+  final dynamic since;
+  final TextStyle? style;
+
+  @override
+  Widget build(BuildContext context) => StreamBuilder<void>(
+        stream: Stream.periodic(const Duration(seconds: 1)),
+        builder: (context, _) {
+          final s = math.max(0, DateTime.now().difference(parseTime(since) ?? DateTime.now()).inSeconds);
+          return Text('Rider is here · ${s ~/ 60}:${(s % 60).toString().padLeft(2, '0')}',
+              style: style ?? mono(context, weight: FontWeight.w700, color: context.colors.ok));
+        },
+      );
+}
+
 /// "2:41", counting down [seconds] from when it was given (a new value restarts it). Calls [onEnd] once at zero.
 class Countdown extends StatefulWidget {
   const Countdown({super.key, required this.seconds, this.onEnd, this.style});

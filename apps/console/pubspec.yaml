@@ -27,3 +27,6 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  # Pune housing societies from OpenStreetMap (copied from supabase/osm/), for "Import from OpenStreetMap".
+  assets:
+    - assets/osm/pune_societies.geojson
