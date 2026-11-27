@@ -26,6 +26,7 @@ import 'brand_account.dart';
 import 'catalog.dart';
 import 'city.dart';
 import 'search.dart';
+import 'live_map.dart';
 import 'societies.dart';
 import 'special_areas.dart';
 import 'sponsored.dart';
@@ -33,6 +34,7 @@ import 'ui.dart';
 
 List<ConsolePage> opsPages({required bool admin}) => [
   ConsolePage('Dashboard', Icons.speed_rounded, (_) => const _Dashboard()),
+  ConsolePage('Live map', Icons.map_rounded, (_) => const LiveMapPage()),
   // Orders and customers
   ConsolePage('Orders', Icons.receipt_long_outlined, (_) => const _Orders(), group: 'Orders'),
   ConsolePage('Late orders', Icons.timer_outlined, (_) => const LateOrdersPage(), group: 'Orders'),
@@ -99,6 +101,32 @@ Color _statusColor(BuildContext context, String s) {
 Widget _pill(BuildContext context, String s) => StatusPill(humanize(s), color: _statusColor(context, s));
 
 // Dashboard ------------------------------------------------------------------
+
+/// "Mapbox today: 120/3000 routes, 4/100 rings": today's Mapbox calls against the daily caps set in Settings.
+class _MapUsage extends StatelessWidget {
+  const _MapUsage();
+
+  @override
+  Widget build(BuildContext context) => Live<(List<Json>, Json)>(
+    every: const Duration(seconds: 60),
+    load: () async => (
+      asList(await api('ops_map_usage')),
+      {for (final r in asList(await api('ops_config'))) r['key'] as String: r['value']},
+    ),
+    wrap: (_) => const SizedBox.shrink(),
+    builder: (context, data, _) {
+      final (days, config) = data;
+      final today = DateFormat('yyyy-MM-dd').format(DateTime.now());
+      // The newest day first or last, whichever the list does: today's row by its date, else none used yet.
+      final t = days.where((d) => '${d['day'] ?? d['date']}'.startsWith(today)).firstOrNull ?? const <String, dynamic>{};
+      return Text(
+        'Mapbox today: ${t['directions'] ?? 0}/${config['mapbox_daily_directions'] ?? 3000} routes, '
+        '${t['isochrone'] ?? 0}/${config['mapbox_daily_isochrone'] ?? 100} rings',
+        style: context.text.bodySmall,
+      );
+    },
+  );
+}
 
 /// Ops alerts sent to this account: riders far from the pin or out of the zone, riders gone quiet, online payment
 /// switched off. Hidden while there are none.
@@ -208,6 +236,8 @@ class _Dashboard extends StatelessWidget {
           ),
           const SizedBox(height: 16),
           const PaySwitchCard(),
+          const SizedBox(height: 8),
+          const _MapUsage(),
           const SizedBox(height: 16),
           const _Alerts(),
           const SizedBox(height: 24),
@@ -1936,6 +1966,9 @@ const _settingHelp = {
   'order_rate_per_hour': 'Most orders a shopper can place in an hour',
   'quote_rate_per_min': 'Most bag price checks a shopper can make in a minute',
   'drop_rate_per_min': 'Most sale-drop queue checks a shopper can make in a minute',
+  'mapbox_daily_directions': 'Most Mapbox road routes a day across all apps; past it, maps show a straight line until tomorrow',
+  'mapbox_daily_isochrone': 'Most Mapbox ride-time ring requests a day (Coverage planner)',
+  'mapbox_user_daily_directions': 'Most Mapbox road routes one person can use in a day (0 to 1,000,000)',
   'arrive_store_m': 'How close (metres) a rider must be to the store, on two pings in a row, to count as here for pickup',
   'gate_m': 'How close (metres) a rider must be to a society gate to count as at the gate',
   'wrong_spot_m': 'Tell ops when a delivery is finished this many metres or more from the pin, outside its society',

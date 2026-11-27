@@ -50,6 +50,9 @@ class _AddressPickerState extends State<AddressPicker> {
   // A saved address starts confirmed; moving the map asks again ("This is my building").
   late bool _confirmed = widget.existing != null;
   String? _farNote; // when the phone's location is far from the pin
+  // Where Vestra delivers around the pin (service_area), drawn lightly on the map.
+  List<List<LatLng>> _areas = const [];
+  bool? _covered; // service_area: the pin is inside an area, open or not; null while unknown
 
   @override
   void initState() {
@@ -72,13 +75,17 @@ class _AddressPickerState extends State<AddressPicker> {
     setState(() => _checking = true);
     final at = _center;
     try {
-      final (s, soc) = await (
+      final (s, soc, area) = await (
         api('serviceability', {'p_lat': at.latitude, 'p_lng': at.longitude}).then(asJson),
         api('society_at', {'p_lat': at.latitude, 'p_lng': at.longitude}).then((v) => v == null ? null : asJson(v)),
+        // The delivery area is a nice-to-have: the check above still answers without it.
+        api('service_area', {'p_lat': at.latitude, 'p_lng': at.longitude}).then((v) => v == null ? null : asJson(v)).catchError((_) => null),
       ).wait;
       if (mounted && at == _center) {
         setState(() {
           _service = s;
+          if (area != null) _areas = [for (final a in asList(area['areas'])) ...outerRings(asJson(a['area'] ?? {}))];
+          _covered = area?['covered'] as bool?;
           final was = _soc;
           _soc = soc;
           // Fill the society's name while the field is empty or still holds the last one we filled in.
@@ -210,6 +217,10 @@ class _AddressPickerState extends State<AddressPicker> {
               ),
               children: [
                 _tiles,
+                PolygonLayer(polygons: [
+                  for (final ring in _areas)
+                    Polygon(points: ring, color: c.ok.withValues(alpha: 0.08), borderColor: c.ok.withValues(alpha: 0.5), borderStrokeWidth: 1.5),
+                ]),
                 // The society around the pin, and its main gate (the gates come main gate first).
                 if (_soc case final soc?) ...[
                   PolygonLayer(polygons: [
@@ -294,6 +305,20 @@ class _AddressPickerState extends State<AddressPicker> {
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
           child: _ServiceBanner(service: s, checking: _checking),
         ),
+        // Outside every delivery area (not just closed for now): ask to be told when Vestra comes here.
+        if (s != null && s['serviceable'] != true && _covered == false)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+            child: BusyButton(
+              outlined: true,
+              onPressed: () async {
+                final r = await attempt(context, () => api('join_waitlist', {'p_lat': _center.latitude, 'p_lng': _center.longitude}));
+                if (r == null || !context.mounted) return;
+                showNote(context, asJson(r)['already'] == true ? "You're already on the list." : "We'll tell you when Vestra comes here.");
+              },
+              child: const Text('Notify me when Vestra comes here'),
+            ),
+          ),
         // Shortcuts for testing other zones. Hidden unless built with --dart-define=TEST_SPOTS=true, so a demo never shows them.
         if (const bool.fromEnvironment('TEST_SPOTS'))
           Padding(
@@ -383,7 +408,7 @@ class _ServiceBanner extends StatelessWidget {
       _ when s['serviceable'] != true => (
           Icons.location_off_rounded,
           c.warn,
-          'We don\'t deliver here yet',
+          'Not here yet',
           s['area_msg'] as String? ?? 'Vestra is in Baner, Balewadi, Hinjewadi and Wakad for now. More of Pune soon.',
         ),
       _ => (

@@ -166,6 +166,12 @@ String mapboxTiles(String style, String token) => token.isEmpty
 // shortcut: a map picks its style when its screen opens, not at the sunset minute; fine for a sub-hour screen.
 String get mapTiles => _tiles(isPuneDaytime() ? 'cmwfbdxn7005b01sd2ys21mol' : 'cmwfbflhg00g801r5ed3g240e');
 
+/// Mapbox's own Traffic Day / Night styles (live road traffic), same token and clock. Null without a Mapbox token.
+String? get trafficTiles => _mapToken.isEmpty || _mapOverride.isNotEmpty
+    ? null
+    : 'https://api.mapbox.com/styles/v1/mapbox/${isPuneDaytime() ? 'traffic-day-v2' : 'traffic-night-v2'}/tiles/256/{z}/{x}/{y}@2x'
+        '?access_token=$_mapToken';
+
 /// Map tiles for Vestra Console and Store Console: the calmer Ops Day / Ops Night styles, same clock.
 String get opsMapTiles => _tiles(isPuneDaytime() ? 'cmwfbh6vu00k601s89xpu7lta' : 'cmwfbioim00gc01r596bx8z4j');
 

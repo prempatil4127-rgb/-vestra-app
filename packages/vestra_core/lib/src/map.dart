@@ -16,16 +16,34 @@ import 'map3d.dart' if (dart.library.js_interop) 'map3d_web.dart';
 /// Vestra's map tiles for a FlutterMap: Vestra Day / Night (or Ops Day / Night for the consoles, [ops]), swapping
 /// at Pune's sunrise and sunset even while the map stays open. [app] is the app id Mapbox and OSM see.
 class MapTiles extends StatelessWidget {
-  const MapTiles({super.key, required this.app, this.ops = false});
+  const MapTiles({super.key, required this.app, this.ops = false, this.traffic = false});
   final String app;
   final bool ops;
+
+  /// Mapbox's live traffic styles instead (the usual style without a Mapbox token).
+  final bool traffic;
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder(
         valueListenable: _daylight(),
         // The key makes a new layer, so the old style's tiles go when the style changes.
-        builder: (_, day, _) => TileLayer(key: ValueKey(day), urlTemplate: ops ? opsMapTiles : mapTiles, userAgentPackageName: app),
+        builder: (_, day, _) {
+          final url = (traffic ? trafficTiles : null) ?? (ops ? opsMapTiles : mapTiles);
+          return TileLayer(key: ValueKey('$day$url'), urlTemplate: url, userAgentPackageName: app);
+        },
       );
+}
+
+/// Whether today's Mapbox allowance for [kind] ('directions' or 'isochrone', set in Console) still has room, taking
+/// one. False when it's used up or the check fails: the caller then does without Mapbox.
+Future<bool> _mapQuota(String kind) async {
+  try {
+    // A hung check mustn't hold up replanning: past 5 seconds it counts as no.
+    return await api('map_quota_take', {'p_kind': kind}).timeout(const Duration(seconds: 5)) == true;
+  } catch (e) {
+    debugPrint('map quota: $e');
+    return false;
+  }
 }
 
 final _day = ValueNotifier(isPuneDaytime());
@@ -473,7 +491,8 @@ class RoadPlanner extends ChangeNotifier {
     RoadRoute? found;
     try {
       final token = mapboxStyle()?.$2;
-      if (token != null) {
+      // Within today's allowance only; otherwise the straight line stays.
+      if (token != null && await _mapQuota('directions')) {
         final where = stops.map((p) => '${p.longitude},${p.latitude}').join(';');
         final url = 'https://api.mapbox.com/directions/v5/mapbox/driving-traffic/$where?geometries=geojson&overview=full&access_token=$token';
         final res = await http.get(Uri.parse(url)).timeout(const Duration(seconds: 10));
@@ -517,6 +536,10 @@ class RoadPlanner extends ChangeNotifier {
 Future<List<(int, Json)>> isochrones(LatLng at, List<int> minutes, {String profile = 'driving'}) async {
   final token = mapboxStyle()?.$2;
   if (token == null) throw ApiException('NO_MAPBOX', 'Ride-time rings need the Mapbox map, which isn\'t set up here.');
+  // Asked directly, not through _mapQuota: a network or permission error shows its own message here.
+  if (await api('map_quota_take', {'p_kind': 'isochrone'}) != true) {
+    throw ApiException('MAP_QUOTA', 'Today\'s Mapbox allowance for ride-time rings is used up. Try again tomorrow.');
+  }
   final url = 'https://api.mapbox.com/isochrone/v1/mapbox/$profile/${at.longitude},${at.latitude}'
       '?contours_minutes=${minutes.join(',')}&polygons=true&access_token=$token';
   final http.Response res;
