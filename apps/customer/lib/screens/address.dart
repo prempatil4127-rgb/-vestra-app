@@ -50,8 +50,6 @@ class _AddressPickerState extends State<AddressPicker> {
   // A saved address starts confirmed; moving the map asks again ("This is my building").
   late bool _confirmed = widget.existing != null;
   String? _farNote; // when the phone's location is far from the pin
-  // Where Vestra delivers around the pin (service_area), drawn lightly on the map.
-  List<List<LatLng>> _areas = const [];
   bool? _covered; // service_area: the pin is inside an area, open or not; null while unknown
 
   @override
@@ -78,13 +76,12 @@ class _AddressPickerState extends State<AddressPicker> {
       final (s, soc, area) = await (
         api('serviceability', {'p_lat': at.latitude, 'p_lng': at.longitude}).then(asJson),
         api('society_at', {'p_lat': at.latitude, 'p_lng': at.longitude}).then((v) => v == null ? null : asJson(v)),
-        // The delivery area is a nice-to-have: the check above still answers without it.
+        // Only `covered` is used (for the waitlist button); delivery areas are never drawn for shoppers.
         api('service_area', {'p_lat': at.latitude, 'p_lng': at.longitude}).then((v) => v == null ? null : asJson(v)).catchError((_) => null),
       ).wait;
       if (mounted && at == _center) {
         setState(() {
           _service = s;
-          if (area != null) _areas = [for (final a in asList(area['areas'])) ...outerRings(asJson(a['area'] ?? {}))];
           _covered = area?['covered'] as bool?;
           final was = _soc;
           _soc = soc;
@@ -217,10 +214,6 @@ class _AddressPickerState extends State<AddressPicker> {
               ),
               children: [
                 _tiles,
-                PolygonLayer(polygons: [
-                  for (final ring in _areas)
-                    Polygon(points: ring, color: c.ok.withValues(alpha: 0.08), borderColor: c.ok.withValues(alpha: 0.5), borderStrokeWidth: 1.5),
-                ]),
                 // The society around the pin, and its main gate (the gates come main gate first).
                 if (_soc case final soc?) ...[
                   PolygonLayer(polygons: [
