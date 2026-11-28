@@ -30,6 +30,14 @@ android {
         versionName = flutter.versionName
     }
 
+    // Compress the native libraries (Mapbox, Flutter, barcode) inside the APK: keeps the download under Supabase
+    // Storage's 50 MB file limit, where the APK is published. The phone unpacks them once at install.
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
+
     buildTypes {
         release {
             // TODO: Add your own signing config for the release build.
