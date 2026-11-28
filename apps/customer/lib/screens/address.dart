@@ -12,6 +12,9 @@ import '../state.dart';
 
 const _baner = LatLng(18.5620, 73.7900);
 
+/// The outline of the building or society under the pin, blue like the big delivery apps draw it.
+const _outline = Color(0xFF2F7BF6);
+
 String addressLine(Json a) => [
       if (a['tower'] != null) 'Tower ${a['tower']}',
       a['flat'],
@@ -19,7 +22,9 @@ String addressLine(Json a) => [
       a['landmark'],
     ].whereType<String>().where((s) => s.isNotEmpty).join(', ');
 
-/// Drop a pin, see straight away whether we deliver there (and whether a drone can), then add flat details.
+/// Step 1 of adding an address: a full-screen map with a fixed pin. The shopper moves the map (or searches, or uses
+/// their location) until the pin sits on their building, sees straight away whether we deliver there, and confirms.
+/// Step 2 ([_AddressDetails]) takes the flat details.
 class AddressPicker extends StatefulWidget {
   const AddressPicker({super.key, this.first = false, this.existing});
   final bool first;
@@ -31,26 +36,20 @@ class AddressPicker extends StatefulWidget {
 
 class _AddressPickerState extends State<AddressPicker> {
   final _map = MapController();
-  final _tiles = const MapTiles(app: 'in.vestra.customer');
+  final _search = TextEditingController();
+  final _searchFocus = FocusNode();
   late LatLng _center;
   Json? _service;
-  bool _checking = false;
-  bool _locating = false;
-  Timer? _debounce;
-  late final _society = TextEditingController(text: widget.existing?['society']);
-  late final _tower = TextEditingController(text: widget.existing?['tower']);
-  late final _flat = TextEditingController(text: widget.existing?['flat']);
-  late final _floor = TextEditingController(text: widget.existing?['floor']);
-  late final _landmark = TextEditingController(text: widget.existing?['landmark']);
-  late String _label = widget.existing?['label'] as String? ?? 'Home';
-  String? _flatError;
-  // The approved society around the pin (society_at): its outline, gates and towers. Null outside one.
-  Json? _soc;
-  late String? _towerId = widget.existing?['tower_id'] as String?;
-  // A saved address starts confirmed; moving the map asks again ("This is my building").
-  late bool _confirmed = widget.existing != null;
-  String? _farNote; // when the phone's location is far from the pin
   bool? _covered; // service_area: the pin is inside an area, open or not; null while unknown
+  Json? _building; // building_at: the building or society under the pin {name, area, source, credit}
+  MapPlace? _place; // Mapbox's name for the spot
+  LatLng? _placeAt; // where _place was looked up
+  bool _checking = true;
+  bool _locating = false;
+  Timer? _debounce, _searchDebounce;
+  int _asked = 0; // the latest search; older answers are dropped
+  String _searched = ''; // the words the results below are for
+  List<MapPlace> _societies = const [], _places = const [];
 
   @override
   void initState() {
@@ -63,57 +62,62 @@ class _AddressPickerState extends State<AddressPicker> {
   @override
   void dispose() {
     _debounce?.cancel();
-    for (final c in [_society, _tower, _flat, _floor, _landmark]) {
-      c.dispose();
-    }
+    _searchDebounce?.cancel();
+    _search.dispose();
+    _searchFocus.dispose();
     super.dispose();
   }
 
   Future<void> _check() async {
-    setState(() => _checking = true);
     final at = _center;
+    if (!_checking) setState(() => _checking = true);
+    unawaited(_lookUp(at));
+    final here = {'p_lat': at.latitude, 'p_lng': at.longitude};
     try {
-      final (s, soc, area) = await (
-        api('serviceability', {'p_lat': at.latitude, 'p_lng': at.longitude}).then(asJson),
-        api('society_at', {'p_lat': at.latitude, 'p_lng': at.longitude}).then((v) => v == null ? null : asJson(v)),
+      final (s, area, building) = await (
+        api('serviceability', here).then(asJson),
         // Only `covered` is used (for the waitlist button); delivery areas are never drawn for shoppers.
-        api('service_area', {'p_lat': at.latitude, 'p_lng': at.longitude}).then((v) => v == null ? null : asJson(v)).catchError((_) => null),
+        api('service_area', here).then((v) => v == null ? null : asJson(v)).catchError((_) => null),
+        // The outline is a nice-to-have: the check above still answers without it.
+        api('building_at', here).then((v) => v == null ? null : asJson(v)).catchError((_) => null),
       ).wait;
       if (mounted && at == _center) {
         setState(() {
           _service = s;
           _covered = area?['covered'] as bool?;
-          final was = _soc;
-          _soc = soc;
-          // Fill the society's name while the field is empty or still holds the last one we filled in.
-          if (soc != null && (_society.text.trim().isEmpty || _society.text == was?['name'])) _society.text = '${soc['name']}';
-          if (soc?['id'] != was?['id'] && was != null) _towerId = null;
+          _building = building;
         });
       }
     } catch (e) {
-      if (mounted) showError(context, e);
+      if (mounted && at == _center) showError(context, e);
     } finally {
-      if (mounted) setState(() => _checking = false);
+      if (mounted && at == _center) setState(() => _checking = false);
     }
+  }
+
+  /// Mapbox's name for the spot, for the card. Skipped for a nudge of a few metres: same name, and it saves allowance.
+  Future<void> _lookUp(LatLng at) async {
+    if (_placeAt case final last? when const Distance().distance(last, at) < 25) return;
+    final place = await placeAt(at);
+    if (!mounted || at != _center) return;
+    setState(() {
+      _place = place;
+      _placeAt = place == null ? null : at;
+    });
   }
 
   void _moved(MapCamera camera, bool byHand) {
+    if (camera.center == _center) return; // a resize (the keyboard opening) or a zoom on the pin: same spot
     _center = camera.center;
-    if (byHand && _confirmed) {
-      setState(() {
-        _confirmed = false;
-        _farNote = null;
-      });
-    }
+    // Confirm waits for the answer about the new spot. Only a drag sets state here: other moves can come mid-build.
+    if (byHand && !_checking) setState(() => _checking = true);
     _debounce?.cancel();
-    _debounce = Timer(const Duration(milliseconds: 450), _check);
+    _debounce = Timer(const Duration(milliseconds: 600), _check);
   }
 
   void _goTo(LatLng p) {
-    _map.move(p, 17);
-    _center = p;
-    _confirmed = false;
-    _check();
+    setState(() => _checking = true);
+    _map.move(p, 18); // the map then reports the move, which checks the new spot
   }
 
   Future<void> _locate() async {
@@ -135,21 +139,433 @@ class _AddressPickerState extends State<AddressPicker> {
     }
   }
 
-  /// "This is my building": the shopper confirms the pin. When the phone already allows location and it's more than
-  /// 300 m from the pin, say so (they may be setting up an address elsewhere, so it only warns).
-  Future<void> _confirm() async {
+  void _typed(String q) {
+    _searchDebounce?.cancel();
+    final words = q.trim();
     setState(() {
-      _confirmed = true;
-      _farNote = null;
+      if (words.length >= 3) return;
+      _asked++; // too short to search: drop any answer still on its way
+      _searched = '';
+      _societies = _places = const [];
     });
+    if (words.length >= 3) _searchDebounce = Timer(const Duration(milliseconds: 400), () => _find(words));
+  }
+
+  /// Our own societies first (they have gates and towers on record), then Mapbox's places.
+  Future<void> _find(String q) async {
+    final ask = ++_asked;
+    final near = _center;
+    var societies = const <MapPlace>[];
+    try {
+      societies = [
+        for (final s in asList(await api('society_search', {'p_q': q, 'p_lat': near.latitude, 'p_lng': near.longitude})))
+          (
+            name: '${s['name']}',
+            area: s['area'] is String ? s['area'] as String : '',
+            at: LatLng((s['lat'] as num).toDouble(), (s['lng'] as num).toDouble()),
+          ),
+      ];
+    } catch (e) {
+      if (mounted && ask == _asked) showError(context, e);
+    }
+    if (!mounted || ask != _asked) return;
+    setState(() => _societies = societies);
+    final places = await searchPlaces(q, near);
+    if (!mounted || ask != _asked) return;
+    setState(() {
+      _places = places;
+      _searched = q;
+    });
+  }
+
+  void _pick(MapPlace p) {
+    _asked++;
+    _search.clear();
+    _searchFocus.unfocus();
+    setState(() {
+      _searched = '';
+      _societies = _places = const [];
+    });
+    _goTo(p.at);
+  }
+
+  String get _title => _building?['name'] as String? ?? _place?.name ?? 'Pinned location';
+
+  String get _area => switch (_place?.area) {
+        final String a when a.isNotEmpty => a,
+        _ => '${_center.latitude.toStringAsFixed(5)}, ${_center.longitude.toStringAsFixed(5)}',
+      };
+
+  Future<void> _next() async {
+    final saved = await Navigator.of(context).push<Json>(MaterialPageRoute(
+      builder: (_) => _AddressDetails(
+        at: _center,
+        title: _title,
+        area: _area,
+        building: _building,
+        first: widget.first,
+        existing: widget.existing,
+      ),
+    ));
+    if (saved != null && mounted && !widget.first) Navigator.pop(context, saved);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final s = _service;
+    // A spot closed only for now (rain, night, a busy edge, an event) can still be saved.
+    final allowed = s?['serviceable'] == true || closedForNow(s) || !widget.first;
+    final searching = _search.text.trim().length >= 3;
+    return Scaffold(
+      body: Column(children: [
+        Expanded(
+          child: Stack(children: [
+            FlutterMap(
+              mapController: _map,
+              options: MapOptions(
+                initialCenter: _center,
+                initialZoom: 17,
+                minZoom: 11,
+                maxZoom: 19,
+                onPositionChanged: _moved,
+                onTap: (_, _) => _searchFocus.unfocus(),
+                interactionOptions: const InteractionOptions(flags: InteractiveFlag.all & ~InteractiveFlag.rotate),
+              ),
+              children: [
+                const MapTiles(app: 'in.vestra.customer', detail: true),
+                if (_building case final b?)
+                  PolygonLayer(polygons: [
+                    for (final ring in outerRings(asJson(b['area'] ?? {})))
+                      Polygon(points: ring, color: _outline.withValues(alpha: 0.12), borderColor: _outline, borderStrokeWidth: 2.5),
+                  ]),
+                // Mapbox's credit (its Geocoding and map terms require it), bottom left.
+                const MapCredit(),
+              ],
+            ),
+            // The outline's source asks for its credit (e.g. OpenStreetMap's licence).
+            if (_building?['credit'] case final String credit)
+              Positioned(
+                left: 36,
+                bottom: 10,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.5), borderRadius: BorderRadius.circular(99)),
+                  child: Text(credit, style: const TextStyle(fontSize: 10, color: Colors.white)),
+                ),
+              ),
+            // The pin's tip marks the map's centre; the bubble sits just above it.
+            IgnorePointer(
+              child: Center(
+                child: Transform.translate(
+                  offset: const Offset(0, -20),
+                  child: Icon(Icons.location_on_rounded, size: 44, color: c.accent),
+                ),
+              ),
+            ),
+            IgnorePointer(
+              child: Center(
+                child: Transform.translate(
+                  offset: const Offset(0, -46),
+                  child: const FractionalTranslation(translation: Offset(0, -0.5), child: _PinBubble()),
+                ),
+              ),
+            ),
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 44, // above the map credits in the bottom-left corner
+              child: Center(
+                child: Material(
+                  color: c.surface,
+                  elevation: 3,
+                  shape: StadiumBorder(side: BorderSide(color: c.accent.withValues(alpha: 0.5))),
+                  child: InkWell(
+                    customBorder: const StadiumBorder(),
+                    onTap: _locating ? null : _locate,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                        _locating
+                            ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                            : Icon(Icons.my_location_rounded, size: 18, color: c.accent),
+                        const SizedBox(width: 8),
+                        Text('Use current location', style: context.text.titleSmall?.copyWith(color: c.accent)),
+                      ]),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                child: Column(children: [
+                  Row(children: [
+                    if (!widget.first) ...[
+                      Material(
+                        color: c.surface,
+                        shape: const CircleBorder(),
+                        elevation: 2,
+                        child: IconButton(
+                          tooltip: 'Back',
+                          icon: const Icon(Icons.arrow_back_rounded),
+                          onPressed: () => Navigator.maybePop(context),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                    ],
+                    Expanded(
+                      child: Material(
+                        color: c.surface,
+                        elevation: 2,
+                        borderRadius: BorderRadius.circular(14),
+                        child: TextField(
+                          controller: _search,
+                          focusNode: _searchFocus,
+                          onChanged: _typed,
+                          textInputAction: TextInputAction.search,
+                          decoration: InputDecoration(
+                            hintText: 'Search for your society, area or street',
+                            prefixIcon: const Icon(Icons.search_rounded),
+                            suffixIcon: _search.text.isEmpty
+                                ? null
+                                : IconButton(
+                                    tooltip: 'Clear',
+                                    icon: const Icon(Icons.close_rounded),
+                                    onPressed: () {
+                                      _search.clear();
+                                      _typed('');
+                                    },
+                                  ),
+                            filled: false,
+                            border: InputBorder.none,
+                            enabledBorder: InputBorder.none,
+                            focusedBorder: InputBorder.none,
+                            contentPadding: const EdgeInsets.symmetric(vertical: 14),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ]),
+                  if (searching && (_societies.isNotEmpty || _places.isNotEmpty || _searched.isNotEmpty))
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Material(
+                        color: c.surface,
+                        elevation: 3,
+                        borderRadius: BorderRadius.circular(14),
+                        clipBehavior: Clip.antiAlias,
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxHeight: 320),
+                          child: ListView(shrinkWrap: true, padding: const EdgeInsets.symmetric(vertical: 4), children: [
+                            for (final p in _societies) _Hit(place: p, icon: Icons.apartment_rounded, onTap: () => _pick(p)),
+                            for (final p in _places) _Hit(place: p, icon: Icons.place_outlined, onTap: () => _pick(p)),
+                            if (_societies.isEmpty && _places.isEmpty)
+                              Padding(
+                                padding: const EdgeInsets.all(16),
+                                child: Text('No matches. Try your society or area name, or move the map.',
+                                    style: context.text.bodySmall),
+                              ),
+                          ]),
+                        ),
+                      ),
+                    ),
+                ]),
+              ),
+            ),
+          ]),
+        ),
+        Container(
+          decoration: BoxDecoration(
+            color: c.surface,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+            boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.18), blurRadius: 16)],
+          ),
+          child: SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Text('Delivering your order to', style: context.text.bodySmall?.copyWith(color: c.muted)),
+                const SizedBox(height: 8),
+                AnimatedOpacity(
+                  opacity: _checking ? 0.6 : 1,
+                  duration: const Duration(milliseconds: 150),
+                  child: Row(children: [
+                    Container(
+                      width: 36,
+                      height: 36,
+                      decoration: BoxDecoration(color: c.accent.withValues(alpha: 0.12), shape: BoxShape.circle),
+                      child: Icon(Icons.location_on_rounded, size: 20, color: c.accent),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(_title, maxLines: 1, overflow: TextOverflow.ellipsis, style: context.text.titleMedium),
+                        Text(_area, maxLines: 2, overflow: TextOverflow.ellipsis, style: context.text.bodySmall),
+                      ]),
+                    ),
+                    TextButton(onPressed: _searchFocus.requestFocus, child: const Text('Change')),
+                  ]),
+                ),
+                const SizedBox(height: 12),
+                _ServiceBanner(service: s, checking: _checking),
+                // Outside every delivery area (not just closed for now): ask to be told when Vestra comes here.
+                if (s != null && s['serviceable'] != true && _covered == false)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: BusyButton(
+                      outlined: true,
+                      onPressed: () async {
+                        final r = await attempt(context, () => api('join_waitlist', {'p_lat': _center.latitude, 'p_lng': _center.longitude}));
+                        if (r == null || !context.mounted) return;
+                        showNote(context, asJson(r)['already'] == true ? "You're already on the list." : "We'll tell you when Vestra comes here.");
+                      },
+                      child: const Text('Notify me when Vestra comes here'),
+                    ),
+                  ),
+                // Shortcuts for testing other zones. Hidden unless built with --dart-define=TEST_SPOTS=true, so a demo never shows them.
+                if (const bool.fromEnvironment('TEST_SPOTS'))
+                  Padding(
+                    padding: const EdgeInsets.only(top: 10),
+                    child: Wrap(spacing: 8, runSpacing: 8, children: [
+                      Text('Test spots:', style: context.text.bodySmall),
+                      ActionChip(label: const Text('Baner'), onPressed: () => _goTo(_baner)),
+                      ActionChip(label: const Text('Megapolis (drone)'), onPressed: () => _goTo(const LatLng(18.5802, 73.6932))),
+                      ActionChip(label: const Text('Koregaon Park'), onPressed: () => _goTo(const LatLng(18.5362, 73.8940))),
+                    ]),
+                  ),
+                const SizedBox(height: 12),
+                BusyButton(
+                  onPressed: _checking || !allowed ? null : _next,
+                  child: Text(allowed || _checking ? 'Confirm location' : 'Move the pin to a delivery area'),
+                ),
+              ]),
+            ),
+          ),
+        ),
+      ]),
+    );
+  }
+}
+
+/// "Your order will be delivered here", in a dark bubble pointing down at the pin.
+class _PinBubble extends StatelessWidget {
+  const _PinBubble();
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Column(mainAxisSize: MainAxisSize.min, children: [
+      Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        decoration: BoxDecoration(color: c.ink, borderRadius: BorderRadius.circular(12)),
+        child: Column(children: [
+          Text('Your order will be delivered here', style: context.text.titleSmall?.copyWith(color: c.bg)),
+          Text('Move the pin to your exact building', style: context.text.bodySmall?.copyWith(color: c.bg.withValues(alpha: 0.75))),
+        ]),
+      ),
+      Transform.translate(
+        offset: const Offset(0, -5),
+        child: Transform.rotate(angle: 0.785, child: Container(width: 10, height: 10, color: c.ink)),
+      ),
+    ]);
+  }
+}
+
+/// One search result: a society of ours or a Mapbox place.
+class _Hit extends StatelessWidget {
+  const _Hit({required this.place, required this.icon, required this.onTap});
+  final MapPlace place;
+  final IconData icon;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => ListTile(
+        dense: true,
+        leading: Icon(icon, color: context.colors.muted),
+        title: Text(place.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+        subtitle: place.area.isEmpty ? null : Text(place.area, maxLines: 1, overflow: TextOverflow.ellipsis),
+        onTap: onTap,
+      );
+}
+
+/// Step 2 of adding an address: flat, tower and floor for the confirmed pin. Pops with the saved address.
+class _AddressDetails extends StatefulWidget {
+  const _AddressDetails({
+    required this.at,
+    required this.title,
+    required this.area,
+    required this.building,
+    required this.first,
+    required this.existing,
+  });
+  final LatLng at;
+  final String title, area;
+  final Json? building, existing;
+  final bool first;
+
+  @override
+  State<_AddressDetails> createState() => _AddressDetailsState();
+}
+
+class _AddressDetailsState extends State<_AddressDetails> {
+  late final _society = TextEditingController(text: widget.existing?['society'] ?? widget.building?['name']);
+  late final _tower = TextEditingController(text: widget.existing?['tower']);
+  late final _flat = TextEditingController(text: widget.existing?['flat']);
+  late final _floor = TextEditingController(text: widget.existing?['floor']);
+  late final _landmark = TextEditingController(text: widget.existing?['landmark']);
+  late String _label = widget.existing?['label'] as String? ?? 'Home';
+  String? _flatError;
+  // The approved society around the pin (society_at): its towers, and the name to fill in. Null outside one.
+  Json? _soc;
+  late String? _towerId = widget.existing?['tower_id'] as String?;
+  String? _farNote; // when the phone's location is far from the pin
+
+  @override
+  void initState() {
+    super.initState();
+    _loadSociety();
+    _farCheck();
+  }
+
+  @override
+  void dispose() {
+    for (final c in [_society, _tower, _flat, _floor, _landmark]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _loadSociety() async {
+    try {
+      final soc = await api('society_at', {'p_lat': widget.at.latitude, 'p_lng': widget.at.longitude});
+      if (soc == null || !mounted) return;
+      final s = asJson(soc);
+      setState(() {
+        _soc = s;
+        // Our society's name wins over the map's, unless the shopper already typed their own.
+        final typed = _society.text.trim();
+        if (typed.isEmpty || typed == widget.building?['name']) _society.text = '${s['name']}';
+        if (!asList(s['towers']).any((t) => t['id'] == _towerId)) _towerId = null;
+      });
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+  }
+
+  /// When the phone already allows location and it's more than 300 m from the pin, say so. They may be setting up an
+  /// address elsewhere, so it only warns.
+  Future<void> _farCheck() async {
     try {
       final permission = await Geolocator.checkPermission();
       if (permission != LocationPermission.whileInUse && permission != LocationPermission.always) return;
       final p = await Geolocator.getCurrentPosition(locationSettings: const LocationSettings(timeLimit: Duration(seconds: 6)));
-      final m = const Distance().as(LengthUnit.Meter, LatLng(p.latitude, p.longitude), _center);
+      final m = const Distance().as(LengthUnit.Meter, LatLng(p.latitude, p.longitude), widget.at);
       if (m > 300 && mounted) {
         setState(() => _farNote = 'Your phone is about ${m >= 1000 ? '${(m / 1000).toStringAsFixed(1)} km' : '${(m / 10).round() * 10} m'} '
-            'from this pin. If you\'re at home, move the pin onto your building.');
+            'from this pin. If you\'re at home, tap Change and move the pin onto your building.');
       }
     } catch (_) {
       // No location: nothing to compare with.
@@ -157,10 +573,6 @@ class _AddressPickerState extends State<AddressPicker> {
   }
 
   Future<void> _save() async {
-    if (!_confirmed) {
-      showNote(context, 'Check the pin is on your building, then tap "This is my building".');
-      return;
-    }
     if (_flat.text.trim().isEmpty) {
       setState(() => _flatError = 'Add your flat or house number.');
       return;
@@ -169,8 +581,8 @@ class _AddressPickerState extends State<AddressPicker> {
     final saved = asJson(await api('save_address', {
       'p': {
         'id': widget.existing?['id'],
-        'lat': _center.latitude,
-        'lng': _center.longitude,
+        'lat': widget.at.latitude,
+        'lng': widget.at.longitude,
         'label': _label,
         'society': _society.text,
         'tower': _tower.text,
@@ -183,195 +595,103 @@ class _AddressPickerState extends State<AddressPicker> {
     }));
     await app.loadAddresses();
     app.useAddress(app.addresses.firstWhere((a) => a['id'] == saved['id'], orElse: () => saved));
-    if (mounted && !widget.first) Navigator.pop(context, saved);
+    if (mounted) Navigator.pop(context, saved);
   }
 
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    final s = _service;
+    final towers = asList(_soc?['towers']);
     return Scaffold(
-      appBar: AppBar(
-        automaticallyImplyLeading: !widget.first,
-        title: Text(widget.first ? 'Where should we deliver?' : 'Delivery address'),
-      ),
-      body: ListView(padding: EdgeInsets.zero, children: [
-        Container(
-          height: 300,
-          margin: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-          clipBehavior: Clip.antiAlias, // the map's rounded corners, like the other Vestra maps
-          decoration: BoxDecoration(borderRadius: BorderRadius.circular(24)),
-          child: Stack(children: [
-            FlutterMap(
-              mapController: _map,
+      appBar: AppBar(title: const Text('Add address details')),
+      body: ListView(padding: const EdgeInsets.all(16), children: [
+        // A small, still picture of the confirmed pin.
+        ClipRRect(
+          borderRadius: BorderRadius.circular(16),
+          child: SizedBox(
+            height: 140,
+            child: FlutterMap(
               options: MapOptions(
-                initialCenter: _center,
-                initialZoom: 16,
-                minZoom: 11,
-                maxZoom: 19,
-                onPositionChanged: _moved,
-                interactionOptions: const InteractionOptions(flags: InteractiveFlag.all & ~InteractiveFlag.rotate),
+                initialCenter: widget.at,
+                initialZoom: 17,
+                interactionOptions: const InteractionOptions(flags: InteractiveFlag.none),
               ),
               children: [
-                _tiles,
-                // The society around the pin, and its main gate (the gates come main gate first).
-                if (_soc case final soc?) ...[
-                  PolygonLayer(polygons: [
-                    for (final ring in outerRings(asJson(soc['area'] ?? {})))
-                      Polygon(points: ring, color: c.accent.withValues(alpha: 0.08), borderColor: c.accent, borderStrokeWidth: 2),
-                  ]),
-                  if (asList(soc['gates']).firstOrNull case final g?)
-                    MarkerLayer(markers: [
-                      Marker(
-                        point: LatLng((g['lat'] as num).toDouble(), (g['lng'] as num).toDouble()),
-                        width: 30,
-                        height: 30,
-                        child: Tooltip(
-                          message: '${g['name']}',
-                          child: Container(
-                            decoration: BoxDecoration(color: c.ink, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 2)),
-                            child: Icon(Icons.door_front_door_rounded, size: 16, color: c.bg),
-                          ),
-                        ),
-                      ),
-                    ]),
-                ],
-                // Bottom left, clear of the "use my location" button.
+                const MapTiles(app: 'in.vestra.customer', detail: true),
+                PolygonLayer(polygons: [
+                  for (final ring in outerRings(asJson(widget.building?['area'] ?? {})))
+                    Polygon(points: ring, color: _outline.withValues(alpha: 0.12), borderColor: _outline, borderStrokeWidth: 2),
+                ]),
+                MarkerLayer(markers: [
+                  Marker(
+                    point: widget.at,
+                    width: 36,
+                    height: 36,
+                    alignment: Alignment.topCenter, // the pin's tip on the spot
+                    child: Icon(Icons.location_on_rounded, size: 36, color: c.accent),
+                  ),
+                ]),
                 const MapCredit(),
               ],
             ),
-            // The society outline came from OpenStreetMap: its licence asks for the credit.
-            if (_soc?['credit'] case final String credit)
-              Positioned(
-                left: 36,
-                bottom: 10,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                  decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.5), borderRadius: BorderRadius.circular(99)),
-                  child: Text(credit, style: const TextStyle(fontSize: 10, color: Colors.white)),
-                ),
-              ),
-            IgnorePointer(
-              child: Center(
-                child: Transform.translate(
-                  offset: const Offset(0, -20),
-                  child: Icon(Icons.location_on_rounded, size: 44, color: c.accent),
-                ),
-              ),
-            ),
-            Positioned(
-              right: 12,
-              bottom: 36,
-              child: FloatingActionButton.small(
-                heroTag: 'locate',
-                tooltip: 'Use my location',
-                backgroundColor: c.surface,
-                foregroundColor: c.ink,
-                onPressed: _locating ? null : _locate,
-                child: _locating
-                    ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                    : const Icon(Icons.my_location_rounded),
-              ),
-            ),
-          ]),
+          ),
         ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
-          child: _confirmed
-              ? Row(children: [
-                  Icon(Icons.check_circle_rounded, color: c.ok, size: 20),
-                  const SizedBox(width: 8),
-                  Expanded(child: Text('Pin confirmed. Move the map to change it.', style: context.text.bodySmall)),
-                ])
-              : OutlinedButton.icon(
-                  icon: const Icon(Icons.home_work_outlined),
-                  label: const Text('This is my building'),
-                  onPressed: _confirm,
-                ),
-        ),
+        const SizedBox(height: 10),
+        Row(children: [
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(widget.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: context.text.titleMedium),
+              Text(widget.area, maxLines: 2, overflow: TextOverflow.ellipsis, style: context.text.bodySmall),
+            ]),
+          ),
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Change')),
+        ]),
         if (_farNote != null)
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
+            padding: const EdgeInsets.only(top: 6),
             child: Text(_farNote!, style: context.text.bodySmall?.copyWith(color: c.warn)),
           ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
-          child: _ServiceBanner(service: s, checking: _checking),
+        const SizedBox(height: 16),
+        Wrap(spacing: 8, children: [
+          for (final l in ['Home', 'Work', 'Other'])
+            ChoiceChip(label: Text(l), selected: _label == l, onSelected: (_) => setState(() => _label = l)),
+        ]),
+        const SizedBox(height: 14),
+        TextField(
+          key: const Key('flat'),
+          controller: _flat,
+          decoration: InputDecoration(labelText: 'Flat / house number', errorText: _flatError),
         ),
-        // Outside every delivery area (not just closed for now): ask to be told when Vestra comes here.
-        if (s != null && s['serviceable'] != true && _covered == false)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-            child: BusyButton(
-              outlined: true,
-              onPressed: () async {
-                final r = await attempt(context, () => api('join_waitlist', {'p_lat': _center.latitude, 'p_lng': _center.longitude}));
-                if (r == null || !context.mounted) return;
-                showNote(context, asJson(r)['already'] == true ? "You're already on the list." : "We'll tell you when Vestra comes here.");
-              },
-              child: const Text('Notify me when Vestra comes here'),
-            ),
+        const SizedBox(height: 10),
+        Row(children: [
+          // Inside a society with towers on record, pick one; otherwise type it.
+          Expanded(
+            child: towers.isEmpty
+                ? TextField(controller: _tower, decoration: const InputDecoration(labelText: 'Tower / wing'))
+                : DropdownButtonFormField<String?>(
+                    key: ValueKey(_soc?['id']),
+                    initialValue: _towerId,
+                    isExpanded: true,
+                    decoration: const InputDecoration(labelText: 'Tower / wing'),
+                    items: [
+                      for (final t in towers)
+                        DropdownMenuItem(value: t['id'] as String, child: Text('${t['name']}', overflow: TextOverflow.ellipsis)),
+                    ],
+                    onChanged: (v) => setState(() {
+                      _towerId = v;
+                      _tower.text = '${towers.firstWhere((t) => t['id'] == v)['name']}';
+                    }),
+                  ),
           ),
-        // Shortcuts for testing other zones. Hidden unless built with --dart-define=TEST_SPOTS=true, so a demo never shows them.
-        if (const bool.fromEnvironment('TEST_SPOTS'))
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
-            child: Wrap(spacing: 8, runSpacing: 8, children: [
-              Text('Test spots:', style: context.text.bodySmall),
-              ActionChip(label: const Text('Baner'), onPressed: () => _goTo(_baner)),
-              ActionChip(label: const Text('Megapolis (drone)'), onPressed: () => _goTo(const LatLng(18.5802, 73.6932))),
-              ActionChip(label: const Text('Koregaon Park'), onPressed: () => _goTo(const LatLng(18.5362, 73.8940))),
-            ]),
-          ),
-        Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Wrap(spacing: 8, children: [
-              for (final l in ['Home', 'Work', 'Other'])
-                ChoiceChip(label: Text(l), selected: _label == l, onSelected: (_) => setState(() => _label = l)),
-            ]),
-            const SizedBox(height: 14),
-            TextField(
-              key: const Key('flat'),
-              controller: _flat,
-              decoration: InputDecoration(labelText: 'Flat / house number', errorText: _flatError),
-            ),
-            const SizedBox(height: 10),
-            Row(children: [
-              // Inside a society with towers on record, pick one; otherwise type it.
-              Expanded(
-                child: asList(_soc?['towers']).isEmpty
-                    ? TextField(controller: _tower, decoration: const InputDecoration(labelText: 'Tower / wing'))
-                    : DropdownButtonFormField<String?>(
-                        key: ValueKey(_soc?['id']),
-                        initialValue: asList(_soc?['towers']).any((t) => t['id'] == _towerId) ? _towerId : null,
-                        isExpanded: true,
-                        decoration: const InputDecoration(labelText: 'Tower / wing'),
-                        items: [
-                          for (final t in asList(_soc?['towers']))
-                            DropdownMenuItem(value: t['id'] as String, child: Text('${t['name']}', overflow: TextOverflow.ellipsis)),
-                        ],
-                        onChanged: (v) => setState(() {
-                          _towerId = v;
-                          _tower.text = '${asList(_soc?['towers']).firstWhere((t) => t['id'] == v)['name']}';
-                        }),
-                      ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(child: TextField(controller: _floor, decoration: const InputDecoration(labelText: 'Floor'))),
-            ]),
-            const SizedBox(height: 10),
-            TextField(controller: _society, decoration: const InputDecoration(labelText: 'Society or building')),
-            const SizedBox(height: 10),
-            TextField(controller: _landmark, decoration: const InputDecoration(labelText: 'Landmark (helps the rider)')),
-            const SizedBox(height: 20),
-            BusyButton(
-              // A spot closed only for now (rain, night, a busy edge, an event) can still be saved.
-              onPressed: s?['serviceable'] == true || closedForNow(s) || !widget.first ? _save : null,
-              child: Text(s?['serviceable'] == true || closedForNow(s) || !widget.first ? 'Save address' : 'Move the pin to a delivery area'),
-            ),
-          ]),
-        ),
+          const SizedBox(width: 10),
+          Expanded(child: TextField(controller: _floor, decoration: const InputDecoration(labelText: 'Floor'))),
+        ]),
+        const SizedBox(height: 10),
+        TextField(controller: _society, decoration: const InputDecoration(labelText: 'Society or building')),
+        const SizedBox(height: 10),
+        TextField(controller: _landmark, decoration: const InputDecoration(labelText: 'Landmark (helps the rider)')),
+        const SizedBox(height: 20),
+        BusyButton(onPressed: _save, child: const Text('Save address')),
       ]),
     );
   }

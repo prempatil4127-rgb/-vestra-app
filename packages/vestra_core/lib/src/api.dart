@@ -157,10 +157,11 @@ const _mapOverride = String.fromEnvironment('MAP_TILES');
 const _mapToken = String.fromEnvironment('MAPBOX_TOKEN');
 String _tiles(String style) => _mapOverride.isNotEmpty ? _mapOverride : mapboxTiles(style, _mapToken);
 
-/// The tile address for a Vestra Mapbox [style], or OpenStreetMap's tiles when there's no [token].
-String mapboxTiles(String style, String token) => token.isEmpty
+/// The tile address for a Mapbox [style] (Vestra's own, or Mapbox's ready-made ones with [account] 'mapbox'), or
+/// OpenStreetMap's tiles when there's no [token].
+String mapboxTiles(String style, String token, {String account = 'prem4127'}) => token.isEmpty
     ? 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
-    : 'https://api.mapbox.com/styles/v1/prem4127/$style/tiles/256/{z}/{x}/{y}@2x?access_token=$token';
+    : 'https://api.mapbox.com/styles/v1/$account/$style/tiles/256/{z}/{x}/{y}@2x?access_token=$token';
 
 /// Map tiles for the customer and rider apps: Vestra Day from sunrise to sunset in Pune, Vestra Night after.
 // shortcut: a map picks its style when its screen opens, not at the sunset minute; fine for a sub-hour screen.
@@ -171,6 +172,12 @@ String? get trafficTiles => _mapToken.isEmpty || _mapOverride.isNotEmpty
     ? null
     : 'https://api.mapbox.com/styles/v1/mapbox/${isPuneDaytime() ? 'traffic-day-v2' : 'traffic-night-v2'}/tiles/256/{z}/{x}/{y}@2x'
         '?access_token=$_mapToken';
+
+/// Mapbox's detailed Streets (day) / Navigation Night styles, with shop, society and house-number labels: for placing
+/// an address pin exactly. Same token and clock.
+String get detailMapTiles => _mapOverride.isNotEmpty
+    ? _mapOverride
+    : mapboxTiles(isPuneDaytime() ? 'streets-v12' : 'navigation-night-v1', _mapToken, account: 'mapbox');
 
 /// Map tiles for Vestra Console and Store Console: the calmer Ops Day / Ops Night styles, same clock.
 String get opsMapTiles => _tiles(isPuneDaytime() ? 'cmwfbh6vu00k601s89xpu7lta' : 'cmwfbioim00gc01r596bx8z4j');

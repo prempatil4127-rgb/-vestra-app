@@ -27,7 +27,7 @@ test('only ops set the caps, to whole numbers from 0', async () => {
 })
 
 test('calls are counted until the cap, then refused; a cap of 0 refuses all', async () => {
-  await fails(take('geocode'), 'BAD_KIND')
+  await fails(take('places'), 'BAD_KIND')
   await assert.rejects(rpc(db, { role: 'anon' }, 'map_quota_take', { p_kind: 'directions' }), (e) => e.status === 403,
                        'signed-in users only')
   assert.deepEqual([await take('directions'), await take('directions'), await take('directions')], [true, true, true])

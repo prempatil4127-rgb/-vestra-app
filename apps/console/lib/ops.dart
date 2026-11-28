@@ -102,7 +102,7 @@ Widget _pill(BuildContext context, String s) => StatusPill(humanize(s), color: _
 
 // Dashboard ------------------------------------------------------------------
 
-/// "Mapbox today: 120/3000 routes, 4/100 rings": today's Mapbox calls against the daily caps set in Settings.
+/// "Mapbox today: 120/3000 routes, 4/100 rings, 300/5000 address lookups": today's Mapbox calls against the daily caps set in Settings.
 class _MapUsage extends StatelessWidget {
   const _MapUsage();
 
@@ -121,7 +121,8 @@ class _MapUsage extends StatelessWidget {
       final t = days.where((d) => '${d['day'] ?? d['date']}'.startsWith(today)).firstOrNull ?? const <String, dynamic>{};
       return Text(
         'Mapbox today: ${t['directions'] ?? 0}/${config['mapbox_daily_directions'] ?? 3000} routes, '
-        '${t['isochrone'] ?? 0}/${config['mapbox_daily_isochrone'] ?? 100} rings',
+        '${t['isochrone'] ?? 0}/${config['mapbox_daily_isochrone'] ?? 100} rings, '
+        '${t['geocode'] ?? 0}/${config['mapbox_daily_geocode'] ?? 5000} address lookups',
         style: context.text.bodySmall,
       );
     },
@@ -1969,6 +1970,9 @@ const _settingHelp = {
   'mapbox_daily_directions': 'Most Mapbox road routes a day across all apps; past it, maps show a straight line until tomorrow',
   'mapbox_daily_isochrone': 'Most Mapbox ride-time ring requests a day (Coverage planner)',
   'mapbox_user_daily_directions': 'Most Mapbox road routes one person can use in a day (0 to 1,000,000)',
+  'mapbox_daily_geocode': 'Most Mapbox address lookups a day across all apps (address search and the name under the pin); past it, '
+      "the shopping app shows the pin's coordinates until tomorrow",
+  'mapbox_user_daily_geocode': 'Most Mapbox address lookups one shopper can use in a day',
   'arrive_store_m': 'How close (metres) a rider must be to the store, on two pings in a row, to count as here for pickup',
   'gate_m': 'How close (metres) a rider must be to a society gate to count as at the gate',
   'wrong_spot_m': 'Tell ops when a delivery is finished this many metres or more from the pin, outside its society',

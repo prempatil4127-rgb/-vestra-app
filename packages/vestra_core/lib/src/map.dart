@@ -16,9 +16,12 @@ import 'map3d.dart' if (dart.library.js_interop) 'map3d_web.dart';
 /// Vestra's map tiles for a FlutterMap: Vestra Day / Night (or Ops Day / Night for the consoles, [ops]), swapping
 /// at Pune's sunrise and sunset even while the map stays open. [app] is the app id Mapbox and OSM see.
 class MapTiles extends StatelessWidget {
-  const MapTiles({super.key, required this.app, this.ops = false, this.traffic = false});
+  const MapTiles({super.key, required this.app, this.ops = false, this.traffic = false, this.detail = false});
   final String app;
   final bool ops;
+
+  /// Mapbox's detailed Streets / Navigation Night styles ([detailMapTiles]) instead.
+  final bool detail;
 
   /// Mapbox's live traffic styles instead (the usual style without a Mapbox token).
   final bool traffic;
@@ -28,13 +31,13 @@ class MapTiles extends StatelessWidget {
         valueListenable: _daylight(),
         // The key makes a new layer, so the old style's tiles go when the style changes.
         builder: (_, day, _) {
-          final url = (traffic ? trafficTiles : null) ?? (ops ? opsMapTiles : mapTiles);
+          final url = (traffic ? trafficTiles : null) ?? (detail ? detailMapTiles : ops ? opsMapTiles : mapTiles);
           return TileLayer(key: ValueKey('$day$url'), urlTemplate: url, userAgentPackageName: app);
         },
       );
 }
 
-/// Whether today's Mapbox allowance for [kind] ('directions' or 'isochrone', set in Console) still has room, taking
+/// Whether today's Mapbox allowance for [kind] ('directions', 'isochrone' or 'geocode', set in Console) still has room, taking
 /// one. False when it's used up or the check fails: the caller then does without Mapbox.
 Future<bool> _mapQuota(String kind) async {
   try {
@@ -552,6 +555,53 @@ Future<List<(int, Json)>> isochrones(LatLng at, List<int> minutes, {String profi
   final features = asList((jsonDecode(res.body) as Map<String, dynamic>)['features']);
   return [for (final f in features) ((asJson(f['properties'])['contour'] as num).toInt(), asJson(f['geometry']))]
     ..sort((a, b) => a.$1.compareTo(b.$1));
+}
+
+/// A place from Mapbox Geocoding: its [name], the [area] around it ("Baner, Pune, Maharashtra") and where it is.
+typedef MapPlace = ({String name, String area, LatLng at});
+
+/// The place at [at] (Mapbox Geocoding, reverse). Null without a Mapbox token, past today's geocode allowance, or on
+/// any error: the caller shows the pin's own coordinates instead.
+Future<MapPlace?> placeAt(LatLng at) async =>
+    (await _geocode('reverse?longitude=${at.longitude}&latitude=${at.latitude}')).firstOrNull;
+
+/// Up to five places matching [q] within about 50 km of [near], nearest first (Mapbox Geocoding, forward). Empty in
+/// the same cases as [placeAt].
+Future<List<MapPlace>> searchPlaces(String q, LatLng near) {
+  // Proximity alone still lets "West Society" in Punjab through: keep to the shopper's own city.
+  final box = [near.longitude - 0.5, near.latitude - 0.5, near.longitude + 0.5, near.latitude + 0.5].join(',');
+  return _geocode('forward?q=${Uri.encodeQueryComponent(q)}&proximity=${near.longitude},${near.latitude}&bbox=$box&limit=5');
+}
+
+Future<List<MapPlace>> _geocode(String ask) async {
+  final token = mapboxStyle()?.$2;
+  if (token == null || !await _mapQuota('geocode')) return const [];
+  try {
+    final url = 'https://api.mapbox.com/search/geocode/v6/$ask&country=in&language=en&access_token=$token';
+    final res = await http.get(Uri.parse(url)).timeout(const Duration(seconds: 8));
+    if (res.statusCode != 200) return const [];
+    return [
+      for (final f in asList((jsonDecode(res.body) as Map<String, dynamic>)['features']))
+        if (asJson(f['properties']) case final p when p['coordinates'] is Map)
+          (
+            name: '${p['name'] ?? p['full_address'] ?? ''}',
+            area: _placeArea(asJson(p['context'] ?? {})) ?? '${p['place_formatted'] ?? ''}',
+            at: LatLng((p['coordinates']['latitude'] as num).toDouble(), (p['coordinates']['longitude'] as num).toDouble()),
+          ),
+    ];
+  } catch (e) {
+    debugPrint('geocode: $e'); // offline or a bad answer: no Mapbox names this time
+    return const [];
+  }
+}
+
+/// "Locality, place, region" from a Geocoding v6 `context`, skipping missing and repeated names. Null when it has none.
+String? _placeArea(Json context) {
+  final names = <String>[
+    for (final k in const ['locality', 'place', 'region'])
+      if (asJson(context[k] ?? {})['name'] case final String n when n.isNotEmpty) n,
+  ];
+  return names.isEmpty ? null : names.toSet().join(', ');
 }
 
 /// Who the map comes from, as a small (i) button in the map's bottom-left corner, like Mapbox's own phone maps.

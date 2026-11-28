@@ -1,2 +1,8 @@
 # Overpass answer cached by scripts/osm_societies.mjs (rebuilds without downloading again).
 .overpass_raw.json
+# Overpass answer cached by scripts/osm_buildings.mjs.
+.overpass_buildings_raw.json
+# SQL written by scripts/load_buildings.mjs --sql (rebuilt from pune_buildings.geojson).
+pune_buildings_load.sql
+# Rebuilt from .overpass_buildings_raw.json by scripts/osm_buildings.mjs.
+pune_buildings.geojson
