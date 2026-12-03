@@ -36,6 +36,18 @@ begin
   return my_gift_cards();
 end $$;
 
+-- Pretends Razorpay captured the payment for a Vestra Pass the signed-in shopper is buying (pass_buy first).
+create function public.dev_pay_pass(p_purchase uuid) returns jsonb
+language plpgsql security definer set search_path = public, extensions as $$
+declare p jsonb;
+begin
+  perform _dev_only();
+  p := begin_pass_payment(p_purchase);
+  perform register_pass_payment(p_purchase, 'dev_pass_' || p_purchase);
+  perform confirm_payment('dev_pass_' || p_purchase, 'dev_pay_' || gen_random_uuid(), 'upi', (p ->> 'amount')::bigint);
+  return my_pass();
+end $$;
+
 -- Pretends the customer paid the rider's UPI QR code.
 create function public.dev_pay_door(p_order uuid) returns jsonb
 language plpgsql security definer set search_path = public, extensions as $$

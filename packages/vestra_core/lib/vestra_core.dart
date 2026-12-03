@@ -1,7 +1,7 @@
 /// Shared code for the three Vestra apps: backend access, theme, formatting, login and common widgets.
 library;
 
-export 'package:supabase_flutter/supabase_flutter.dart' show Supabase, AuthState, AuthChangeEvent;
+export 'package:supabase_flutter/supabase_flutter.dart' show Supabase, AuthState, AuthChangeEvent, FunctionException;
 
 export 'src/api.dart';
 export 'src/format.dart';

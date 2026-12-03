@@ -136,7 +136,7 @@ class AppState extends ChangeNotifier {
       seasonMode.value = settings['store_theme'] == 'diwali' ? 'diwali' : 'default';
       await (await SharedPreferences.getInstance()).setString(seasonKey, seasonMode.value);
     }
-    await Future.wait([loadAddresses(), loadStorefront(), loadWishlist(), loadWallet(), loadCollections(), _loadBag()]);
+    await Future.wait([loadAddresses(), loadStorefront(), loadWishlist(), loadWallet(), loadCollections(), _loadBag(), loadPass()]);
   }
 
   /// Money in the Vestra wallet (gift cards, referral rewards, refunds), in paise.
@@ -144,6 +144,20 @@ class AppState extends ChangeNotifier {
 
   Future<void> loadWallet() async {
     walletBalance = ((asJson(await api('my_wallet'))['balance'] as num?) ?? 0).toInt();
+    notifyListeners();
+  }
+
+  /// The shopper's Vestra Pass (my_pass): {active, ends_at, price, days, enabled, benefits, saved_total}. Null until
+  /// it loads, or when it can't.
+  Json? pass;
+  bool get passActive => pass?['active'] == true;
+
+  Future<void> loadPass() async {
+    try {
+      pass = asJson(await api('my_pass'));
+    } catch (e) {
+      debugPrint('my_pass: $e'); // the Pass is extra: the app works without it
+    }
     notifyListeners();
   }
 

@@ -15,6 +15,17 @@ const _baner = LatLng(18.5620, 73.7900);
 /// The outline of the building or society under the pin, blue like the big delivery apps draw it.
 const _outline = Color(0xFF2F7BF6);
 
+/// The labels offered for an address; "Other" lets the shopper type their own name for the place.
+const addressLabels = ['Home', 'Work', 'Club', 'Other'];
+
+/// The icon for an address [label]. A name the shopper typed (or none) gets the Other pin.
+IconData labelIcon(Object? label) => switch (label) {
+      'Home' => Icons.home_rounded,
+      'Work' => Icons.work_rounded,
+      'Club' => Icons.groups_rounded,
+      _ => Icons.place_rounded,
+    };
+
 String addressLine(Json a) => [
       if (a['tower'] != null) 'Tower ${a['tower']}',
       a['flat'],
@@ -516,7 +527,14 @@ class _AddressDetailsState extends State<_AddressDetails> {
   late final _flat = TextEditingController(text: widget.existing?['flat']);
   late final _floor = TextEditingController(text: widget.existing?['floor']);
   late final _landmark = TextEditingController(text: widget.existing?['landmark']);
-  late String _label = widget.existing?['label'] as String? ?? 'Home';
+  // One of addressLabels; a saved name that isn't one of them comes back as Other with that name typed in.
+  late String _label = switch (widget.existing?['label']) {
+    null => 'Home',
+    final String l when addressLabels.contains(l) => l,
+    _ => 'Other',
+  };
+  late final _otherName =
+      TextEditingController(text: _label == 'Other' && widget.existing?['label'] != 'Other' ? (widget.existing?['label'] as String?) : null);
   String? _flatError;
   // The approved society around the pin (society_at): its towers, and the name to fill in. Null outside one.
   Json? _soc;
@@ -532,7 +550,7 @@ class _AddressDetailsState extends State<_AddressDetails> {
 
   @override
   void dispose() {
-    for (final c in [_society, _tower, _flat, _floor, _landmark]) {
+    for (final c in [_society, _tower, _flat, _floor, _landmark, _otherName]) {
       c.dispose();
     }
     super.dispose();
@@ -583,7 +601,7 @@ class _AddressDetailsState extends State<_AddressDetails> {
         'id': widget.existing?['id'],
         'lat': widget.at.latitude,
         'lng': widget.at.longitude,
-        'label': _label,
+        'label': _label == 'Other' && _otherName.text.trim().isNotEmpty ? _otherName.text.trim() : _label,
         'society': _society.text,
         'tower': _tower.text,
         'flat': _flat.text,
@@ -652,10 +670,26 @@ class _AddressDetailsState extends State<_AddressDetails> {
             child: Text(_farNote!, style: context.text.bodySmall?.copyWith(color: c.warn)),
           ),
         const SizedBox(height: 16),
-        Wrap(spacing: 8, children: [
-          for (final l in ['Home', 'Work', 'Other'])
-            ChoiceChip(label: Text(l), selected: _label == l, onSelected: (_) => setState(() => _label = l)),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          for (final l in addressLabels)
+            ChoiceChip(
+              avatar: Icon(labelIcon(l), size: 18, color: _label == l ? c.bg : c.ink),
+              label: Text(l),
+              showCheckmark: false,
+              selected: _label == l,
+              labelStyle: TextStyle(color: _label == l ? c.bg : c.ink, fontWeight: FontWeight.w700),
+              onSelected: (_) => setState(() => _label = l),
+            ),
         ]),
+        if (_label == 'Other') ...[
+          const SizedBox(height: 10),
+          TextField(
+            controller: _otherName,
+            maxLength: 30,
+            textCapitalization: TextCapitalization.words,
+            decoration: const InputDecoration(labelText: 'Name this place', hintText: "e.g. Mom's house, Gym"),
+          ),
+        ],
         const SizedBox(height: 14),
         TextField(
           key: const Key('flat'),
@@ -923,7 +957,7 @@ Future<void> showAddressSheet(BuildContext context) => showModalBottomSheet(
                       color: a['id'] == app.address?['id'] ? context.colors.accent : context.colors.line, width: 1.5),
                 ),
                 child: ListTile(
-                  leading: Icon(a['label'] == 'Work' ? Icons.work_outline_rounded : Icons.home_outlined),
+                  leading: Icon(labelIcon(a['label'])),
                   title: Text(a['label'] as String),
                   subtitle: Text(addressLine(a), maxLines: 2, overflow: TextOverflow.ellipsis),
                   trailing: a['serviceable'] != true

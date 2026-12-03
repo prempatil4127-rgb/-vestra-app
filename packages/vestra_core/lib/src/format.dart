@@ -29,6 +29,12 @@ String dayAndTime(dynamic v) {
   return DateFormat('d MMM, h:mm a').format(t);
 }
 
+/// "12 Dec": the day and month of a time, for dates like a membership's end.
+String dayMonth(dynamic v) {
+  final t = parseTime(v);
+  return t == null ? '' : DateFormat('d MMM').format(t);
+}
+
 /// "3 min" / "45 sec" between now and a time (negative durations read as "now").
 String until(dynamic v) {
   final t = parseTime(v);

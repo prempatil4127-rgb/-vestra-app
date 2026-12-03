@@ -5,6 +5,7 @@ import 'package:vestra_core/vestra_core.dart';
 import '../payment.dart';
 import '../state.dart';
 import 'account.dart';
+import 'address.dart' show labelIcon;
 import 'effects.dart';
 import 'invoice.dart';
 import 'reviews.dart';
@@ -1182,7 +1183,7 @@ Future<void> _changeAddress(BuildContext context, Json order, Future<void> Funct
         const SizedBox(height: 8),
         for (final a in app.addresses)
           ListTile(
-            leading: const Icon(Icons.location_on_outlined),
+            leading: Icon(labelIcon(a['label'])),
             title: Text(a['label'] as String? ?? 'Address'),
             subtitle: Text([a['flat'], a['society']].whereType<String>().where((x) => x.isNotEmpty).join(', ')),
             enabled: a['serviceable'] == true,

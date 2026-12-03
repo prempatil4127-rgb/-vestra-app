@@ -7,6 +7,7 @@ import '../payment.dart';
 import '../state.dart';
 import 'address.dart';
 import 'order.dart';
+import 'pass.dart';
 import 'shop.dart';
 
 class BagScreen extends StatefulWidget {
@@ -57,6 +58,7 @@ class _BagScreenState extends State<BagScreen> {
       if (mounted) setState(() => _quote = null);
       return;
     }
+    final tryOn = !_drone && _tryOn;
     try {
       final q = asJson(await api('quote_order', {
         'p_address': app.address!['id'],
@@ -64,7 +66,10 @@ class _BagScreenState extends State<BagScreen> {
         'p_mode': _mode,
         'p_coupon': app.coupon,
         'p_drop': app.bagDrop,
+        // The order sends the same choice: the quote's total (with try_fee in it) is the expected total.
+        'p_try_at_door': tryOn,
       }));
+      q['_try'] = tryOn; // which choice this quote was made for
       if (!mounted) return;
       if (_drone && q['drone_available'] != true) {
         setState(() => _mode = 'rider');
@@ -102,6 +107,8 @@ class _BagScreenState extends State<BagScreen> {
   }
 
   Future<void> _place({bool whenOpen = false}) async {
+    // The total checked by the server must be for this order's own try-at-door choice.
+    if (_quote?['_try'] != (!_drone && _tryOn)) await _quoteNow();
     try {
       final order = asJson(await api('place_order', {
         'p_address': app.address!['id'],
@@ -151,9 +158,11 @@ class _BagScreenState extends State<BagScreen> {
           final surge = (q?['surge_fee'] as num?) ?? 0; // already inside delivery_fee
           final delivery = q == null ? 0 : (q['delivery_fee'] as num) - surge;
           final lines = {for (final l in asList(q?['lines'])) l['sku_id']: l};
-          final fee = !_drone && _tryOn ? tryFee() : 0;
+          // Vestra Pass: rider delivery and try at the door are free (the quote already leaves the delivery fees out).
+          final pass = q?['pass_active'] == true;
+          final fee = (q?['try_fee'] as num?) ?? 0; // in the quote's total already; 0 with a Pass
           final gift = _gift ? giftFee() : 0;
-          final total = ((q?['total'] as num?)?.toInt() ?? 0) + fee + gift;
+          final total = ((q?['total'] as num?)?.toInt() ?? 0) + gift;
           final wallet = _useWallet && app.walletBalance > 0 ? (app.walletBalance < total ? app.walletBalance : total) : 0;
           final feeNow = _payment == 'pay_at_door' && fee > wallet ? fee - wallet : 0;
           return Scaffold(
@@ -216,7 +225,7 @@ class _BagScreenState extends State<BagScreen> {
                     _Option(
                       selected: _tryOn,
                       icon: Icons.checkroom_rounded,
-                      title: 'Try at the door · ${rupees(tryFee())}',
+                      title: 'Try at the door · ${pass ? 'free with Pass' : rupees(tryFee())}',
                       subtitle: 'Your rider waits up to ${app.settings['try_at_door_wait_min'] ?? 10} minutes. '
                           'Pay only for what you keep.',
                       onTap: () async {
@@ -289,7 +298,7 @@ class _BagScreenState extends State<BagScreen> {
                       title: 'Pay at the door',
                       subtitle: q?['cod_allowed'] == false
                           ? 'Pay online for this address'
-                          : _tryOn
+                          : _tryOn && !pass
                               ? 'Pay the ${rupees(tryFee())} try-at-door fee online now, the rest by UPI or cash after you try on.'
                               : 'UPI or cash when your order arrives.',
                       enabled: q == null || (q['cod_allowed'] != false && (q['total'] as num) <= (q['pay_at_door_max'] as num)),
@@ -309,7 +318,25 @@ class _BagScreenState extends State<BagScreen> {
                   ),
                 ]),
               ),
-              if (q != null) _Bill(quote: q, wallet: wallet, tryFee: fee, gift: gift),
+              if (q != null)
+                _Bill(
+                  quote: q,
+                  wallet: wallet,
+                  tryFee: fee,
+                  gift: gift,
+                  passSaved: pass ? (q['pass_saved'] as num?) ?? 0 : null,
+                  tryWaived: pass && !_drone && _tryOn,
+                ),
+              // Not a Pass holder: what it would save on this order (delivery, high-demand and rain fees, try at the door).
+              if (q != null && !pass && !_drone && app.pass?['enabled'] != false)
+                if ((q['delivery_fee'] as num) - ((q['area_fee'] as num?) ?? 0) + fee case final save when save > 0)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 10),
+                    child: PassStrip(
+                      text: 'Save ${rupees(save)} on this order with Vestra Pass',
+                      onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PassScreen())),
+                    ),
+                  ),
               if (_error != null)
                 Padding(
                   padding: const EdgeInsets.only(top: 10),
@@ -608,10 +635,16 @@ class _Option extends StatelessWidget {
 }
 
 class _Bill extends StatelessWidget {
-  const _Bill({required this.quote, this.wallet = 0, this.tryFee = 0, this.gift = 0});
+  const _Bill({required this.quote, this.wallet = 0, this.tryFee = 0, this.gift = 0, this.passSaved, this.tryWaived = false});
   final Json quote;
   final num tryFee;
   final num gift;
+
+  /// With a Vestra Pass: what it saved on this order (its fees then show as ₹0). Null without one.
+  final num? passSaved;
+
+  /// Try at the door is on and the Pass made it free: shown as ₹0.
+  final bool tryWaived;
 
   /// Paid from the Vestra wallet.
   final num wallet;
@@ -635,7 +668,7 @@ class _Bill extends StatelessWidget {
       decoration: BoxDecoration(color: context.colors.surface, borderRadius: BorderRadius.circular(16)),
       child: Column(children: [
         row('Items', rupees(q['subtotal'] as num)),
-        row('Delivery', delivery == 0 ? 'Free' : rupees(delivery)),
+        row('Delivery', passSaved != null ? rupees(0) : delivery == 0 ? 'Free' : rupees(delivery)),
         if (surge > 0) ...[
           row('High demand fee', rupees(surge), color: context.colors.warn),
           Align(
@@ -645,12 +678,17 @@ class _Bill extends StatelessWidget {
         ],
         if (rain > 0) row('Rain fee', rupees(rain)),
         if (area > 0) row('Distance fee', rupees(area)),
-        if (tryFee > 0) row('Try at the door', rupees(tryFee)),
+        if (tryFee > 0 || tryWaived) row('Try at the door', rupees(tryFee)),
         if (gift > 0) row('Gift wrap', rupees(gift)),
         if ((q['discount'] as num) > 0) row('Coupon', '−${rupees(q['discount'] as num)}', color: context.colors.ok),
         if (wallet > 0) row('Vestra wallet', '−${rupees(wallet)}', color: context.colors.ok),
+        if (passSaved case final saved? when saved > 0)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: PassStrip(text: 'Vestra Pass: ${rupees(saved)} saved on this order'),
+          ),
         const Divider(height: 18),
-        row('To pay', rupees((q['total'] as num) + tryFee + gift - wallet), strong: true),
+        row('To pay', rupees((q['total'] as num) + gift - wallet), strong: true), // total includes try_fee
       ]),
     );
   }
@@ -665,14 +703,17 @@ int tryFee() => ((app.settings['try_at_door_fee'] as num?) ?? 5000).toInt();
 /// The try-at-door rules. With [agree], the sheet asks the shopper to agree and returns whether they did.
 Future<bool> showTryAtDoorRules(BuildContext context, {bool agree = false}) async {
   final fee = rupees(tryFee());
+  final free = app.passActive; // the Vestra Pass makes try at the door free
   final wait = app.settings['try_at_door_wait_min'] ?? 10;
   final rules = [
-    (Icons.payments_outlined, 'Try at the door costs $fee on top of delivery. It\'s paid online when you order, even if you pay the rest at the door.'),
+    free
+        ? (Icons.workspace_premium_rounded, 'Try at the door is free with your Vestra Pass.')
+        : (Icons.payments_outlined, 'Try at the door costs $fee on top of delivery. It\'s paid online when you order, even if you pay the rest at the door.'),
     (Icons.timer_outlined, 'Your rider waits up to $wait minutes while you try things on.'),
     (Icons.checkroom_rounded, 'Try pieces on over your clothes and keep the tags on.'),
     (Icons.assignment_return_outlined, 'Hand back what doesn\'t fit. You pay only for what you keep.'),
     (Icons.do_not_disturb_on_outlined, 'Pieces that are worn, stained, damaged or missing tags can\'t be handed back.'),
-    (Icons.money_off_rounded, 'The $fee isn\'t refunded if you cancel or hand everything back. If we cancel, you get it back.'),
+    if (!free) (Icons.money_off_rounded, 'The $fee isn\'t refunded if you cancel or hand everything back. If we cancel, you get it back.'),
     (Icons.swap_horiz_rounded, 'Need another size later? Ask for an exchange within 24 hours. The same price is free; a pricier size costs only the difference.'),
   ];
   final ok = await showModalBottomSheet<bool>(
@@ -698,7 +739,7 @@ Future<bool> showTryAtDoorRules(BuildContext context, {bool agree = false}) asyn
             ),
           const SizedBox(height: 8),
           if (agree) ...[
-            FilledButton(onPressed: () => Navigator.pop(context, true), child: Text('I agree · add for $fee')),
+            FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(free ? 'I agree' : 'I agree · add for $fee')),
             const SizedBox(height: 8),
             TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Not now')),
           ] else

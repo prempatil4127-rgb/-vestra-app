@@ -30,6 +30,15 @@ Future<bool> payGiftCard(BuildContext context, Json card) => _checkout(
       devPay: () => api('dev_pay_gift_card', {'p_card': card['gift_card_id']}),
     );
 
+/// Pays for a Vestra Pass started with pass_buy. The Pass turns on once Razorpay confirms.
+Future<bool> payPass(BuildContext context, Json purchase) => _checkout(
+      context,
+      amount: purchase['amount'] as num,
+      description: 'Vestra Pass',
+      body: {'pass_purchase_id': purchase['pass_purchase_id']},
+      devPay: () => api('dev_pay_pass', {'p_purchase': purchase['pass_purchase_id']}),
+    );
+
 Future<bool> _checkout(BuildContext context,
     {required num amount, required String description, required Json body, required Future<Object?> Function() devPay}) async {
   if (amount <= 0) return true;
@@ -46,8 +55,16 @@ Future<bool> _checkout(BuildContext context,
     return false;
   }
 
-  final response = await Supabase.instance.client.functions.invoke('razorpay-order', body: body);
-  final r = asJson(response.data);
+  final Object? data;
+  try {
+    data = (await Supabase.instance.client.functions.invoke('razorpay-order', body: body)).data;
+  } on FunctionException catch (e) {
+    // The function answers {message} (e.g. "This Pass offer has changed or timed out. Tap Buy again."): show it as is.
+    final d = e.details;
+    if (d is Map && d['message'] is String) throw ApiException('PAYMENT', d['message'] as String);
+    rethrow;
+  }
+  final r = asJson(data);
   final done = Completer<bool>();
   final razorpay = Razorpay()
     ..on(Razorpay.EVENT_PAYMENT_SUCCESS, (PaymentSuccessResponse _) => done.complete(true))

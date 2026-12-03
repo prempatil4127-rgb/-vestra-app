@@ -81,6 +81,8 @@ class _DropCard extends StatelessWidget {
               ]),
               const SizedBox(height: 6),
               if (best > 0) Text('Up to $best% off · ${items.length} piece${items.length == 1 ? '' : 's'}', style: context.text.bodySmall),
+              if (d['state'] == 'upcoming' && app.passActive)
+                Text('Pass early access', style: context.text.labelMedium?.copyWith(color: c.ok, fontWeight: FontWeight.w700)),
               const Spacer(),
               _Ticking(
                 builder: (context) => Text(
@@ -168,6 +170,17 @@ class _Turn extends StatelessWidget {
           child: Text(label),
         );
     final (String title, String body, Widget? action) = switch ((s['state'], s['status'])) {
+      // Vestra Pass holders may join the line before the start, so they're first in when it opens.
+      ('upcoming', 'waiting') => (
+          "You're in line early · #${s['position']}",
+          'Pass early access. Keep this page open: you go in first when the sale starts.',
+          null
+        ),
+      ('upcoming', _) when app.passActive => (
+          'Starts soon · Pass early access',
+          'With your Vestra Pass you can join the line before the start and go in first.',
+          join('Join early')
+        ),
       ('upcoming', _) => ('Starts soon', 'Come back when it starts. The line opens then.', null),
       ('ended', _) => ('This sale has ended', 'Watch home for the next drop.', null),
       ('paused', 'admitted') => ('Paused for a moment', 'Your turn is kept. You get your full time again when it starts.', null),

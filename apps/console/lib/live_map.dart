@@ -9,11 +9,12 @@ import 'package:latlong2/latlong.dart';
 import 'package:vestra_core/vestra_core.dart';
 
 import 'h3_area.dart';
+import 'map3d.dart';
 import 'special_areas.dart' show specialKinds;
 
 // The live map: every store, rider and order waiting for a rider, right now, refreshed every 10 seconds. Riders glide
 // between refreshes. Click a rider for their trip and the road to their next drop. Layers: zones, ride-time rings,
-// special areas, societies, demand, and Mapbox's live traffic.
+// special areas, societies, demand, and Mapbox's live traffic. "3D" swaps in Mapbox's 3D buildings (map3d.dart).
 
 LatLng _at(Json j) => LatLng((j['lat'] as num).toDouble(), (j['lng'] as num).toDouble());
 
@@ -47,6 +48,7 @@ class _LiveMapPageState extends State<LiveMapPage> {
   final _layers = <String, Future<Object?>>{};
   final _map = MapController();
   bool _centred = false; // moved to the first store once the map's data came in
+  bool _threeD = false; // Mapbox GL's 3D buildings instead of the flat map (stores and riders only)
 
   @override
   void initState() {
@@ -115,6 +117,15 @@ class _LiveMapPageState extends State<LiveMapPage> {
           labelStyle: TextStyle(color: _on.contains(l) ? context.colors.bg : context.colors.ink),
           onSelected: (on) => setState(() => on ? _on.add(l) : _on.remove(l)),
         ),
+      FilterChip(
+        avatar: Icon(Icons.view_in_ar_rounded, size: 18, color: _threeD ? context.colors.bg : context.colors.ink),
+        label: const Text('3D'),
+        tooltip: '3D buildings, with stores and riders (the other layers are on the flat map)',
+        selected: _threeD,
+        showCheckmark: false,
+        labelStyle: TextStyle(color: _threeD ? context.colors.bg : context.colors.ink),
+        onSelected: (on) => setState(() => _threeD = on),
+      ),
     ],
   );
 
@@ -175,112 +186,124 @@ class _LiveMapPageState extends State<LiveMapPage> {
                 Expanded(
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(16),
-                    child: FlutterMap(
-                      mapController: _map,
-                      options: MapOptions(
-                        initialCenter: center,
-                        initialZoom: 13,
-                        interactionOptions: const InteractionOptions(flags: InteractiveFlag.all & ~InteractiveFlag.rotate),
-                        onTap: (_, _) => setState(() {
-                          _selected = null;
-                          _planRoad();
-                        }),
-                      ),
-                      children: [
-                        MapTiles(app: 'in.vestra.console', ops: true, traffic: _on.contains(_Layer.traffic)),
-                        if (_on.contains(_Layer.heat)) _HeatLayer(points: _layer('heat', () => api('ops_heat_points', {'p_days': 30}))),
-                        if (_on.contains(_Layer.zones))
-                          _Shapes(
-                            data: _layer('zones', () => api('ops_zones')),
-                            keep: (z) => _store == null || z['store_id'] == _store,
-                            colour: (_) => c.accent,
-                            fill: false,
-                          ),
-                        if (_on.contains(_Layer.rings))
-                          for (final s in stores)
-                            if (storeIds.contains(s['id']))
-                              _Shapes(
-                                data: _layer('rings:${s['id']}', () => api('ops_store_rings', {'p_store': s['id']})),
-                                // Inner rings teal, middle amber, outer red, as in the coverage planner.
-                                colour: (r) => switch ((r['minutes'] as num?) ?? 12) {
-                                  <= 8 => const Color(0xFF2EC4B6),
-                                  <= 10 => const Color(0xFFFFB703),
-                                  _ => const Color(0xFFE63946),
-                                },
-                                fill: false,
+                    child: _threeD
+                        ? Map3dView(
+                            center: rider != null && rider['lat'] != null ? _at(rider) : center,
+                            stores: stores,
+                            riders: riders,
+                            // A rider clicked in 3D opens on the flat map, with their card and road.
+                            onRider: (id) => setState(() {
+                              _threeD = false;
+                              _selected = id;
+                              _planRoad();
+                            }),
+                          )
+                        : FlutterMap(
+                            mapController: _map,
+                            options: MapOptions(
+                              initialCenter: rider != null && rider['lat'] != null ? _at(rider) : center,
+                              initialZoom: rider != null ? 15 : 13,
+                              interactionOptions: const InteractionOptions(flags: InteractiveFlag.all & ~InteractiveFlag.rotate),
+                              onTap: (_, _) => setState(() {
+                                _selected = null;
+                                _planRoad();
+                              }),
+                            ),
+                            children: [
+                              MapTiles(app: 'in.vestra.console', ops: true, traffic: _on.contains(_Layer.traffic)),
+                              if (_on.contains(_Layer.heat)) _HeatLayer(points: _layer('heat', () => api('ops_heat_points', {'p_days': 30}))),
+                              if (_on.contains(_Layer.zones))
+                                _Shapes(
+                                  data: _layer('zones', () => api('ops_zones')),
+                                  keep: (z) => _store == null || z['store_id'] == _store,
+                                  colour: (_) => c.accent,
+                                  fill: false,
+                                ),
+                              if (_on.contains(_Layer.rings))
+                                for (final s in stores)
+                                  if (storeIds.contains(s['id']))
+                                    _Shapes(
+                                      data: _layer('rings:${s['id']}', () => api('ops_store_rings', {'p_store': s['id']})),
+                                      // Inner rings teal, middle amber, outer red, as in the coverage planner.
+                                      colour: (r) => switch ((r['minutes'] as num?) ?? 12) {
+                                        <= 8 => const Color(0xFF2EC4B6),
+                                        <= 10 => const Color(0xFFFFB703),
+                                        _ => const Color(0xFFE63946),
+                                      },
+                                      fill: false,
+                                    ),
+                              if (_on.contains(_Layer.areas))
+                                _Shapes(
+                                  data: _layer('areas', () => api('ops_special_areas')),
+                                  keep: (a) => a['is_active'] != false && (_store == null || a['store_id'] == null || a['store_id'] == _store),
+                                  colour: (a) => specialKinds[a['kind']]?.$2 ?? Colors.grey,
+                                  fill: true,
+                                ),
+                              if (_on.contains(_Layer.societies)) ...[
+                                _Shapes(
+                                  data: _layer('societies', () => api('ops_societies', {'p_status': 'approved'})),
+                                  colour: (_) => c.ok,
+                                  fill: true,
+                                ),
+                                _GatesLayer(data: _layer('societies', () => api('ops_societies', {'p_status': 'approved'}))),
+                              ],
+                              if (rider != null && next != null)
+                                PolylineLayer(
+                                  polylines: [
+                                    Polyline(
+                                      points: _roads.route?.points ?? [if (rider['lat'] != null) _at(rider), _at(next)],
+                                      color: c.accent,
+                                      strokeWidth: 4,
+                                      borderColor: Colors.white,
+                                      borderStrokeWidth: 1.5,
+                                    ),
+                                  ],
+                                ),
+                              MarkerLayer(
+                                markers: [
+                                  for (final o in waiting)
+                                    if (o['lat'] != null)
+                                      Marker(
+                                        point: _at(o),
+                                        width: 26,
+                                        height: 26,
+                                        child: Tooltip(
+                                          message: '${o['order_no']} · waiting for a rider since ${clock(o['placed_at'])}',
+                                          child: Icon(Icons.location_on_rounded, color: c.warn, size: 26),
+                                        ),
+                                      ),
+                                  for (final s in stores)
+                                    if (s['lat'] != null)
+                                      Marker(
+                                        point: _at(s),
+                                        width: 34,
+                                        height: 34,
+                                        child: Tooltip(
+                                          message: '${s['name']}${s['rain_mode'] == true ? ' · rain mode' : ''}'
+                                              '${s['paused'] == true ? ' · paused' : s['busy'] == true ? ' · busy' : ''}',
+                                          child: Container(
+                                            decoration: BoxDecoration(
+                                              color: s['paused'] == true ? c.danger : s['busy'] == true ? c.warn : c.ink,
+                                              shape: BoxShape.circle,
+                                              border: Border.all(color: Colors.white, width: 2),
+                                            ),
+                                            child: Icon(s['rain_mode'] == true ? Icons.umbrella_rounded : Icons.store_rounded, size: 17, color: c.bg),
+                                          ),
+                                        ),
+                                      ),
+                                ],
                               ),
-                        if (_on.contains(_Layer.areas))
-                          _Shapes(
-                            data: _layer('areas', () => api('ops_special_areas')),
-                            keep: (a) => a['is_active'] != false && (_store == null || a['store_id'] == null || a['store_id'] == _store),
-                            colour: (a) => specialKinds[a['kind']]?.$2 ?? Colors.grey,
-                            fill: true,
-                          ),
-                        if (_on.contains(_Layer.societies)) ...[
-                          _Shapes(
-                            data: _layer('societies', () => api('ops_societies', {'p_status': 'approved'})),
-                            colour: (_) => c.ok,
-                            fill: true,
-                          ),
-                          _GatesLayer(data: _layer('societies', () => api('ops_societies', {'p_status': 'approved'}))),
-                        ],
-                        if (rider != null && next != null)
-                          PolylineLayer(
-                            polylines: [
-                              Polyline(
-                                points: _roads.route?.points ?? [if (rider['lat'] != null) _at(rider), _at(next)],
-                                color: c.accent,
-                                strokeWidth: 4,
-                                borderColor: Colors.white,
-                                borderStrokeWidth: 1.5,
+                              _RiderLayer(
+                                riders: riders,
+                                selected: _selected,
+                                onTap: (id) => setState(() {
+                                  _selected = id;
+                                  _planRoad();
+                                }),
                               ),
+                              const MapCredit(),
                             ],
                           ),
-                        MarkerLayer(
-                          markers: [
-                            for (final o in waiting)
-                              if (o['lat'] != null)
-                                Marker(
-                                  point: _at(o),
-                                  width: 26,
-                                  height: 26,
-                                  child: Tooltip(
-                                    message: '${o['order_no']} · waiting for a rider since ${clock(o['placed_at'])}',
-                                    child: Icon(Icons.location_on_rounded, color: c.warn, size: 26),
-                                  ),
-                                ),
-                            for (final s in stores)
-                              if (s['lat'] != null)
-                                Marker(
-                                  point: _at(s),
-                                  width: 34,
-                                  height: 34,
-                                  child: Tooltip(
-                                    message: '${s['name']}${s['rain_mode'] == true ? ' · rain mode' : ''}'
-                                        '${s['paused'] == true ? ' · paused' : s['busy'] == true ? ' · busy' : ''}',
-                                    child: Container(
-                                      decoration: BoxDecoration(
-                                        color: s['paused'] == true ? c.danger : s['busy'] == true ? c.warn : c.ink,
-                                        shape: BoxShape.circle,
-                                        border: Border.all(color: Colors.white, width: 2),
-                                      ),
-                                      child: Icon(s['rain_mode'] == true ? Icons.umbrella_rounded : Icons.store_rounded, size: 17, color: c.bg),
-                                    ),
-                                  ),
-                                ),
-                          ],
-                        ),
-                        _RiderLayer(
-                          riders: riders,
-                          selected: _selected,
-                          onTap: (id) => setState(() {
-                            _selected = id;
-                            _planRoad();
-                          }),
-                        ),
-                        const MapCredit(),
-                      ],
-                    ),
                   ),
                 ),
                 if (rider != null) ...[

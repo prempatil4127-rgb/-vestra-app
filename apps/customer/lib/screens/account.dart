@@ -8,6 +8,7 @@ import 'creator.dart';
 import 'poll.dart';
 import 'order.dart';
 import 'orders.dart';
+import 'pass.dart';
 import 'product.dart';
 import 'wallet.dart';
 
@@ -27,6 +28,8 @@ class AccountScreen extends StatelessWidget {
               if (phone.length == 12) Text('+91 ${phone.substring(2, 7)} ${phone.substring(7)}', style: mono(context, color: context.colors.muted)),
               // shortcut: the language choice is hidden until the app is translated into Hindi and Marathi.
               const SizedBox(height: 20),
+              const PassCard(),
+              const SizedBox(height: 12),
               Card(
                 child: Column(children: [
                   _Link(

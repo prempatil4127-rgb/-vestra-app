@@ -43,7 +43,8 @@ test('with one store covering the address, the quote is exactly the old one', as
   for (const [address, mode] of [[home, 'rider'], [pad, 'rider'], [pad, 'drone']]) {
     // Keys new for every quote are left out here: the payment switch's (migration 170) and the geofence's (175).
     const [r] = await sql(`select (_quote($1, $2, $3, $4, null) - array['online_pay_down', 'online_pay_msg', 'area_reason',
-                                    'area_msg', 'ring_min', 'area_fee', 'rain_fee', 'cod_allowed', 'drone_reason'])::text as now,
+                                    'area_msg', 'ring_min', 'area_fee', 'rain_fee', 'cod_allowed', 'drone_reason',
+                                    'pass_active', 'pass_saved'])::text as now,
                                   _quote_v154($1, $2, $3, $4, null)::text as before`,
                           [ashaId, address.id, JSON.stringify(bag), mode])
     assert.equal(r.now, r.before, `${mode} quote changed`)

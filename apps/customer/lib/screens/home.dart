@@ -329,6 +329,7 @@ class _Header extends StatelessWidget {
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 3),
                 child: Row(children: [
+                  if (a != null) ...[Icon(labelIcon(a['label']), size: 16, color: white), const SizedBox(width: 4)],
                   Flexible(
                     child: Text.rich(
                       TextSpan(children: [
